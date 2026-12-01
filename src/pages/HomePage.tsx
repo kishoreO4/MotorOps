@@ -4,6 +4,7 @@ import {
   Activity,
   ArrowRight,
   Bell,
+  Building2,
   CheckCircle2,
   Cpu,
   Droplets,
@@ -16,6 +17,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { AddBlockModal, AddHouseModal } from '../components/workspace/BlockHouseModals';
+import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -25,6 +27,8 @@ function getGreeting(): string {
 export const HomePage: React.FC = () => {
   const {
     currentUser,
+    userTier,
+    selectedFacility,
     equipment,
     alarms,
     activities,
@@ -47,91 +51,160 @@ export const HomePage: React.FC = () => {
     (sum, b) => sum + b.destinationTank.floorUsers.reduce((hs, h) => hs + h.dailyLiters, 0),
     0
   );
+  const cutoffHousesCount = blocks.reduce(
+    (sum, b) => sum + b.destinationTank.floorUsers.filter((h) => h.cutoffActive).length,
+    0
+  );
 
   const [greeting] = React.useState(getGreeting);
 
+  const operationalCount = equipment.filter((e) => e.status === 'Operational').length;
   const activeAlarms = alarms.filter((a) => a.status === 'Active');
   const favoriteEquipment = equipment.filter((e) => e.favorite);
+
   const vs = activeScadaSystem?.autoControl.valveSchedules;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      <HomeExtensionNav />
+
       <PageHeader
+        eyebrow={`${selectedFacility ? selectedFacility.name : 'Complex Workspace'} · ${userTier}`}
         title={`${greeting}, ${currentUser?.username ?? currentUser?.operatorId ?? 'User'}`}
-        infoTitle="MotorOps Complex Overview"
-        infoText="Add apartment blocks and connect houses to monitor real-time tank levels, water usage, quotas, valves, and motor energy."
+        subtitle={
+          activeScadaSystem
+            ? `Active Telemetry: ${activeScadaSystem.supplyVoltageVolts} V · ${activeScadaSystem.motorCurrentAmps.toFixed(1)} A · ${activeScadaSystem.motorPowerKw.toFixed(2)} kW`
+            : 'No blocks configured yet — add a block and houses to start monitoring.'
+        }
+        infoTitle="Complex Telemetry & Control Overview"
+        infoText="Tracks configured apartment blocks, dual-tank levels, houses, and ESP32 hardware telemetry. Everything starts at zero until blocks/houses are added and hardware streams readings."
         right={
-          <Link to="/operations">
-            <Button variant="secondary" size="sm">
-              <Activity className="h-3.5 w-3.5 text-[#2D6E15]" />
-              Live SCADA
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setAddBlockOpen(true)}>
+              <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+              Add Block
             </Button>
-          </Link>
+            {blocks.length > 0 && (
+              <Button variant="secondary" size="sm" onClick={() => setAddHouseOpen(true)}>
+                <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                Add House
+              </Button>
+            )}
+            <Link to="/operations">
+              <Button variant="primary" size="sm">
+                <Activity className="h-3.5 w-3.5" />
+                Live SCADA
+              </Button>
+            </Link>
+          </>
         }
       />
 
-      {/* 4 Minimal KPIs */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-lg border border-[#B7D6AA] border-t-[3px] border-t-[#367B1B] bg-white p-4 shadow-[0_1px_3px_rgba(38,52,58,0.04)]">
-          <div className="flex items-center justify-between text-xs font-medium text-[#5E6D66]">
-            <span>Blocks &amp; Tanks</span>
+      {/* 4 Complex KPIs */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-4">
+          <div className="flex items-center justify-between text-xs text-[#74817B]">
+            <span>Blocks, Tanks &amp; Nodes</span>
             <CheckCircle2 className="h-4 w-4 text-[#4E9B2A]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#16241B]">
-            {blocks.length} <span className="text-xs font-medium text-[#74817B]">Blk</span> ·{' '}
-            {totalTanks} <span className="text-xs font-medium text-[#74817B]">Tnk</span>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
+            {blocks.length} <span className="text-sm font-normal text-[#74817B]">Blocks</span> ·{' '}
+            {totalTanks} <span className="text-sm font-normal text-[#74817B]">Tanks</span>
+          </p>
+          <p className="mt-1 text-[11px] text-[#74817B]">
+            {totalHouses} {totalHouses === 1 ? 'house' : 'houses'} · {operationalCount}/{equipment.length} assets active
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#B7D6AA] border-t-[3px] border-t-[#4E9B2A] bg-white p-4 shadow-[0_1px_3px_rgba(38,52,58,0.04)]">
-          <div className="flex items-center justify-between text-xs font-medium text-[#5E6D66]">
-            <span>Water Used</span>
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-4">
+          <div className="flex items-center justify-between text-xs text-[#74817B]">
+            <span>Total Complex Water Used</span>
             <Droplets className="h-4 w-4 text-[#4E9B2A]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#16241B]">
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
             {Math.round(totalWaterConsumedL).toLocaleString()}{' '}
-            <span className="text-xs font-medium text-[#74817B]">L</span>
+            <span className="text-sm font-normal text-[#74817B]">L</span>
+          </p>
+          <p className="mt-1 text-[11px] text-[#74817B]">
+            {totalHouses === 0
+              ? 'No houses configured'
+              : cutoffHousesCount > 0
+                ? `${cutoffHousesCount} house cutoff active`
+                : `All ${totalHouses} houses within quota`}
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#B7D6AA] border-t-[3px] border-t-[#C82820] bg-white p-4 shadow-[0_1px_3px_rgba(38,52,58,0.04)]">
-          <div className="flex items-center justify-between text-xs font-medium text-[#5E6D66]">
-            <span>Active Alerts</span>
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#C82820] bg-white p-4">
+          <div className="flex items-center justify-between text-xs text-[#74817B]">
+            <span>Active Rule Alerts</span>
             <ShieldAlert className="h-4 w-4 text-[#C82820]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#16241B]">
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
             {activeAlarms.length}
+          </p>
+          <p className="mt-1 text-[11px] text-[#74817B]">
+            Excess short-window draw &amp; Admin overrides
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#B7D6AA] border-t-[3px] border-t-[#D1602D] bg-white p-4 shadow-[0_1px_3px_rgba(38,52,58,0.04)]">
-          <div className="flex items-center justify-between text-xs font-medium text-[#5E6D66]">
-            <span>Today&apos;s Energy</span>
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#D1602D] bg-white p-4">
+          <div className="flex items-center justify-between text-xs text-[#74817B]">
+            <span>Today&apos;s Energy ({blocks.length} {blocks.length === 1 ? 'Block' : 'Blocks'})</span>
             <Cpu className="h-4 w-4 text-[#D1602D]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#16241B]">
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
             {totalDailyKwh.toFixed(1)}{' '}
-            <span className="text-xs font-medium text-[#74817B]">kWh</span>
+            <span className="text-sm font-normal text-[#74817B]">kWh</span>
+          </p>
+          <p className="mt-1 text-[11px] text-[#74817B]">
+            <Link to="/energy" className="font-medium text-[#4E9B2A] hover:underline">
+              Open Energy Monitoring →
+            </Link>
           </p>
         </div>
       </div>
 
       {/* Blocks Overview */}
-      <section className="rounded-lg border border-[#B7D6AA] bg-white p-4">
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
         <div className="gsv-section-head -mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
-          <h2 className="gsv-heading">
-            Blocks ({blocks.length})
-          </h2>
-          <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
-            <Plus className="h-3.5 w-3.5" />
-            Add Block
-          </Button>
+          <div>
+            <h2 className="gsv-heading">
+              Blocks Overview ({blocks.length} {blocks.length === 1 ? 'Block' : 'Blocks'} · {totalTanks} Tanks)
+            </h2>
+            <p className="text-[11px] text-[#5E6D66]">
+              Add apartment blocks and click any block to inspect its SCADA tanks and valves
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setAddBlockOpen(true)}>
+              <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+              Add Block
+            </Button>
+            {blocks.length > 0 && (
+              <Link
+                to="/operations"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
+              >
+                Live SCADA <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </div>
         </div>
 
         {blocks.length === 0 ? (
-          <p className="py-5 text-center text-xs text-[#6B7872]">
-            No blocks added yet.
-          </p>
+          <div className="mt-3 rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-4 py-8 text-center">
+            <Building2 className="mx-auto h-6 w-6 text-[#4E9B2A]" />
+            <p className="mt-2 text-xs font-semibold text-[#26343A]">No blocks added yet</p>
+            <p className="mt-0.5 text-[11px] text-[#74817B]">
+              Start cleanly by adding your first apartment block (Sump + Roof tanks).
+            </p>
+            <div className="mt-3">
+              <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
+                <Plus className="h-3.5 w-3.5" />
+                Add First Block
+              </Button>
+            </div>
+          </div>
         ) : (
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {blocks.map((blk) => {
@@ -142,7 +215,7 @@ export const HomePage: React.FC = () => {
               return (
                 <div
                   key={blk.systemId}
-                  className="rounded-md border border-[#DCE8D6] bg-[#FAFBF9] p-3 transition-colors hover:border-[#4E9B2A] hover:bg-white"
+                  className="group relative rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-3 transition-colors hover:border-[#4E9B2A] hover:bg-white"
                 >
                   <Link
                     to="/operations"
@@ -150,7 +223,7 @@ export const HomePage: React.FC = () => {
                     className="block"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="truncate text-xs font-bold text-[#16241B]">
+                      <span className="truncate text-xs font-semibold text-[#26343A]">
                         {blk.blockCode}
                       </span>
                       <Badge tone={blk.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
@@ -162,12 +235,13 @@ export const HomePage: React.FC = () => {
                       {blk.destinationTank.levelPercent.toFixed(0)}%
                     </p>
                     <p className="mt-1 font-mono text-[10.5px] text-[#74817B]">
-                      {blk.destinationTank.floorUsers.length} houses · {Math.round(blockTotalL).toLocaleString()} L
+                      {blk.destinationTank.floorUsers.length} houses · {Math.round(blockTotalL).toLocaleString()} L · {blk.motorPowerKw.toFixed(2)} kW
                     </p>
                   </Link>
                   <button
                     type="button"
                     onClick={() => void deleteBlock(blk.systemId)}
+                    title={`Remove ${blk.blockCode}`}
                     className="mt-2 inline-flex items-center gap-1 text-[10px] text-[#74817B] hover:text-[#C82820]"
                   >
                     <Trash2 className="h-3 w-3" /> Remove
@@ -179,42 +253,65 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* House Consumption */}
-      <section className="rounded-lg border border-[#B7D6AA] bg-white p-4">
-        <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
-          <h2 className="gsv-heading">
-            Houses{usageBlock ? ` · ${usageBlock.blockCode}` : ''} ({totalHouses})
-          </h2>
-          {blocks.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-md border border-[#C8DFBD] bg-white/80 p-0.5">
-                {blocks.map((blk) => (
-                  <button
-                    key={blk.systemId}
-                    type="button"
-                    onClick={() => setUsageBlockId(blk.systemId)}
-                    className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
-                      usageBlock?.systemId === blk.systemId
-                        ? 'bg-[#367B1B] text-white font-semibold'
-                        : 'text-[#55625C] hover:text-[#16241B]'
-                    }`}
-                  >
-                    {blk.blockCode}
-                  </button>
-                ))}
-              </div>
-              <Button size="sm" variant="primary" onClick={() => setAddHouseOpen(true)}>
-                <Plus className="h-3.5 w-3.5" />
-                Add House
-              </Button>
-            </div>
-          )}
+      {/* Water Consumption by House */}
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
+        <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-t-[7px] px-4 py-3">
+          <div>
+            <h2 className="gsv-heading">
+              Total Water Consumption by House{usageBlock ? ` (${usageBlock.blockCode})` : ''}
+            </h2>
+            <p className="text-[11px] text-[#5E6D66]">
+              Per-house cumulative liters, live flow rate, and quota cutoffs
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {blocks.length > 0 && (
+              <>
+                <div className="inline-flex rounded-md border border-[#E3E9E4] bg-[#F6F8F6] p-0.5">
+                  {blocks.map((blk) => (
+                    <button
+                      key={blk.systemId}
+                      type="button"
+                      onClick={() => setUsageBlockId(blk.systemId)}
+                      className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        usageBlock?.systemId === blk.systemId
+                          ? 'bg-white text-[#26343A] shadow-xs font-semibold'
+                          : 'text-[#74817B] hover:text-[#26343A]'
+                      }`}
+                    >
+                      {blk.blockCode}
+                    </button>
+                  ))}
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => setAddHouseOpen(true)}>
+                  <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                  Add House
+                </Button>
+                <Link
+                  to="/water-usage"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
+                >
+                  All Houses ({totalHouses}) <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </>
+            )}
+          </div>
         </div>
 
         {!usageBlock || usageBlock.destinationTank.floorUsers.length === 0 ? (
-          <p className="py-4 text-center text-xs text-[#6B7872]">
-            {!usageBlock ? 'Add a block to connect houses.' : `No houses added to ${usageBlock.blockCode}.`}
-          </p>
+          <div className="rounded-md border border-dashed border-[#DCE3DD] bg-[#FAFBF9] px-4 py-6 text-center text-xs text-[#74817B]">
+            {!usageBlock
+              ? 'Add a block first, then add houses to monitor water consumption.'
+              : `No houses connected to ${usageBlock.blockCode} yet.`}
+            {usageBlock && (
+              <div className="mt-2.5">
+                <Button size="sm" variant="secondary" onClick={() => setAddHouseOpen(true)}>
+                  <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                  Add House to {usageBlock.blockCode}
+                </Button>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {usageBlock.destinationTank.floorUsers.map((house) => (
@@ -225,23 +322,28 @@ export const HomePage: React.FC = () => {
                     ? 'border-[#F3C4C1] bg-[#FDECEA]/50'
                     : house.assignedLimitLiters !== null
                       ? 'border-[#F0CFC0] bg-[#FCEFE8]/50'
-                      : 'border-[#DCE8D6] bg-[#FAFBF9]'
+                      : 'border-[#E3E9E4] bg-[#FAFBF9]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-[#16241B]">{house.userName}</span>
+                  <span className="text-xs font-semibold text-[#26343A]">{house.userName}</span>
                   {house.floorLabel && (
                     <span className="font-mono text-[10px] text-[#74817B]">{house.floorLabel}</span>
                   )}
                 </div>
-                <p className="mt-1.5 font-mono text-lg font-bold tabular-nums text-[#16241B]">
+                <p className="mt-2 font-mono text-lg font-semibold tabular-nums text-[#26343A]">
                   {house.dailyLiters.toFixed(1)}{' '}
                   <span className="text-xs font-normal text-[#74817B]">L</span>
                 </p>
-                <div className="mt-1.5">
+                <p className="mt-1 font-mono text-[10.5px] text-[#55625C]">
+                  {house.cutoffActive
+                    ? 'CUTOFF · 0 L/min'
+                    : `${house.flowRateLpm.toFixed(1)} L/min · Win ${house.shortWindowLiters.toFixed(0)}/${house.shortWindowLimitLiters} L`}
+                </p>
+                <div className="mt-2">
                   {house.cutoffActive ? (
                     <Badge tone="red" dot>
-                      CUTOFF
+                      LIMIT REACHED
                     </Badge>
                   ) : house.assignedLimitLiters !== null ? (
                     <Badge tone="orange">Cap {house.assignedLimitLiters} L</Badge>
@@ -256,22 +358,29 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* Main 2-column WLC Summary */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-7">
-          <section className="rounded-lg border border-[#B7D6AA] bg-white">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-7">
+          <section className="rounded-lg border border-[#D4E2CF] bg-white">
             <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
-              <h2 className="gsv-heading">
-                Scheduled Valves{activeScadaSystem ? ` · ${activeScadaSystem.blockCode}` : ''}
-              </h2>
+              <div>
+                <h2 className="gsv-heading">
+                  Scheduled Valve Control{activeScadaSystem ? ` (${activeScadaSystem.blockCode})` : ''}
+                </h2>
+                <p className="text-[11px] text-[#5E6D66]">
+                  VLV-101, VLV-102, VLV-103 schedules &amp; combined WLC relay interlock
+                </p>
+              </div>
               <Link
                 to="/schedules"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#2D6E15] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
               >
-                Schedules <ArrowRight className="h-3.5 w-3.5" />
+                Edit schedules <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
             {!activeScadaSystem ? (
-              <p className="px-4 py-5 text-center text-xs text-[#6B7872]">No blocks configured.</p>
+              <div className="px-4 py-6 text-center text-xs text-[#74817B]">
+                Add a block to configure valve schedules and pump interlocks.
+              </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
                 {[
@@ -293,7 +402,7 @@ export const HomePage: React.FC = () => {
                 ].map((v) => (
                   <div
                     key={v.tag}
-                    className="rounded-md border border-[#DCE8D6] bg-[#FAFBF9] p-3 text-xs"
+                    className="rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-3 text-xs"
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-mono font-semibold text-[#26343A]">{v.tag}</span>
@@ -301,8 +410,10 @@ export const HomePage: React.FC = () => {
                         {v.state}
                       </Badge>
                     </div>
-                    <p className="mt-1 font-mono text-[10.5px] text-[#74817B]">
-                      {v.rule?.enabled ? `${v.rule.openTime}–${v.rule.closeTime}` : 'Manual'}
+                    <p className="mt-1.5 font-mono text-[10.5px] text-[#74817B]">
+                      {v.rule?.enabled
+                        ? `Scheduled ${v.rule.openTime}–${v.rule.closeTime}`
+                        : 'Manual / WLC Direct'}
                     </p>
                   </div>
                 ))}
@@ -310,20 +421,25 @@ export const HomePage: React.FC = () => {
             )}
           </section>
 
-          <section className="rounded-lg border border-[#B7D6AA] bg-white">
+          <section className="rounded-lg border border-[#D4E2CF] bg-white">
             <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
-              <h2 className="gsv-heading">Hardware Inventory</h2>
+              <div>
+                <h2 className="gsv-heading">Controller &amp; Hardware Inventory</h2>
+                <p className="text-[11px] text-[#5E6D66]">
+                  Configured ESP32 Nodes &amp; Dual-Tank Skids
+                </p>
+              </div>
               <Link
                 to="/equipment"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#2D6E15] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
               >
-                All <ArrowRight className="h-3.5 w-3.5" />
+                All equipment <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
             {favoriteEquipment.length === 0 ? (
-              <p className="px-4 py-5 text-center text-xs text-[#6B7872]">
-                No hardware registered.
-              </p>
+              <div className="px-4 py-6 text-center text-xs text-[#74817B]">
+                No hardware nodes registered yet. Nodes appear here automatically as you add blocks.
+              </div>
             ) : (
               <div className="divide-y divide-[#EEF2EE]">
                 {favoriteEquipment.map((item) => (
@@ -333,16 +449,24 @@ export const HomePage: React.FC = () => {
                     className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[#FAFBF9]"
                   >
                     <div className="min-w-0">
-                      <span className="truncate text-sm font-medium text-[#16241B]">
-                        {item.name}
-                      </span>
-                      <p className="text-xs text-[#74817B]">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-[#26343A]">
+                          {item.id}
+                        </span>
+                        <span className="truncate text-sm font-medium text-[#26343A]">
+                          {item.name}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#74817B]">
                         {item.type} · {item.location}
                       </p>
                     </div>
-                    <Badge tone={item.status === 'Operational' ? 'green' : 'neutral'} dot>
-                      {item.status}
-                    </Badge>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <Badge tone={item.status === 'Operational' ? 'green' : 'neutral'} dot>
+                        {item.status}
+                      </Badge>
+                      <ArrowRight className="h-3.5 w-3.5 text-[#9AA69F]" />
+                    </div>
                   </Link>
                 ))}
               </div>
@@ -350,24 +474,26 @@ export const HomePage: React.FC = () => {
           </section>
         </div>
 
-        {/* Right column: Alerts + Activity */}
-        <div className="space-y-5 lg:col-span-5">
-          <section className="rounded-lg border border-[#B7D6AA] bg-white">
+        {/* Right column: Alerts + Recent Activity */}
+        <div className="space-y-6 lg:col-span-5">
+          <section className="rounded-lg border border-[#D4E2CF] bg-white">
             <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
               <div className="flex items-center gap-2">
                 <Bell className="h-4 w-4 text-[#D1602D]" />
-                <h2 className="gsv-heading">Alerts</h2>
+                <h2 className="gsv-heading">Active Alerts Preview</h2>
               </div>
               <Link
                 to="/alerts"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#2D6E15] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
               >
-                View all <ArrowRight className="h-3.5 w-3.5" />
+                Manage alerts <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
             <div className="divide-y divide-[#EEF2EE]">
               {activeAlarms.length === 0 ? (
-                <p className="px-4 py-5 text-center text-xs text-[#6B7872]">No active alerts.</p>
+                <div className="px-4 py-6 text-center text-xs text-[#74817B]">
+                  No active alerts. Alerts only trigger on excess short-period usage or Admin overrides.
+                </div>
               ) : (
                 activeAlarms.slice(0, 4).map((alarm) => (
                   <div key={alarm.id} className="flex items-start justify-between gap-3 px-4 py-3">
@@ -391,15 +517,18 @@ export const HomePage: React.FC = () => {
             </div>
           </section>
 
-          <section className="rounded-lg border border-[#B7D6AA] bg-white">
+          <section className="rounded-lg border border-[#D4E2CF] bg-white">
             <div className="gsv-section-head rounded-t-[7px] px-4 py-3">
-              <h2 className="gsv-heading">Recent Activity</h2>
+              <h2 className="gsv-heading">Recent Controller Activity</h2>
+              <p className="text-[11px] text-[#5E6D66]">Operator &amp; hardware event log</p>
             </div>
             <div className="divide-y divide-[#EEF2EE]">
               {activities.length === 0 ? (
-                <p className="px-4 py-5 text-center text-xs text-[#6B7872]">No recent activity.</p>
+                <div className="px-4 py-6 text-center text-xs text-[#74817B]">
+                  No controller activity recorded yet.
+                </div>
               ) : (
-                activities.slice(0, 5).map((act) => (
+                activities.slice(0, 6).map((act) => (
                   <div key={act.id} className="flex items-start justify-between gap-3 px-4 py-2.5">
                     <div className="min-w-0">
                       <p className="text-xs text-[#26343A]">

@@ -5,6 +5,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
+import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { ProjectStatus } from '../types/domain';
 
 export const ProjectsPage: React.FC = () => {
@@ -55,8 +56,12 @@ export const ProjectsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      <HomeExtensionNav />
+
       <PageHeader
+        eyebrow="Home · Projects"
         title="Projects"
+        subtitle="Commissioning, panel upgrades, and telemetry integration initiatives."
         right={
           <Button variant="secondary" onClick={() => setModalOpen(true)}>
             <Plus className="h-4 w-4 text-[#4E9B2A]" />

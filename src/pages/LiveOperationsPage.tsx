@@ -72,18 +72,30 @@ export const LiveOperationsPage: React.FC = () => {
     return (
       <div className="space-y-5">
         <PageHeader
+          eyebrow="Dual-Tank SCADA"
           title="Live Operations"
+          subtitle="Interactive valves, motor relay, tank levels, and ESP32 timing sync."
           right={
-            <Button size="sm" variant="secondary" onClick={() => setAddBlockOpen(true)}>
-              <Plus className="h-3.5 w-3.5 text-[#2D6E15]" />
+            <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
               Add Block
             </Button>
           }
         />
 
-        <div className="rounded-xl border border-dashed border-[#B7D6AA] bg-white px-6 py-10 text-center">
-          <Building2 className="mx-auto h-7 w-7 text-[#4E9B2A]" />
-          <p className="mt-2 text-xs font-medium text-[#5E6D66]">No blocks added yet.</p>
+        <div className="rounded-xl border border-dashed border-[#C8DFBD] bg-white px-6 py-12 text-center shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+          <Building2 className="mx-auto h-8 w-8 text-[#4E9B2A]" />
+          <h2 className="mt-3 text-sm font-bold text-[#1E2B30]">No Blocks Configured Yet</h2>
+          <p className="mx-auto mt-1 max-w-md text-xs text-[#66756F]">
+            All demo blocks, houses, and floors have been removed. Add a block to start configuring
+            dual tanks, valves, motor controls, and houses.
+          </p>
+          <div className="mt-4 flex justify-center">
+            <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add First Block
+            </Button>
+          </div>
         </div>
 
         <AddBlockModal open={addBlockOpen} onClose={() => setAddBlockOpen(false)} />

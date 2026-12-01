@@ -151,13 +151,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <p className="truncate text-[11.5px] font-semibold text-[#26343A]">
-                      {activeFacility ? activeFacility.name : 'Blocks'}
+                      {activeFacility ? activeFacility.name : 'Complex Setup'}
                     </p>
                   </div>
                   <p className="truncate text-[10px] text-[#74817B]">
                     {facilities.length === 0
-                      ? '0 configured'
-                      : `${facilities.length} ${facilities.length === 1 ? 'Block' : 'Blocks'}`}
+                      ? '0 Blocks · Click to add'
+                      : `${facilities.length} ${facilities.length === 1 ? 'Block' : 'Blocks'} configured`}
                   </p>
                 </div>
               </div>

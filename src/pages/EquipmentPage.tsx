@@ -4,6 +4,7 @@ import { ArrowRight, Search } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { PageHeader } from '../components/ui/PageHeader';
+import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { EquipmentStatus, EquipmentType } from '../types/domain';
 
 export const EquipmentPage: React.FC = () => {
@@ -37,13 +38,17 @@ export const EquipmentPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      <HomeExtensionNav />
+
       <PageHeader
+        eyebrow="Home · Assets"
         title="Equipment & Nodes"
+        subtitle="Controllers, pumps, motors, and block tank systems."
         infoTitle="Hardware Registry"
-        infoText="Assets appear here as blocks are added. Click any row to inspect specs and live readings."
+        infoText="Central Block holds the primary ESP32 hardware testbed (CTRL-C-01). Click Inspect on any asset for live telemetry and electrical specs."
         right={
-          <span className="rounded-md bg-white/20 px-2.5 py-1 font-mono text-xs font-semibold text-white">
-            {filtered.length} assets
+          <span className="font-mono text-xs font-medium text-[#55625C]">
+            {filtered.length} / {equipment.length} assets
           </span>
         }
       />

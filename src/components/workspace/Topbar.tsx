@@ -63,14 +63,10 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
         </button>
 
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-xs">
-          {selectedFacility && (
-            <>
-              <span className="hidden shrink-0 whitespace-nowrap font-medium text-[#74817B] sm:inline">
-                {selectedFacility.code}
-              </span>
-              <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[#B4C0B7] sm:inline" />
-            </>
-          )}
+          <span className="hidden shrink-0 whitespace-nowrap font-medium text-[#74817B] sm:inline">
+            {selectedFacility?.code ?? 'Complex'}
+          </span>
+          <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[#B4C0B7] sm:inline" />
           {(path === '/water-usage' ||
             path === '/schedules' ||
             path === '/equipment' ||
@@ -108,7 +104,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
           className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-[#E3E9E4] bg-[#F6F8F6] px-2.5 text-xs text-[#74817B] transition-colors hover:border-[#CFD8D1] hover:text-[#26343A]"
         >
           <Search className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Search…</span>
+          <span className="hidden sm:inline">Search equipment, houses…</span>
         </button>
 
         {/* Notifications */}

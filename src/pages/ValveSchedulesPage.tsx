@@ -1,9 +1,10 @@
 import React from 'react';
-import { Clock, Timer } from 'lucide-react';
+import { Clock, ShieldCheck, Timer } from 'lucide-react';
 import { useApp, type ValveRole } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
+import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { TimingMode, ValveSchedulesConfig } from '../types/domain';
 
 export const ValveSchedulesPage: React.FC = () => {
@@ -14,15 +15,22 @@ export const ValveSchedulesPage: React.FC = () => {
     activeScadaSystem,
     updateAutoControl,
     setValveState,
+    userTier,
   } = useApp();
 
   const blocks = Object.values(scadaSystems);
   if (!activeScadaSystem) {
     return (
       <div className="space-y-5">
-        <PageHeader title="Scheduled Valves & WLC" />
-        <div className="rounded-lg border border-dashed border-[#B7D6AA] bg-white px-6 py-10 text-center text-xs text-[#6B7872]">
-          No blocks added yet.
+        <HomeExtensionNav />
+        <PageHeader
+          eyebrow="Home · Schedules"
+          title="Scheduled Valves & WLC"
+          subtitle="Automatic valve open/close windows and pump timing modes."
+        />
+        <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-white px-6 py-10 text-center text-xs text-[#74817B]">
+          No blocks added yet. Add a block from Home or Live Operations to configure valve
+          schedules.
         </div>
       </div>
     );
@@ -48,10 +56,20 @@ export const ValveSchedulesPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      <HomeExtensionNav />
+
       <PageHeader
+        eyebrow="Home · Schedules"
         title="Scheduled Valves & WLC"
+        subtitle="Automatic valve open/close windows and pump timing modes."
         infoTitle="Schedules & Access Rules"
         infoText="Valve schedules (VLV-101, VLV-102, VLV-103) and pump timing settings persist automatically. Normal User changes to Admin-configured settings trigger an override alert."
+        right={
+          <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>
+            <ShieldCheck className="mr-1 h-3 w-3" />
+            {userTier}
+          </Badge>
+        }
       />
 
       {/* Block Switcher */}
