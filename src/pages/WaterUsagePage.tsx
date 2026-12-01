@@ -15,10 +15,9 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { AddHouseModal } from '../components/workspace/BlockHouseModals';
-import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 export const WaterUsagePage: React.FC = () => {
-  const { scadaSystems, triggerHouseBurst, resetHouseLimit, removeHouse, userTier } = useApp();
+  const { scadaSystems, triggerHouseBurst, resetHouseLimit, removeHouse } = useApp();
   const blocks = Object.values(scadaSystems);
   const [blockFilter, setBlockFilter] = useState<string>('ALL');
   const [addHouseOpen, setAddHouseOpen] = useState(false);
@@ -62,26 +61,21 @@ export const WaterUsagePage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <HomeExtensionNav />
-
       <PageHeader
-        eyebrow="Home · Quotas"
         title="House Usage & Limits"
-        subtitle={`Water usage across ${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'} (${totalHousesCount} ${totalHousesCount === 1 ? 'house' : 'houses'}).`}
         infoTitle="Short-Period Excess & Cutoff Rule"
         infoText="If any house exceeds 120 L within a short monitoring burst, an Excess Usage Notice report is generated, a hard cap is assigned, and water supply cuts off (0 L/min) once reached."
         right={
           <div className="flex items-center gap-2">
             {blocks.length > 0 && (
-              <Button size="sm" variant="primary" onClick={() => setAddHouseOpen(true)}>
-                <Plus className="h-3.5 w-3.5" />
+              <Button size="sm" variant="secondary" onClick={() => setAddHouseOpen(true)}>
+                <Plus className="h-3.5 w-3.5 text-[#2D6E15]" />
                 Add House
               </Button>
             )}
             <Badge tone={cutoffCount > 0 ? 'red' : 'green'} dot>
               {cutoffCount} Cutoffs
             </Badge>
-            <Badge tone="neutral">{userTier}</Badge>
           </div>
         }
       />
