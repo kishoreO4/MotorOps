@@ -6,7 +6,7 @@ import { useApp } from '../../app/AppContext';
 
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Home Overview',
-  '/water-usage': 'House Usage & Limits',
+  '/water-usage': 'Water Usage & Limits',
   '/schedules': 'Scheduled Valves & WLC',
   '/equipment': 'Equipment & Nodes',
   '/operations': 'Live Operations',

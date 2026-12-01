@@ -6,7 +6,7 @@ import { useApp } from '../../app/AppContext';
 
 const PAGE_ENTRIES = [
   { label: 'Home — Complex Overview & House Totals', to: '/' },
-  { label: 'House Usage & Quota Limits', to: '/water-usage' },
+  { label: 'Water Usage & Limits', to: '/water-usage' },
   { label: 'Scheduled Valves & WLC Control', to: '/schedules' },
   { label: 'Live Operations — Dual-Tank SCADA', to: '/operations' },
   { label: 'Energy Monitoring — Voltage, Power & kWh', to: '/energy' },

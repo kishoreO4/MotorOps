@@ -67,7 +67,7 @@ export const WaterUsagePage: React.FC = () => {
 
       <PageHeader
         eyebrow="Home · Quotas"
-        title="House Usage & Limits"
+        title="Water Usage & Limits"
         subtitle={`Water usage across ${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'} (${totalHousesCount} ${totalHousesCount === 1 ? 'house' : 'houses'}).`}
         infoTitle="Short-Period Excess & Cutoff Rule"
         infoText="If any house exceeds 120 L within a short monitoring burst, an Excess Usage Notice report is generated, a hard cap is assigned, and water supply cuts off (0 L/min) once reached."

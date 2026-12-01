@@ -35,7 +35,7 @@ export const HomeExtensionNav: React.FC = () => {
     },
     {
       to: '/water-usage',
-      label: 'House Usage & Limits',
+      label: 'Water Usage & Limits',
       meta: cutoffCount > 0 ? `${cutoffCount} Cutoff` : `${totalHouses} ${totalHouses === 1 ? 'House' : 'Houses'}`,
       icon: Droplets,
       end: false,
