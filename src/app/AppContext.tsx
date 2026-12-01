@@ -1,0 +1,1172 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_SETTINGS,
+  DEMO_EQUIPMENT,
+  DEMO_FACILITIES,
+  DEMO_PROJECTS,
+  INITIAL_ACTIVITIES,
+  INITIAL_ALARMS,
+  INITIAL_NOTIFICATIONS,
+  INITIAL_REPORTS,
+  INITIAL_SCADA_SYSTEMS,
+  INITIAL_TREND_POINTS,
+  INITIAL_VALVE_LOGS,
+} from '../data/demoData';
+import { ApiError, apiRequest, getWsUrl, setAuthToken } from '../services/apiClient';
+import {
+  nextSeqId,
+  stepSimulatedSystemDetailed,
+} from '../services/telemetryService';
+import type {
+  ActivityItem,
+  AlarmCategory,
+  AlarmItem,
+  AlarmSeverity,
+  AppSettings,
+  AuthUser,
+  AutoControlConfig,
+  EquipmentItem,
+  FlowDirection,
+  NotificationItem,
+  OperatingMode,
+  ProjectItem,
+  PumpRunState,
+  ReportItem,
+  ScadaSystemSnapshot,
+  TelemetryTrendPoint,
+  ToastMessage,
+  ValveEventLogEntry,
+  ValveState,
+  WorkspaceFacility,
+} from '../types/domain';
+
+export type ValveRole = 'suction' | 'discharge' | 'outlet';
+export type BackendConnectionStatus = 'connecting' | 'connected' | 'offline';
+
+const AUTH_STORAGE_KEY = 'motorops_gsv_auth_user';
+
+function resolveUserTier(user: AuthUser | null): 'Admin' | 'User' {
+  if (!user) return 'User';
+  if (user.userTier) return user.userTier;
+  return user.role === 'SCADA Administrator' || user.role === 'Electrical Engineer'
+    ? 'Admin'
+    : 'User';
+}
+
+function loadStoredUser(): AuthUser | null {
+  try {
+    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+function buildInitialBlockTrends(): Record<string, TelemetryTrendPoint[]> {
+  const out: Record<string, TelemetryTrendPoint[]> = {};
+  for (const [id, sys] of Object.entries(INITIAL_SCADA_SYSTEMS)) {
+    const drawSum = sys.destinationTank.floorUsers.reduce((acc, h) => acc + h.flowRateLpm, 0);
+    out[id] = [
+      {
+        time: 'Boot',
+        sourceLevel: sys.sourceTank.levelPercent,
+        destinationLevel: sys.destinationTank.levelPercent,
+        motorCurrent: sys.motorCurrentAmps,
+        motorPowerKw: sys.motorPowerKw,
+        supplyVoltageVolts: sys.supplyVoltageVolts,
+        flowRateLpm: sys.pumpState === 'RUNNING' ? 137.5 : 0,
+        consumptionLpm: Number(drawSum.toFixed(1)),
+      },
+    ];
+  }
+  return out;
+}
+
+interface AppContextValue {
+  currentUser: AuthUser | null;
+  userTier: 'Admin' | 'User';
+  login: (user: AuthUser) => void;
+  signInWithCredentials: (username: string, password: string) => Promise<void>;
+  registerAccount: (username: string, password: string, userTier: 'Admin' | 'User') => Promise<void>;
+  logout: () => void;
+
+  backendStatus: BackendConnectionStatus;
+  hardwareConnected: boolean;
+
+  facilities: WorkspaceFacility[];
+  selectedFacility: WorkspaceFacility;
+  setSelectedFacilityId: (id: string) => void;
+
+  equipment: EquipmentItem[];
+  scadaSystems: Record<string, ScadaSystemSnapshot>;
+  selectedSystemId: string;
+  setSelectedSystemId: (id: string) => void;
+  activeScadaSystem: ScadaSystemSnapshot;
+  trendHistory: TelemetryTrendPoint[];
+  blockTrends: Record<string, TelemetryTrendPoint[]>;
+
+  setValveState: (systemId: string, valveRole: ValveRole, nextState: ValveState) => void;
+  setPumpState: (systemId: string, nextState: PumpRunState) => void;
+  setOperatingMode: (systemId: string, nextMode: OperatingMode) => void;
+  setFlowDirection: (systemId: string, nextDirection: FlowDirection) => void;
+  updateAutoControl: (systemId: string, patch: Partial<AutoControlConfig>) => void;
+  resetDemoLevels: (systemId: string) => void;
+  triggerHouseBurst: (systemId: string, houseId: string, burstLiters?: number) => void;
+  resetHouseLimit: (systemId: string, houseId: string) => void;
+  valveLogs: ValveEventLogEntry[];
+  clearValveLogs: () => void;
+
+  alarms: AlarmItem[];
+  acknowledgeAlarm: (alarmId: string) => void;
+  resolveAlarm: (alarmId: string) => void;
+
+  reports: ReportItem[];
+  projects: ProjectItem[];
+  createProject: (project: Omit<ProjectItem, 'id' | 'lastUpdated'>) => void;
+
+  activities: ActivityItem[];
+  notifications: NotificationItem[];
+  markAllNotificationsRead: () => void;
+
+  settings: AppSettings;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+
+  toasts: ToastMessage[];
+  pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
+  dismissToast: (id: string) => void;
+
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(loadStoredUser);
+  const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>('connecting');
+  const [hardwareConnected, setHardwareConnected] = useState(false);
+
+  const [selectedFacilityId, setSelectedFacilityId] = useState<string>(DEMO_FACILITIES[0].id);
+  const [equipment] = useState<EquipmentItem[]>(DEMO_EQUIPMENT);
+  const [scadaSystems, setScadaSystems] = useState<Record<string, ScadaSystemSnapshot>>(
+    INITIAL_SCADA_SYSTEMS
+  );
+  const scadaSystemsRef = useRef(scadaSystems);
+  useEffect(() => {
+    scadaSystemsRef.current = scadaSystems;
+  }, [scadaSystems]);
+
+  const [selectedSystemId, setSelectedSystemIdState] = useState<string>('BLK-CENTRAL');
+  const setSelectedSystemId = useCallback((id: string) => {
+    setSelectedSystemIdState(id);
+    setSelectedFacilityId(id);
+  }, []);
+  const [trendHistory, setTrendHistory] = useState<TelemetryTrendPoint[]>(INITIAL_TREND_POINTS);
+  const [blockTrends, setBlockTrends] = useState<Record<string, TelemetryTrendPoint[]>>(
+    buildInitialBlockTrends
+  );
+  const [valveLogs, setValveLogs] = useState<ValveEventLogEntry[]>(INITIAL_VALVE_LOGS);
+  const [alarms, setAlarms] = useState<AlarmItem[]>(INITIAL_ALARMS);
+  const [reports, setReports] = useState<ReportItem[]>(INITIAL_REPORTS);
+  const [projects, setProjects] = useState<ProjectItem[]>(DEMO_PROJECTS);
+  const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  const userTier = useMemo(() => resolveUserTier(currentUser), [currentUser]);
+
+  const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
+    const id = nextSeqId('toast');
+    setToasts((prev) => [...prev, { ...toast, id }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 3400);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const addActivity = useCallback(
+    (action: string, target: string, category: ActivityItem['category']) => {
+      const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const actorLabel = currentUser ? currentUser.operatorId : 'Operator';
+      setActivities((prev) => [
+        {
+          id: nextSeqId('ACT'),
+          timestamp,
+          actor: actorLabel,
+          action,
+          target,
+          category,
+        },
+        ...prev.slice(0, 14),
+      ]);
+    },
+    [currentUser]
+  );
+
+  const pushLocalStrictAlarm = useCallback(
+    (params: {
+      category: AlarmCategory;
+      severity: AlarmSeverity;
+      equipmentId: string;
+      equipmentName: string;
+      description: string;
+      notifTitle: string;
+      notifDetail: string;
+    }) => {
+      const nowLabel = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      const shortTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setAlarms((prev) => [
+        {
+          id: nextSeqId('ALM'),
+          category: params.category,
+          severity: params.severity,
+          equipmentId: params.equipmentId,
+          equipmentName: params.equipmentName,
+          description: params.description,
+          timestamp: nowLabel,
+          status: 'Active',
+          isSimulated: true,
+        },
+        ...prev.slice(0, 49),
+      ]);
+      setNotifications((prev) => [
+        {
+          id: nextSeqId('NOTIF'),
+          title: params.notifTitle,
+          detail: params.notifDetail,
+          timestamp: shortTime,
+          read: false,
+          severity: params.severity === 'Critical' ? 'critical' : 'warning',
+        },
+        ...prev.slice(0, 29),
+      ]);
+    },
+    []
+  );
+
+  const checkLocalAdminOverride = useCallback(
+    (sys: ScadaSystemSnapshot, settingKey: string, settingLabel: string) => {
+      const actor = currentUser?.operatorId ?? 'User';
+      if (userTier === 'Admin') {
+        const managed = sys.autoControl.adminManagedKeys ?? [];
+        return {
+          ...sys.autoControl,
+          adminManagedKeys: managed.includes(settingKey) ? managed : [...managed, settingKey],
+          lastAdminEditor: actor,
+          lastAdminEditAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+      }
+      const managed = sys.autoControl.adminManagedKeys ?? [];
+      if (managed.includes(settingKey) || managed.length > 0) {
+        const adminActor = sys.autoControl.lastAdminEditor ?? 'Admin / Manager';
+        pushLocalStrictAlarm({
+          category: 'ADMIN_SETTING_OVERRIDE',
+          severity: 'Warning',
+          equipmentId: sys.systemId,
+          equipmentName: `${sys.blockCode} Block`,
+          description: `Normal user "${actor}" changed ${settingLabel} configured by ${adminActor}.`,
+          notifTitle: `Admin Setting Changed (${sys.blockCode})`,
+          notifDetail: `${actor} altered ${settingLabel} set by ${adminActor}.`,
+        });
+      }
+      return sys.autoControl;
+    },
+    [currentUser, pushLocalStrictAlarm, userTier]
+  );
+
+  // Hydrate initial workspace & maintain live WebSocket link with Backend
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+
+    const hydrateFromRest = async () => {
+      try {
+        const data = await apiRequest<{
+          scadaSystems?: Record<string, ScadaSystemSnapshot>;
+          trendHistory?: TelemetryTrendPoint[];
+          blockTrends?: Record<string, TelemetryTrendPoint[]>;
+          valveLogs?: ValveEventLogEntry[];
+          alarms?: AlarmItem[];
+          reports?: ReportItem[];
+          projects?: ProjectItem[];
+          activities?: ActivityItem[];
+          notifications?: NotificationItem[];
+          settings?: AppSettings;
+        }>('/api/workspace');
+        if (cancelled) return;
+        if (data.scadaSystems) setScadaSystems(data.scadaSystems);
+        if (data.trendHistory) setTrendHistory(data.trendHistory);
+        if (data.blockTrends) setBlockTrends(data.blockTrends);
+        if (data.valveLogs) setValveLogs(data.valveLogs);
+        if (data.alarms) setAlarms(data.alarms);
+        if (data.reports) setReports(data.reports);
+        if (data.projects) setProjects(data.projects);
+        if (data.activities) setActivities(data.activities);
+        if (data.notifications) setNotifications(data.notifications);
+        if (data.settings) setSettings(data.settings);
+        setBackendStatus('connected');
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setAuthToken(null);
+          setCurrentUser(null);
+          try {
+            window.localStorage.removeItem(AUTH_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        if (!cancelled) setBackendStatus('offline');
+      }
+    };
+
+    const connectWs = () => {
+      if (cancelled) return;
+      try {
+        ws = new WebSocket(getWsUrl());
+        ws.onopen = () => {
+          if (!cancelled) setBackendStatus('connected');
+        };
+        ws.onmessage = (event) => {
+          if (cancelled) return;
+          try {
+            const msg = JSON.parse(event.data as string) as {
+              type?: string;
+              data?: {
+                scadaSystems?: Record<string, ScadaSystemSnapshot>;
+                trendHistory?: TelemetryTrendPoint[];
+                blockTrends?: Record<string, TelemetryTrendPoint[]>;
+                valveLogs?: ValveEventLogEntry[];
+                alarms?: AlarmItem[];
+                reports?: ReportItem[];
+                projects?: ProjectItem[];
+                activities?: ActivityItem[];
+                notifications?: NotificationItem[];
+                settings?: AppSettings;
+                hardwareConnected?: boolean;
+              };
+            };
+            const d = msg.data;
+            if (!d) return;
+            if (d.scadaSystems) setScadaSystems(d.scadaSystems);
+            if (d.trendHistory) setTrendHistory(d.trendHistory);
+            if (d.blockTrends) setBlockTrends(d.blockTrends);
+            if (d.valveLogs) setValveLogs(d.valveLogs);
+            if (d.alarms) setAlarms(d.alarms);
+            if (d.reports) setReports(d.reports);
+            if (d.projects) setProjects(d.projects);
+            if (d.activities) setActivities(d.activities);
+            if (d.notifications) setNotifications(d.notifications);
+            if (d.settings) setSettings(d.settings);
+            if (typeof d.hardwareConnected === 'boolean') {
+              setHardwareConnected(d.hardwareConnected);
+            }
+          } catch {
+            // ignore malformed WS frames
+          }
+        };
+        ws.onerror = () => {
+          if (!cancelled) setBackendStatus('offline');
+        };
+        ws.onclose = () => {
+          if (cancelled) return;
+          setBackendStatus('offline');
+          reconnectTimer = window.setTimeout(connectWs, 3000);
+        };
+      } catch {
+        if (!cancelled) setBackendStatus('offline');
+      }
+    };
+
+    const reconnectAll = () => {
+      if (cancelled) return;
+      if (reconnectTimer) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        try {
+          ws.close();
+        } catch {
+          // ignore close errors
+        }
+      }
+      void hydrateFromRest();
+      connectWs();
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        reconnectAll();
+      }
+    };
+
+    window.addEventListener('online', reconnectAll);
+    window.addEventListener('motorops:endpoint-changed', reconnectAll);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    void hydrateFromRest();
+    connectWs();
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', reconnectAll);
+      window.removeEventListener('motorops:endpoint-changed', reconnectAll);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
+  }, [currentUser]);
+
+  // Deterministic local fallback ticker when backend is offline
+  useEffect(() => {
+    if (!currentUser || backendStatus === 'connected') return;
+    const intervalMs = Math.max(1000, settings.telemetryIntervalSec * 1000);
+    const timer = window.setInterval(() => {
+      const currentMap = scadaSystemsRef.current;
+      const nextMap: Record<string, ScadaSystemSnapshot> = {};
+      const allAlarms: AlarmItem[] = [];
+      const allReports: ReportItem[] = [];
+      const allNotifs: NotificationItem[] = [];
+      const shortTime = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+
+      const nextPoints: Record<string, TelemetryTrendPoint> = {};
+      for (const [key, sys] of Object.entries(currentMap)) {
+        const res = stepSimulatedSystemDetailed(sys, settings.telemetryIntervalSec);
+        nextMap[key] = res.system;
+        allAlarms.push(...res.emittedAlarms);
+        allReports.push(...res.emittedReports);
+        allNotifs.push(...res.emittedNotifications);
+
+        const totalHouseFlow = res.system.destinationTank.floorUsers.reduce(
+          (acc, h) => acc + h.flowRateLpm,
+          0
+        );
+        nextPoints[key] = {
+          time: shortTime,
+          sourceLevel: res.system.sourceTank.levelPercent,
+          destinationLevel: res.system.destinationTank.levelPercent,
+          motorCurrent: res.system.motorCurrentAmps,
+          motorPowerKw: res.system.motorPowerKw,
+          supplyVoltageVolts: res.system.supplyVoltageVolts,
+          flowRateLpm: res.system.irlRelayState === 'ON' ? 137.5 : 0,
+          consumptionLpm: Number(totalHouseFlow.toFixed(1)),
+        };
+      }
+
+      setScadaSystems(nextMap);
+      setBlockTrends((prev) => {
+        const merged: Record<string, TelemetryTrendPoint[]> = {};
+        for (const [k, pt] of Object.entries(nextPoints)) {
+          merged[k] = [...(prev[k] ?? []).slice(-23), pt];
+        }
+        return merged;
+      });
+      if (nextPoints[selectedSystemId]) {
+        setTrendHistory((hist) => [...hist.slice(-14), nextPoints[selectedSystemId]]);
+      }
+      if (allAlarms.length > 0) setAlarms((prev) => [...allAlarms, ...prev].slice(0, 50));
+      if (allReports.length > 0) setReports((prev) => [...allReports, ...prev].slice(0, 50));
+      if (allNotifs.length > 0) setNotifications((prev) => [...allNotifs, ...prev].slice(0, 30));
+    }, intervalMs);
+
+    return () => window.clearInterval(timer);
+  }, [backendStatus, currentUser, selectedSystemId, settings.telemetryIntervalSec]);
+
+  // Global Ctrl+K / Cmd+K shortcut
+  useEffect(() => {
+    if (!currentUser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentUser]);
+
+  const login = useCallback(
+    (user: AuthUser) => {
+      const normalized: AuthUser = {
+        ...user,
+        userTier: resolveUserTier(user),
+      };
+      setCurrentUser(normalized);
+      try {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
+      } catch {
+        // ignore storage errors
+      }
+      void apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(normalized),
+      }).catch(() => {});
+      pushToast({
+        title: `Signed in as ${normalized.operatorId}`,
+        description: `${normalized.userTier} Access · GSV Electrical Enterprises`,
+        variant: 'success',
+      });
+    },
+    [pushToast]
+  );
+
+  const logout = useCallback(() => {
+    setCurrentUser(null);
+    setAuthToken(null);
+    setCommandPaletteOpen(false);
+    try {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const signInWithCredentials = useCallback(
+    async (username: string, password: string) => {
+      const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      setAuthToken(res.token);
+      const normalized: AuthUser = {
+        ...res.user,
+        userTier: resolveUserTier(res.user),
+      };
+      setCurrentUser(normalized);
+      try {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
+      } catch {
+        // ignore storage errors
+      }
+      pushToast({
+        title: `Signed in as ${normalized.operatorId}`,
+        description: `${normalized.userTier} Access · GSV Electrical Enterprises`,
+        variant: 'success',
+      });
+    },
+    [pushToast]
+  );
+
+  const registerAccount = useCallback(
+    async (username: string, password: string, tier: 'Admin' | 'User') => {
+      const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ username, password, userTier: tier }),
+      });
+      setAuthToken(res.token);
+      const normalized: AuthUser = {
+        ...res.user,
+        userTier: resolveUserTier(res.user),
+      };
+      setCurrentUser(normalized);
+      try {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
+      } catch {
+        // ignore storage errors
+      }
+      pushToast({
+        title: `Account Created (${normalized.operatorId})`,
+        description: `${normalized.userTier} Access · Saved to Backend`,
+        variant: 'success',
+      });
+    },
+    [pushToast]
+  );
+
+  const setValveState = useCallback(
+    (systemId: string, valveRole: ValveRole, nextState: ValveState) => {
+      const valveTag =
+        valveRole === 'suction' ? 'VLV-101' : valveRole === 'discharge' ? 'VLV-102' : 'VLV-103';
+
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot; logEntry: ValveEventLogEntry }>(
+          `/api/systems/${systemId}/valves`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              valveRole,
+              state: nextState,
+              operatorId: currentUser?.operatorId ?? 'User',
+              userTier,
+            }),
+          }
+        )
+          .then(({ system, logEntry }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+            setValveLogs((prev) =>
+              prev.some((x) => x.id === logEntry.id) ? prev : [logEntry, ...prev]
+            );
+          })
+          .catch(() => {
+            setBackendStatus('offline');
+          });
+      } else {
+        const sys = scadaSystemsRef.current[systemId];
+        if (!sys) return;
+        const valveLabel =
+          valveRole === 'suction' ? 'Suction' : valveRole === 'discharge' ? 'Transfer' : 'Outlet';
+        const nextAuto = checkLocalAdminOverride(
+          sys,
+          'valveControl',
+          `Valve ${valveTag} (${valveLabel})`
+        );
+        const nowTime = new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        });
+        const field =
+          valveRole === 'suction'
+            ? 'suctionValveState'
+            : valveRole === 'discharge'
+              ? 'dischargeValveState'
+              : 'outletValveState';
+        const previousState = sys[field];
+        const nextSuction = valveRole === 'suction' ? nextState : sys.suctionValveState;
+        const nextDischarge = valveRole === 'discharge' ? nextState : sys.dischargeValveState;
+        const nextOutlet = valveRole === 'outlet' ? nextState : sys.outletValveState;
+
+        setScadaSystems((prev) => ({
+          ...prev,
+          [systemId]: {
+            ...sys,
+            [field]: nextState,
+            autoControl: nextAuto,
+            lastUpdated: nowTime,
+          },
+        }));
+        setValveLogs((logs) => [
+          {
+            id: nextSeqId('VLOG'),
+            timestamp: nowTime,
+            operatorId: currentUser?.operatorId ?? 'User',
+            systemId,
+            valveTag,
+            valveLabel,
+            action: nextState === 'OPEN' ? 'OPENED' : 'CLOSED',
+            previousState,
+            nextState,
+            snapshot: {
+              sourceLevelPct: sys.sourceTank.levelPercent,
+              destLevelPct: sys.destinationTank.levelPercent,
+              voltageV: sys.supplyVoltageVolts,
+              currentA: sys.motorCurrentAmps,
+              powerKw: sys.motorPowerKw,
+              powerFactor: sys.powerFactor,
+              pumpState: sys.pumpState,
+              operatingMode: sys.operatingMode,
+              suctionValve: nextSuction,
+              dischargeValve: nextDischarge,
+              outletValve: nextOutlet,
+            },
+          },
+          ...logs,
+        ]);
+      }
+
+      pushToast({
+        title: `Valve ${valveTag} ${nextState === 'OPEN' ? 'Opened' : 'Closed (Blocked)'}`,
+        description:
+          nextState === 'OPEN'
+            ? 'Flow path enabled and snapshot logged.'
+            : 'Flow path blocked and snapshot logged.',
+        variant: nextState === 'OPEN' ? 'success' : 'warning',
+      });
+    },
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+  );
+
+  const clearValveLogs = useCallback(() => {
+    setValveLogs([]);
+    if (backendStatus === 'connected') {
+      void apiRequest('/api/valve-logs', { method: 'DELETE' }).catch(() => {});
+    }
+    pushToast({
+      title: 'Valve Snapshot Log Cleared',
+      description: 'New valve open/close events will continue recording.',
+      variant: 'info',
+    });
+  }, [backendStatus, pushToast]);
+
+  const setPumpState = useCallback(
+    (systemId: string, nextState: PumpRunState) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot }>(`/api/systems/${systemId}/pump`, {
+          method: 'POST',
+          body: JSON.stringify({
+            state: nextState,
+            operatorId: currentUser?.operatorId ?? 'User',
+            userTier,
+          }),
+        })
+          .then(({ system }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+          })
+          .catch(() => setBackendStatus('offline'));
+      } else {
+        const sys = scadaSystemsRef.current[systemId];
+        if (!sys) return;
+        const nextAuto = checkLocalAdminOverride(sys, 'pumpControl', `Pump Drive (${nextState})`);
+        const valvesOpen =
+          sys.suctionValveState === 'OPEN' && sys.dischargeValveState === 'OPEN';
+        const irlOn = nextState === 'RUNNING' && valvesOpen;
+        const nextCurrent = irlOn ? 11.4 : 0.0;
+        const nextPf = irlOn ? 0.85 : 0.0;
+        const nextPower =
+          nextCurrent > 0
+            ? Number(((Math.sqrt(3) * sys.supplyVoltageVolts * nextCurrent * nextPf) / 1000).toFixed(2))
+            : 0.0;
+        setScadaSystems((prev) => ({
+          ...prev,
+          [systemId]: {
+            ...sys,
+            pumpState: nextState,
+            motorState: irlOn ? 'ENERGIZED' : 'IDLE',
+            irlRelayState: irlOn ? 'ON' : 'OFF',
+            motorCurrentAmps: nextCurrent,
+            powerFactor: nextPf,
+            motorPowerKw: nextPower,
+            autoControl: nextAuto,
+          },
+        }));
+      }
+      pushToast({
+        title: `Motor / Pump ${nextState === 'RUNNING' ? 'Started' : 'Stopped'}`,
+        description: 'Drive command dispatched.',
+        variant: nextState === 'RUNNING' ? 'success' : 'info',
+      });
+    },
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+  );
+
+  const setOperatingMode = useCallback(
+    (systemId: string, nextMode: OperatingMode) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot }>(`/api/systems/${systemId}/mode`, {
+          method: 'POST',
+          body: JSON.stringify({
+            mode: nextMode,
+            operatorId: currentUser?.operatorId ?? 'User',
+            userTier,
+          }),
+        })
+          .then(({ system }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+          })
+          .catch(() => setBackendStatus('offline'));
+      } else {
+        const sys = scadaSystemsRef.current[systemId];
+        if (!sys) return;
+        const nextAuto = checkLocalAdminOverride(sys, 'operatingMode', `Operating Mode (${nextMode})`);
+        setScadaSystems((prev) => ({
+          ...prev,
+          [systemId]: { ...sys, operatingMode: nextMode, autoControl: nextAuto },
+        }));
+      }
+      pushToast({
+        title: `Control Mode: ${nextMode}`,
+        description:
+          nextMode === 'AUTO'
+            ? 'Automatic water-level & electrical interlock loop active.'
+            : 'Manual operator control enabled.',
+        variant: 'info',
+      });
+    },
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+  );
+
+  const setFlowDirection = useCallback(
+    (systemId: string, nextDirection: FlowDirection) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot }>(`/api/systems/${systemId}/direction`, {
+          method: 'POST',
+          body: JSON.stringify({
+            direction: nextDirection,
+            operatorId: currentUser?.operatorId ?? 'User',
+            userTier,
+          }),
+        })
+          .then(({ system }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+          })
+          .catch(() => setBackendStatus('offline'));
+      } else {
+        const sys = scadaSystemsRef.current[systemId];
+        if (!sys) return;
+        const nextAuto = checkLocalAdminOverride(
+          sys,
+          'flowDirection',
+          `Flow Direction (${nextDirection})`
+        );
+        setScadaSystems((prev) => ({
+          ...prev,
+          [systemId]: { ...sys, flowDirection: nextDirection, autoControl: nextAuto },
+        }));
+      }
+      pushToast({
+        title: `Flow Direction: ${nextDirection}`,
+        description:
+          nextDirection === 'FORWARD'
+            ? 'Pumping from Ground Tank → Roof Tank.'
+            : 'Reverse flow: Roof Tank → Ground Tank.',
+        variant: 'info',
+      });
+    },
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+  );
+
+  const updateAutoControl = useCallback(
+    (systemId: string, patch: Partial<AutoControlConfig>) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot }>(`/api/systems/${systemId}/auto-control`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            ...patch,
+            operatorId: currentUser?.operatorId ?? 'User',
+            userTier,
+          }),
+        })
+          .then(({ system }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+          })
+          .catch(() => setBackendStatus('offline'));
+      } else {
+        const cur = scadaSystemsRef.current[systemId];
+        if (!cur) return;
+        const key = patch.valveSchedules ? 'valveSchedules' : patch.timingMode ? 'timingMode' : 'thresholds';
+        const nextAutoBase = checkLocalAdminOverride(cur, key, `WLC / ${key}`);
+        const nextOpMode: OperatingMode =
+          patch.timingMode === 'MANUAL' ? 'MANUAL' : patch.timingMode ? 'AUTO' : cur.operatingMode;
+        setScadaSystems((prev) => ({
+          ...prev,
+          [systemId]: {
+            ...cur,
+            operatingMode: nextOpMode,
+            autoControl: { ...nextAutoBase, ...patch },
+          },
+        }));
+      }
+      pushToast({
+        title: 'Controller & Schedule Settings Updated',
+        description: 'Changes queued for ESP32 EEPROM persistence.',
+        variant: 'success',
+      });
+    },
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+  );
+
+  const triggerHouseBurst = useCallback(
+    (systemId: string, houseId: string, burstLiters = 130) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot }>(
+          `/api/systems/${systemId}/houses/${encodeURIComponent(houseId)}/burst`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ burstLiters }),
+          }
+        )
+          .then(({ system }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+          })
+          .catch(() => setBackendStatus('offline'));
+      } else {
+        const sys = scadaSystemsRef.current[systemId];
+        if (!sys) return;
+        const boosted: ScadaSystemSnapshot = {
+          ...sys,
+          destinationTank: {
+            ...sys.destinationTank,
+            floorUsers: sys.destinationTank.floorUsers.map((h) =>
+              h.id === houseId || h.unitLabel === houseId
+                ? {
+                    ...h,
+                    dailyLiters: Number((h.dailyLiters + burstLiters).toFixed(1)),
+                    shortWindowLiters: Number((h.shortWindowLiters + burstLiters).toFixed(1)),
+                    drawingWater: true,
+                    flowRateLpm: 14.0,
+                  }
+                : h
+            ),
+          },
+        };
+        const res = stepSimulatedSystemDetailed(boosted, 1);
+        setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+        if (res.emittedAlarms.length > 0) setAlarms((prev) => [...res.emittedAlarms, ...prev]);
+        if (res.emittedReports.length > 0) setReports((prev) => [...res.emittedReports, ...prev]);
+        if (res.emittedNotifications.length > 0) {
+          setNotifications((prev) => [...res.emittedNotifications, ...prev]);
+        }
+      }
+      pushToast({
+        title: `Short-Period Burst Recorded (${houseId})`,
+        description: `Measured +${burstLiters} L rapid draw; quota & violation notice rules evaluated.`,
+        variant: 'warning',
+      });
+    },
+    [backendStatus, pushToast]
+  );
+
+  const resetHouseLimit = useCallback(
+    (systemId: string, houseId: string) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot }>(
+          `/api/systems/${systemId}/houses/${encodeURIComponent(houseId)}/reset-limit`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              operatorId: currentUser?.operatorId ?? 'User',
+              userTier,
+            }),
+          }
+        )
+          .then(({ system }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+          })
+          .catch(() => setBackendStatus('offline'));
+      } else {
+        const sys = scadaSystemsRef.current[systemId];
+        if (!sys) return;
+        const nextAuto = checkLocalAdminOverride(sys, 'houseQuota', `House Quota (${houseId})`);
+        setScadaSystems((prev) => ({
+          ...prev,
+          [systemId]: {
+            ...sys,
+            autoControl: nextAuto,
+            destinationTank: {
+              ...sys.destinationTank,
+              floorUsers: sys.destinationTank.floorUsers.map((h) =>
+                h.id === houseId || h.unitLabel === houseId
+                  ? {
+                      ...h,
+                      assignedLimitLiters: null,
+                      cutoffActive: false,
+                      shortWindowLiters: 8,
+                      drawingWater: true,
+                      flowRateLpm: 6.5,
+                    }
+                  : h
+              ),
+            },
+          },
+        }));
+      }
+      pushToast({
+        title: `Water Supply Restored (${houseId})`,
+        description:
+          userTier === 'Admin'
+            ? 'Quota cutoff cleared by Admin / Manager.'
+            : 'Cutoff cleared by Normal User (Admin override logged).',
+        variant: userTier === 'Admin' ? 'success' : 'warning',
+      });
+    },
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+  );
+
+  const resetDemoLevels = useCallback(
+    (systemId: string) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot }>(`/api/systems/${systemId}/reset`, {
+          method: 'POST',
+        })
+          .then(({ system }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+          })
+          .catch(() => setBackendStatus('offline'));
+      } else {
+        setScadaSystems((prev) => {
+          const sys = prev[systemId];
+          if (!sys) return prev;
+          return {
+            ...prev,
+            [systemId]: {
+              ...sys,
+              suctionValveState: 'OPEN',
+              dischargeValveState: 'OPEN',
+              outletValveState: 'OPEN',
+              pumpState: 'RUNNING',
+              motorState: 'ENERGIZED',
+              irlRelayState: 'ON',
+              sourceTank: { ...sys.sourceTank, levelPercent: 72.0 },
+              destinationTank: { ...sys.destinationTank, levelPercent: 32.0 },
+            },
+          };
+        });
+      }
+      pushToast({
+        title: 'Block Tank Levels Reset',
+        description: 'All valves OPEN, Ground 72%, Roof 32%.',
+        variant: 'info',
+      });
+    },
+    [backendStatus, pushToast]
+  );
+
+  const acknowledgeAlarm = useCallback(
+    (alarmId: string) => {
+      const ackBy = currentUser ? currentUser.operatorId : 'Operator';
+      if (backendStatus === 'connected') {
+        void apiRequest(`/api/alarms/${alarmId}/acknowledge`, {
+          method: 'POST',
+          body: JSON.stringify({ operatorId: ackBy }),
+        }).catch(() => {});
+      }
+      setAlarms((prev) =>
+        prev.map((a) =>
+          a.id === alarmId ? { ...a, status: 'Acknowledged', acknowledgedBy: ackBy } : a
+        )
+      );
+      addActivity('Acknowledged alert', alarmId, 'alarm');
+      pushToast({
+        title: `Alert ${alarmId} Acknowledged`,
+        description: `Acknowledged by ${ackBy}.`,
+        variant: 'success',
+      });
+    },
+    [addActivity, backendStatus, currentUser, pushToast]
+  );
+
+  const resolveAlarm = useCallback(
+    (alarmId: string) => {
+      const ackBy = currentUser ? currentUser.operatorId : 'Operator';
+      if (backendStatus === 'connected') {
+        void apiRequest(`/api/alarms/${alarmId}/resolve`, {
+          method: 'POST',
+          body: JSON.stringify({ operatorId: ackBy }),
+        }).catch(() => {});
+      }
+      setAlarms((prev) =>
+        prev.map((a) =>
+          a.id === alarmId ? { ...a, status: 'Resolved', acknowledgedBy: a.acknowledgedBy ?? ackBy } : a
+        )
+      );
+      addActivity('Resolved alert', alarmId, 'alarm');
+      pushToast({
+        title: `Alert ${alarmId} Resolved`,
+        description: 'Moved to alert history.',
+        variant: 'info',
+      });
+    },
+    [addActivity, backendStatus, currentUser, pushToast]
+  );
+
+  const createProject = useCallback(
+    (project: Omit<ProjectItem, 'id' | 'lastUpdated'>) => {
+      const next: ProjectItem = {
+        ...project,
+        id: nextSeqId('PRJ'),
+        lastUpdated: 'Just now',
+      };
+      setProjects((prev) => [next, ...prev]);
+    },
+    []
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const updateSettings = useCallback(
+    (patch: Partial<AppSettings>) => {
+      setSettings((prev) => ({ ...prev, ...patch }));
+      if (backendStatus === 'connected') {
+        void apiRequest('/api/settings', {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        }).catch(() => {});
+      }
+      pushToast({
+        title: 'Settings Saved',
+        description: 'Preferences persisted to backend.',
+        variant: 'success',
+      });
+    },
+    [backendStatus, pushToast]
+  );
+
+  const selectedFacility = useMemo(
+    () => DEMO_FACILITIES.find((f) => f.id === selectedFacilityId) ?? DEMO_FACILITIES[0],
+    [selectedFacilityId]
+  );
+
+  const activeScadaSystem = useMemo(
+    () => scadaSystems[selectedSystemId] ?? Object.values(scadaSystems)[0],
+    [scadaSystems, selectedSystemId]
+  );
+
+  const value: AppContextValue = {
+    currentUser,
+    userTier,
+    login,
+    signInWithCredentials,
+    registerAccount,
+    logout,
+    backendStatus,
+    hardwareConnected,
+    facilities: DEMO_FACILITIES,
+    selectedFacility,
+    setSelectedFacilityId,
+    equipment,
+    scadaSystems,
+    selectedSystemId,
+    setSelectedSystemId,
+    activeScadaSystem,
+    trendHistory,
+    blockTrends,
+    setValveState,
+    setPumpState,
+    setOperatingMode,
+    setFlowDirection,
+    updateAutoControl,
+    resetDemoLevels,
+    triggerHouseBurst,
+    resetHouseLimit,
+    valveLogs,
+    clearValveLogs,
+    alarms,
+    acknowledgeAlarm,
+    resolveAlarm,
+    reports,
+    projects,
+    createProject,
+    activities,
+    notifications,
+    markAllNotificationsRead,
+    settings,
+    updateSettings,
+    toasts,
+    pushToast,
+    dismissToast,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used within AppProvider');
+  return ctx;
+}

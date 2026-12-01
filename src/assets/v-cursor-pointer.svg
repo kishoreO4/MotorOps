@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none">
+  <path
+    d="M1.6 2.2 L4.0 1.6 L11.8 12.8 L19.6 1.5 L22.2 2.5 L10.6 22.0 Z"
+    fill="#3C7B1F"
+    stroke="#FFFFFF"
+    stroke-width="2.3"
+    stroke-linejoin="miter"
+    stroke-miterlimit="4"
+  />
+  <path
+    d="M1.6 2.2 L4.0 1.6 L11.8 12.8 L19.6 1.5 L22.2 2.5 L10.6 22.0 Z"
+    fill="#3C7B1F"
+    stroke="#EAF4E4"
+    stroke-width="0.65"
+    stroke-linejoin="miter"
+  />
+</svg>

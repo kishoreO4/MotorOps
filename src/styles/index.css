@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* GSV Electrical Enterprises Light Theme — Primary Green, Minor Orange & Red */
+  --color-brand-green: #4E9B2A;
+  --color-brand-green-hover: #408122;
+  --color-brand-green-pale: #EAF4E4;
+  --color-brand-lime: #B7D322;
+  --color-brand-lime-pale: #F5F8E1;
+  --color-brand-orange: #D1602D;
+  --color-brand-orange-pale: #FCEFE8;
+  --color-brand-red: #C82820;
+  --color-brand-red-pale: #FDECEA;
+  --color-brand-charcoal: #26343A;
+  --color-brand-canvas: #F6F8F6;
+  --color-brand-surface: #FFFFFF;
+  --color-brand-border: #E3E9E4;
+  --color-brand-muted: #74817B;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background: linear-gradient(145deg, #F3F9EF 0%, #E7F3E1 50%, #DCECD5 100%);
+    background-attachment: fixed;
+    color: #26343A;
+    min-height: 100%;
+    min-height: 100dvh;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}
+
+.gsv-bg-gradient {
+  background: linear-gradient(145deg, #F3F9EF 0%, #E7F3E1 50%, #DCECD5 100%);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle engineering grid for SCADA canvas */
+.scada-grid-bg {
+  background-color: #FAFBF9;
+  background-image:
+    linear-gradient(to right, #ECF1EC 1px, transparent 1px),
+    linear-gradient(to bottom, #ECF1EC 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@keyframes wave-drift-slow {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-48px);
+  }
+}
+
+@keyframes spin-impeller {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-wave-drift {
+  animation: wave-drift-slow 5.5s linear infinite;
+}
+
+.animate-impeller {
+  transform-origin: center;
+  animation: spin-impeller 2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-wave-drift,
+  .animate-impeller {
+    animation: none !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D2DBD4;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #B8C4BC;
+}
