@@ -29,7 +29,7 @@ export const AppShell: React.FC = () => {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onOpenMobileMenu={() => setMobileOpen(true)} />
 
-        <main className="flex-1 px-4 pt-5 pb-28 sm:px-6 md:pb-8 lg:px-8">
+        <main className="min-w-0 flex-1 px-2.5 pt-3 pb-24 sm:px-5 sm:pt-4 md:pb-8 lg:px-7">
           <div className="mx-auto max-w-[1360px]">
             <AnimatePresence mode="wait">
               <motion.div

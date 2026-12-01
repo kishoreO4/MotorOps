@@ -595,7 +595,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
   };
 
   return (
-    <div className="rounded-lg border border-[#E3E9E4] bg-white">
+    <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
       {/* Diagram top metadata header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E9E4] px-4 py-3">
         <div className="flex flex-wrap items-center gap-2.5">

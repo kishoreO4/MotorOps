@@ -93,19 +93,45 @@ export const EquipmentPage: React.FC = () => {
         </select>
       </div>
 
-      {/* Clean scannable table */}
+      {/* Responsive Equipment Cards (Mobile) + Table (Desktop/Tablet) */}
       <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
-        <div className="overflow-x-auto">
+        <div className="divide-y divide-[#EEF2EE] md:hidden">
+          {filtered.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-[#74817B]">
+              No equipment matches your current filter criteria.
+            </div>
+          ) : (
+            filtered.map((item) => (
+              <div
+                key={`m-${item.id}`}
+                onClick={() => navigate(`/equipment/${item.id}`)}
+                className="cursor-pointer space-y-1.5 p-3 text-xs hover:bg-[#FAFBF9]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-[#26343A]">{item.id}</span>
+                  <Badge tone={statusTone(item.status)} dot>
+                    {item.status}
+                  </Badge>
+                </div>
+                <p className="font-medium text-[#26343A]">{item.name}</p>
+                <p className="text-[11px] text-[#74817B]">
+                  {item.type} · {item.location}
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[11px] font-semibold uppercase tracking-wider text-[#74817B]">
-                <th className="px-4 py-2.5">Equipment ID</th>
-                <th className="px-4 py-2.5">Device Name</th>
-                <th className="px-4 py-2.5">Type</th>
-                <th className="px-4 py-2.5">Location</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">Last Comm.</th>
-                <th className="px-4 py-2.5 text-right">Details</th>
+              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B] [&_th]:whitespace-nowrap">
+                <th className="px-3.5 py-2.5">Equipment ID</th>
+                <th className="px-3.5 py-2.5">Device Name</th>
+                <th className="px-3.5 py-2.5">Type</th>
+                <th className="px-3.5 py-2.5">Location</th>
+                <th className="px-3.5 py-2.5">Status</th>
+                <th className="px-3.5 py-2.5">Last Comm.</th>
+                <th className="px-3.5 py-2.5 text-right">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2EE] text-xs">

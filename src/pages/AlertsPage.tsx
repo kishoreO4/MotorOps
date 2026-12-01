@@ -92,9 +92,62 @@ export const AlertsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Alarm Table */}
+      {/* Alarm Mobile Cards + Desktop Table */}
       <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
-        <div className="overflow-x-auto">
+        <div className="divide-y divide-[#EEF2EE] md:hidden">
+          {filtered.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-[#74817B]">
+              No active violations.
+            </div>
+          ) : (
+            filtered.map((alarm) => (
+              <div key={`m-${alarm.id}`} className="space-y-2 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Badge tone={alarm.severity === 'Critical' ? 'red' : 'orange'} dot>
+                      {alarm.severity}
+                    </Badge>
+                    <span className="font-mono font-semibold text-[#26343A]">
+                      {alarm.equipmentId}
+                    </span>
+                  </div>
+                  <Badge
+                    tone={
+                      alarm.status === 'Active'
+                        ? 'orange'
+                        : alarm.status === 'Acknowledged'
+                          ? 'neutral'
+                          : 'green'
+                    }
+                  >
+                    {alarm.status}
+                  </Badge>
+                </div>
+                <p className="text-[#26343A]">{alarm.description}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10.5px] text-[#74817B]">{alarm.timestamp}</span>
+                  <div className="flex items-center gap-1.5">
+                    {alarm.status === 'Active' && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => acknowledgeAlarm(alarm.id)}
+                      >
+                        Ack
+                      </Button>
+                    )}
+                    {alarm.status !== 'Resolved' && (
+                      <Button size="sm" variant="ghost" onClick={() => resolveAlarm(alarm.id)}>
+                        Resolve
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[11px] font-semibold uppercase tracking-wider text-[#74817B]">

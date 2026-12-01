@@ -62,7 +62,7 @@ export const InfoTip: React.FC<InfoTipProps> = ({
         <div
           role="dialog"
           aria-label={title}
-          className={`absolute top-7 z-50 w-72 rounded-xl border border-[#C8DFBD] bg-white p-3.5 text-left shadow-lg ${
+          className={`absolute top-7 z-50 w-64 max-w-[82vw] sm:w-72 rounded-xl border border-[#C8DFBD] bg-white p-3.5 text-left shadow-lg ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >

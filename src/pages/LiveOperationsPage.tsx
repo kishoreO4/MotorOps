@@ -223,7 +223,7 @@ export const LiveOperationsPage: React.FC = () => {
             </Button>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2.5 p-3 sm:grid-cols-3 lg:grid-cols-5">
           {systemList.map((sys) => {
             const active = sys.systemId === activeScadaSystem.systemId;
             return (
@@ -427,76 +427,74 @@ export const LiveOperationsPage: React.FC = () => {
       </div>
 
       {/* Polished Motor Electrical Parameters & Water Level Cells */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#4E9B2A] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
+        <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#4E9B2A] bg-white p-3 sm:px-4 sm:py-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
               Line Voltage
             </span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#EAF4E4]">
-              <Zap className="h-4 w-4 text-[#4E9B2A]" />
+            <span className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md bg-[#EAF4E4]">
+              <Zap className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#4E9B2A]" />
             </span>
           </div>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold tabular-nums text-[#26343A]">
             {activeScadaSystem.supplyVoltageVolts}{' '}
-            <span className="text-xs font-medium text-[#74817B]">V AC</span>
+            <span className="text-[11px] sm:text-xs font-medium text-[#74817B]">V AC</span>
           </p>
-          <div className="mt-1.5 text-[10.5px] font-medium text-[#3C7B1F]">
-            {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? '3-Phase Live' : '3-Phase Supply'}
+          <div className="mt-1 text-[10.5px] font-medium text-[#3C7B1F]">
+            {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? '3-Phase Live' : '3-Phase'}
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#D1602D] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
+        <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#D1602D] bg-white p-3 sm:px-4 sm:py-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
               Motor Current
             </span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#FCEFE8]">
-              <Activity className="h-4 w-4 text-[#D1602D]" />
+            <span className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md bg-[#FCEFE8]">
+              <Activity className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#D1602D]" />
             </span>
           </div>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold tabular-nums text-[#26343A]">
             {activeScadaSystem.motorCurrentAmps.toFixed(1)}{' '}
-            <span className="text-xs font-medium text-[#74817B]">A</span>
+            <span className="text-[11px] sm:text-xs font-medium text-[#74817B]">A</span>
           </p>
-          <div className="mt-1.5 text-[10.5px] font-medium text-[#B04B20]">
+          <div className="mt-1 text-[10.5px] font-medium text-[#B04B20]">
             Drive: {activeScadaSystem.motorState}
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#4E9B2A] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
+        <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#4E9B2A] bg-white p-3 sm:px-4 sm:py-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
               Active Power
             </span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#EAF4E4]">
-              <Gauge className="h-4 w-4 text-[#4E9B2A]" />
+            <span className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md bg-[#EAF4E4]">
+              <Gauge className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#4E9B2A]" />
             </span>
           </div>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold tabular-nums text-[#26343A]">
             {activeScadaSystem.motorPowerKw.toFixed(2)}{' '}
-            <span className="text-xs font-medium text-[#74817B]">kW</span>
+            <span className="text-[11px] sm:text-xs font-medium text-[#74817B]">kW</span>
           </p>
-          <div className="mt-1.5 text-[10.5px] text-[#55625C]">
-            Measured Active Load
-          </div>
+          <div className="mt-1 text-[10.5px] text-[#55625C]">Active Load</div>
         </div>
 
-        <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#C82820] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
+        <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#C82820] bg-white p-3 sm:px-4 sm:py-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
               Water Levels
             </span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#FDECEA]">
-              <Droplets className="h-4 w-4 text-[#C82820]" />
+            <span className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md bg-[#FDECEA]">
+              <Droplets className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#C82820]" />
             </span>
           </div>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold tabular-nums text-[#26343A]">
             {activeScadaSystem.sourceTank.levelPercent.toFixed(1)}%{' '}
-            <span className="text-sm font-normal text-[#74817B]">/</span>{' '}
+            <span className="text-xs sm:text-sm font-normal text-[#74817B]">/</span>{' '}
             {activeScadaSystem.destinationTank.levelPercent.toFixed(1)}%
           </p>
-          <div className="mt-1.5 text-[10.5px] text-[#55625C]">
+          <div className="mt-1 truncate text-[10.5px] text-[#55625C]">
             {activeScadaSystem.sourceTank.tag} · {activeScadaSystem.destinationTank.tag}
           </div>
         </div>
@@ -934,7 +932,36 @@ export const LiveOperationsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="divide-y divide-[#EEF2EE] md:hidden">
+          {filteredValveLogs.length === 0 ? (
+            <div className="px-4 py-6 text-center text-xs text-[#74817B]">
+              No valve events recorded yet.
+            </div>
+          ) : (
+            filteredValveLogs.map((entry) => (
+              <div key={`m-${entry.id}`} className="space-y-1.5 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono font-semibold text-[#26343A]">
+                      {entry.valveTag}
+                    </span>
+                    <Badge tone={entry.action === 'OPENED' ? 'green' : 'red'} dot>
+                      {entry.action}
+                    </Badge>
+                  </div>
+                  <span className="font-mono text-[10.5px] text-[#74817B]">{entry.timestamp}</span>
+                </div>
+                <p className="font-mono text-[11px] text-[#55625C]">
+                  {entry.snapshot.sourceLevelPct.toFixed(1)}% /{' '}
+                  {entry.snapshot.destLevelPct.toFixed(1)}% · {entry.snapshot.voltageV}V ·{' '}
+                  {entry.snapshot.powerKw.toFixed(2)} kW
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B]">

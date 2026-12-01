@@ -19,6 +19,7 @@ import {
 } from 'recharts';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
+import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 
 export const EnergyMonitoringPage: React.FC = () => {
@@ -55,53 +56,63 @@ export const EnergyMonitoringPage: React.FC = () => {
       />
 
       {/* Complex-wide Energy KPIs */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-4">
-          <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Total Live Load</span>
-            <Zap className="h-4 w-4 text-[#4E9B2A]" />
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+            <span className="flex items-center gap-1 font-medium">
+              Live Load
+              <InfoTip
+                title="Total Live Load"
+                content={`Combined kW across ${blocks.length} configured ${blocks.length === 1 ? 'block' : 'blocks'}.`}
+              />
+            </span>
+            <Zap className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
-            {totalLiveKw.toFixed(2)} <span className="text-sm font-normal text-[#74817B]">kW</span>
-          </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">
-            Combined across {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
+            {totalLiveKw.toFixed(2)}{' '}
+            <span className="text-xs sm:text-sm font-normal text-[#74817B]">kW</span>
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#D1602D] bg-white p-4">
-          <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Today&apos;s Energy</span>
-            <Activity className="h-4 w-4 text-[#D1602D]" />
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#D1602D] bg-white p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+            <span className="flex items-center gap-1 font-medium">
+              Today&apos;s Energy
+              <InfoTip title="Today's Energy" content="Measured kWh while motors run." />
+            </span>
+            <Activity className="h-4 w-4 shrink-0 text-[#D1602D]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
             {totalDailyKwh.toFixed(1)}{' '}
-            <span className="text-sm font-normal text-[#74817B]">kWh</span>
+            <span className="text-xs sm:text-sm font-normal text-[#74817B]">kWh</span>
           </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">Measured while motors run</p>
         </div>
 
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-4">
-          <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Monthly Energy</span>
-            <Gauge className="h-4 w-4 text-[#4E9B2A]" />
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+            <span className="flex items-center gap-1 font-medium">
+              Monthly
+              <InfoTip title="Monthly Energy" content="Billing cycle cumulative energy." />
+            </span>
+            <Gauge className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
             {totalMonthlyKwh.toFixed(0)}{' '}
-            <span className="text-sm font-normal text-[#74817B]">kWh</span>
+            <span className="text-xs sm:text-sm font-normal text-[#74817B]">kWh</span>
           </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">Billing cycle cumulative</p>
         </div>
 
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#C82820] bg-white p-4">
-          <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Est. Monthly Cost</span>
-            <Flame className="h-4 w-4 text-[#C82820]" />
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#C82820] bg-white p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+            <span className="flex items-center gap-1 font-medium">
+              Est. Cost
+              <InfoTip title="Estimated Monthly Cost" content="Calculated @ ₹8.50 / kWh." />
+            </span>
+            <Flame className="h-4 w-4 shrink-0 text-[#C82820]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
             ₹{totalMonthlyCost.toLocaleString()}
           </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">Calculated @ ₹8.50 / kWh</p>
         </div>
       </div>
 
@@ -157,19 +168,55 @@ export const EnergyMonitoringPage: React.FC = () => {
             Block-by-Block Electrical &amp; Energy Breakdown
           </h2>
         </div>
-        <div className="overflow-x-auto">
+        <div className="divide-y divide-[#EEF2EE] md:hidden">
+          {blocks.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-[#74817B]">
+              No blocks configured yet.
+            </div>
+          ) : (
+            blocks.map((b) => (
+              <div key={`m-${b.systemId}`} className="p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <p className="font-semibold text-[#26343A]">{b.blockCode}</p>
+                  <Badge tone={b.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
+                    {b.pumpState}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-3 gap-2 rounded bg-[#FAFBF9] px-2.5 py-2 font-mono text-[11px]">
+                  <div>
+                    <span className="block text-[9.5px] text-[#74817B]">Voltage / Amp</span>
+                    <span>
+                      {b.supplyVoltageVolts}V · {b.motorCurrentAmps.toFixed(1)}A
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[9.5px] text-[#74817B]">Power</span>
+                    <span>{b.motorPowerKw.toFixed(2)} kW</span>
+                  </div>
+                  <div>
+                    <span className="block text-[9.5px] text-[#74817B]">Today</span>
+                    <span className="font-semibold text-[#3C7B1F]">
+                      {(b.energy?.dailyEnergyKwh ?? 0).toFixed(2)} kWh
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B]">
-                <th className="px-4 py-2.5">Apartment Block</th>
-                <th className="px-4 py-2.5">Motor State</th>
-                <th className="px-4 py-2.5">Voltage</th>
-                <th className="px-4 py-2.5">Current</th>
-                <th className="px-4 py-2.5">Active / Apparent</th>
-                <th className="px-4 py-2.5">Today (kWh)</th>
-                <th className="px-4 py-2.5">Month (kWh)</th>
-                <th className="px-4 py-2.5">Runtime</th>
-                <th className="px-4 py-2.5 text-right">SCADA</th>
+              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B] [&_th]:whitespace-nowrap">
+                <th className="px-3.5 py-2.5">Block</th>
+                <th className="px-3.5 py-2.5">State</th>
+                <th className="px-3.5 py-2.5">Voltage</th>
+                <th className="px-3.5 py-2.5">Current</th>
+                <th className="px-3.5 py-2.5">Power</th>
+                <th className="px-3.5 py-2.5">Today (kWh)</th>
+                <th className="px-3.5 py-2.5">Month (kWh)</th>
+                <th className="px-3.5 py-2.5">Runtime</th>
+                <th className="px-3.5 py-2.5 text-right">SCADA</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2EE]">

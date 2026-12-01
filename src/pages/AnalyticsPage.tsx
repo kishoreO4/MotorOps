@@ -12,6 +12,7 @@ import {
 import { useApp } from '../app/AppContext';
 import { TelemetryChart } from '../components/charts/TelemetryChart';
 import { Badge } from '../components/ui/Badge';
+import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 
 type MetricChoice = 'levels' | 'electrical' | 'flow';
@@ -147,60 +148,73 @@ export const AnalyticsPage: React.FC = () => {
       />
 
       {/* Calculated Complex KPIs */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-4">
-          <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Total Water Consumed</span>
-            <Droplets className="h-4 w-4 text-[#4E9B2A]" />
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+            <span className="flex items-center gap-1 font-medium">
+              Water Consumed
+              <InfoTip
+                title="Total Water Consumed"
+                content={`Live outflow ${totals.totalFlowLpm.toFixed(1)} L/min · ${totals.activeHouses} drawing.`}
+              />
+            </span>
+            <Droplets className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
             {Math.round(totals.totalConsumedL).toLocaleString()}{' '}
-            <span className="text-sm font-normal text-[#74817B]">L</span>
-          </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">
-            Live outflow {totals.totalFlowLpm.toFixed(1)} L/min · {totals.activeHouses} drawing
+            <span className="text-xs sm:text-sm font-normal text-[#74817B]">L</span>
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-4">
-          <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Overhead Storage Reserve</span>
-            <Gauge className="h-4 w-4 text-[#4E9B2A]" />
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+            <span className="flex items-center gap-1 font-medium">
+              Roof Reserve
+              <InfoTip
+                title="Overhead Storage Reserve"
+                content={`Of ${Math.round(totals.totalRoofCapacityL).toLocaleString()} L roof capacity across ${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'}.`}
+              />
+            </span>
+            <Gauge className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
             {Math.round(totals.totalRoofStoredL).toLocaleString()}{' '}
-            <span className="text-sm font-normal text-[#74817B]">L</span>
-          </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">
-            Of {Math.round(totals.totalRoofCapacityL).toLocaleString()} L roof capacity across {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}
+            <span className="text-xs sm:text-sm font-normal text-[#74817B]">L</span>
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#D1602D] bg-white p-4">
-          <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Specific Pumping Energy</span>
-            <Zap className="h-4 w-4 text-[#D1602D]" />
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#D1602D] bg-white p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+            <span className="flex items-center gap-1 font-medium">
+              Energy / kL
+              <InfoTip
+                title="Specific Pumping Energy"
+                content={`Computed from ${totals.totalDailyKwh.toFixed(1)} kWh / ${(totals.totalConsumedL / 1000).toFixed(2)} kL.`}
+              />
+            </span>
+            <Zap className="h-4 w-4 shrink-0 text-[#D1602D]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
             {totals.specificEnergyPer1000L.toFixed(2)}{' '}
-            <span className="text-sm font-normal text-[#74817B]">kWh/kL</span>
-          </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">
-            Computed from {totals.totalDailyKwh.toFixed(1)} kWh /{' '}
-            {(totals.totalConsumedL / 1000).toFixed(2)} kL
+            <span className="text-xs sm:text-sm font-normal text-[#74817B]">kWh/kL</span>
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#C82820] bg-white p-4">
-          <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Quota Cutoffs Triggered</span>
-            <Activity className="h-4 w-4 text-[#C82820]" />
+        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#C82820] bg-white p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+            <span className="flex items-center gap-1 font-medium">
+              Cutoffs
+              <InfoTip
+                title="Quota Cutoffs Triggered"
+                content="Houses locked at 0 L/min after exceeding assigned cap."
+              />
+            </span>
+            <Activity className="h-4 w-4 shrink-0 text-[#C82820]" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
+          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
             {totals.cutoffHouses}{' '}
-            <span className="text-sm font-normal text-[#74817B]">/ {totals.totalHouses}</span>
+            <span className="text-xs sm:text-sm font-normal text-[#74817B]">/ {totals.totalHouses}</span>
           </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">Houses locked at 0 L/min after burst cap</p>
         </div>
       </div>
 
