@@ -543,52 +543,142 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signInWithCredentials = useCallback(
     async (username: string, password: string) => {
-      const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      });
-      setAuthToken(res.token);
-      const normalized: AuthUser = {
-        ...res.user,
-        userTier: resolveUserTier(res.user),
-      };
-      setCurrentUser(normalized);
       try {
-        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
-      } catch {
-        // ignore storage errors
+        const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
+        });
+        setAuthToken(res.token);
+        const normalized: AuthUser = {
+          ...res.user,
+          userTier: resolveUserTier(res.user),
+        };
+        setCurrentUser(normalized);
+        try {
+          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
+        } catch {
+          // ignore storage errors
+        }
+        pushToast({
+          title: `Signed in as ${normalized.operatorId}`,
+          description: `${normalized.userTier} Access · GSV Electrical Enterprises`,
+          variant: 'success',
+        });
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+
+        // Offline / standalone fallback if backend server is unreachable
+        const clean = username.trim();
+        const lower = clean.toLowerCase();
+        let offlineTier: 'Admin' | 'User' | null = null;
+        let displayOp = clean;
+        if (lower === 'manager' && password === 'admin123') {
+          offlineTier = 'Admin';
+          displayOp = 'Complex Manager';
+        } else if (lower === 'resident' && password === 'user123') {
+          offlineTier = 'User';
+          displayOp = 'Resident User';
+        } else {
+          try {
+            const rawLocal = window.localStorage.getItem('motorops_offline_accounts');
+            const parsed = rawLocal
+              ? (JSON.parse(rawLocal) as Array<{ username: string; password: string; userTier: 'Admin' | 'User' }>)
+              : [];
+            const found = parsed.find(
+              (a) => a.username.toLowerCase() === lower && a.password === password
+            );
+            if (found) offlineTier = found.userTier;
+          } catch {
+            // ignore
+          }
+        }
+        if (!offlineTier) {
+          throw new Error('Backend offline: use resident/user123 or manager/admin123 (or create a local account).');
+        }
+        const offlineUser: AuthUser = {
+          username: clean,
+          operatorId: displayOp,
+          role: offlineTier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
+          userTier: offlineTier,
+          facilityAccess: 'Apartment Complex · Offline Mode',
+        };
+        setBackendStatus('offline');
+        setCurrentUser(offlineUser);
+        try {
+          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(offlineUser));
+        } catch {
+          // ignore
+        }
+        pushToast({
+          title: `Signed in Offline (${offlineUser.operatorId})`,
+          description: 'Backend not reached; running standalone simulation mode.',
+          variant: 'warning',
+        });
       }
-      pushToast({
-        title: `Signed in as ${normalized.operatorId}`,
-        description: `${normalized.userTier} Access · GSV Electrical Enterprises`,
-        variant: 'success',
-      });
     },
     [pushToast]
   );
 
   const registerAccount = useCallback(
     async (username: string, password: string, tier: 'Admin' | 'User') => {
-      const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ username, password, userTier: tier }),
-      });
-      setAuthToken(res.token);
-      const normalized: AuthUser = {
-        ...res.user,
-        userTier: resolveUserTier(res.user),
-      };
-      setCurrentUser(normalized);
       try {
-        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
-      } catch {
-        // ignore storage errors
+        const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({ username, password, userTier: tier }),
+        });
+        setAuthToken(res.token);
+        const normalized: AuthUser = {
+          ...res.user,
+          userTier: resolveUserTier(res.user),
+        };
+        setCurrentUser(normalized);
+        try {
+          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
+        } catch {
+          // ignore storage errors
+        }
+        pushToast({
+          title: `Account Created (${normalized.operatorId})`,
+          description: `${normalized.userTier} Access · Saved to Backend`,
+          variant: 'success',
+        });
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+
+        const clean = username.trim();
+        if (clean.length < 2 || password.length < 4) {
+          throw new Error('Name (min 2 chars) and password (min 4 chars) are required.');
+        }
+        try {
+          const rawLocal = window.localStorage.getItem('motorops_offline_accounts');
+          const list = rawLocal
+            ? (JSON.parse(rawLocal) as Array<{ username: string; password: string; userTier: 'Admin' | 'User' }>)
+            : [];
+          list.push({ username: clean, password, userTier: tier });
+          window.localStorage.setItem('motorops_offline_accounts', JSON.stringify(list));
+        } catch {
+          // ignore
+        }
+        const offlineUser: AuthUser = {
+          username: clean,
+          operatorId: clean,
+          role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
+          userTier: tier,
+          facilityAccess: 'Apartment Complex · Offline Mode',
+        };
+        setBackendStatus('offline');
+        setCurrentUser(offlineUser);
+        try {
+          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(offlineUser));
+        } catch {
+          // ignore
+        }
+        pushToast({
+          title: `Offline Account Created (${offlineUser.operatorId})`,
+          description: 'Backend unreachable; running standalone mode.',
+          variant: 'warning',
+        });
       }
-      pushToast({
-        title: `Account Created (${normalized.operatorId})`,
-        description: `${normalized.userTier} Access · Saved to Backend`,
-        variant: 'success',
-      });
     },
     [pushToast]
   );

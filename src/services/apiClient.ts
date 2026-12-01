@@ -4,6 +4,14 @@ const AUTH_TOKEN_KEY = 'motorops_gsv_auth_token';
 function defaultApiBase(): string {
   const envUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
   if (envUrl && envUrl.trim()) return envUrl.trim().replace(/\/+$/, '');
+  if (
+    typeof window !== 'undefined' &&
+    window.location.protocol.startsWith('http') &&
+    window.location.port !== '5173' &&
+    window.location.port !== '4173'
+  ) {
+    return window.location.origin.replace(/\/+$/, '');
+  }
   return 'http://localhost:4000';
 }
 

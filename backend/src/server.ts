@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -548,6 +550,21 @@ app.post('/api/hardware/telemetry', requireDeviceKey, (req, res) => {
   const configBundle = store.getEspConfigBundle(updated.systemId);
   res.json({ ok: true, systemId: updated.systemId, pendingCommands, configBundle });
 });
+
+// ======================== BUILT FRONTEND STATIC HOSTING ========================
+// Serves compiled dist/ directly on port 4000 so opening http://localhost:4000 (or LAN IP:4000)
+// works anytime without needing Vite dev server running.
+const distCandidates = [
+  path.resolve(process.cwd(), '..', 'dist'),
+  path.resolve(process.cwd(), 'dist'),
+];
+const frontendDistDir = distCandidates.find((p) => fs.existsSync(path.join(p, 'index.html')));
+if (frontendDistDir) {
+  app.use(express.static(frontendDistDir));
+  app.get(/^(?!\/api(?:\/|$)|\/ws(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(path.join(frontendDistDir, 'index.html'));
+  });
+}
 
 // ======================== SERVER SIMULATION LOOP ========================
 

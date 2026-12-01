@@ -5,13 +5,17 @@
 
 ---
 
-## 1. Local Deployment Endpoints
-| Service | Local URL | Entry / Run Command |
+## 1. Local Deployment & Always-On Startup
+MotorOps now runs as an always-available persistent local service (starts automatically on Windows logon via Scheduled Task **`MotorOpsLocalServer`** and never fails with port conflicts if started again):
+
+| How You Open It | Target / Command | What Happens |
 | :--- | :--- | :--- |
-| **Frontend (React + Vite)** | `http://localhost:5173` | `npm run dev -- --port 5173 --strictPort` |
-| **Backend API (Express + TypeScript)** | `http://localhost:4000` | `npm run dev:backend` |
-| **Live WebSocket** | `ws://localhost:4000/ws?token=<JWT>` | Attached to backend port `4000` |
-| **ESP32 Telemetry & Config Bridge** | `POST /api/hardware/telemetry`<br>`GET /api/systems/BLK-CENTRAL/esp-config` | Target block: `BLK-CENTRAL` (`Central Block`) |
+| **Any Browser Anytime** | `http://localhost:4000` or `http://localhost:5173` | Backend (`node dist/server.js`) serves API, WebSocket `/ws`, and the compiled UI (`dist/`) directly on `:4000`; Vite preview runs on `:5173`. |
+| **Double-Click Launcher** | [Start-MotorOps.bat](file:///c:/MotorOps/Start-MotorOps.bat) | Checks `:4000` & `:5173`, builds if needed, starts only missing services hidden in background, and opens the browser. |
+| **One-Command CLI** | `npm start` | Same port-safe launcher via [start-motorops.ps1](file:///c:/MotorOps/scripts/start-motorops.ps1). |
+| **Offline Fallback** | Open frontend without backend running | Automatically switches to standalone simulation + offline login (`resident`/`user123` or `manager`/`admin123`). |
+| **Re-register Auto-Start** | [enable-autostart.ps1](file:///c:/MotorOps/scripts/enable-autostart.ps1) | Registers Windows logon Scheduled Task `MotorOpsLocalServer`. |
+| **ESP32 Telemetry & Config Bridge** | `POST /api/hardware/telemetry`<br>`GET /api/systems/BLK-CENTRAL/esp-config` | Target block: `BLK-CENTRAL` (`Central Block`) on port `4000`. |
 
 > Note: You can also point mobile/desktop clients to a custom LAN or cloud backend URL in **Settings → Integrations → Backend API & WebSocket Server URL**.
 
