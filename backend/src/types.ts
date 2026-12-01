@@ -114,7 +114,7 @@ export interface EepromSyncState {
 
 export interface ScadaSystemSnapshot {
   systemId: string;
-  blockCode: 'North' | 'South' | 'East' | 'West' | 'Central';
+  blockCode: string;
   systemName: string;
   equipmentId: string;
   facilityName: string;
@@ -138,7 +138,7 @@ export interface ScadaSystemSnapshot {
   sourceTank: TankState;
   destinationTank: TankState;
   autoControl: AutoControlConfig;
-  dataSource: 'BACKEND_SIMULATED' | 'LIVE_HARDWARE';
+  dataSource: 'CONFIGURED' | 'LIVE_HARDWARE';
   isDemo: boolean;
 }
 

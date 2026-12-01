@@ -6,13 +6,13 @@ import { useApp } from '../../app/AppContext';
 
 const PAGE_ENTRIES = [
   { label: 'Home — Complex Overview & House Totals', to: '/' },
-  { label: 'House Usage & Quota Limits (5 Blocks · 25 Houses)', to: '/water-usage' },
+  { label: 'House Usage & Quota Limits', to: '/water-usage' },
   { label: 'Scheduled Valves & WLC Control', to: '/schedules' },
-  { label: 'Live Operations — 5 Blocks & 10 Tanks SCADA', to: '/operations' },
+  { label: 'Live Operations — Dual-Tank SCADA', to: '/operations' },
   { label: 'Energy Monitoring — Voltage, Power & kWh', to: '/energy' },
-  { label: 'Equipment Inventory & ESP32 Nodes', to: '/equipment' },
-  { label: 'Alerts & Warnings (Excess Water / Admin Overrides)', to: '/alerts' },
-  { label: 'Analytics — Calculated WLC & Block Efficiency', to: '/analytics' },
+  { label: 'Equipment Inventory & Nodes', to: '/equipment' },
+  { label: 'Alerts & Warnings', to: '/alerts' },
+  { label: 'Analytics — Water & Energy Efficiency', to: '/analytics' },
   { label: 'Reports & Violation Notices', to: '/reports' },
   { label: 'Documents', to: '/documents' },
   { label: 'Settings', to: '/settings' },

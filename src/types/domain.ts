@@ -34,7 +34,7 @@ export interface WorkspaceFacility {
   code: string;
   location: string;
   systemCount: number;
-  connectionMode: 'SIMULATED';
+  connectionMode: 'CONFIGURED' | 'LIVE_HARDWARE';
 }
 
 export interface EquipmentItem {
@@ -146,7 +146,7 @@ export interface EepromSyncState {
 
 export interface ScadaSystemSnapshot {
   systemId: string;
-  blockCode: 'North' | 'South' | 'East' | 'West' | 'Central';
+  blockCode: string;
   systemName: string;
   equipmentId: string;
   facilityName: string;
@@ -164,13 +164,13 @@ export interface ScadaSystemSnapshot {
   motorPowerKw: number;
   powerFactor: number;
   energy: EnergyMetrics;
-  controllerHealth: 'Nominal (Simulated)' | 'Degraded';
+  controllerHealth: string;
   controllerTag: string;
   lastUpdated: string;
   sourceTank: TankState;
   destinationTank: TankState;
   autoControl: AutoControlConfig;
-  dataSource?: 'BACKEND_SIMULATED' | 'LIVE_HARDWARE';
+  dataSource?: 'CONFIGURED' | 'LIVE_HARDWARE';
   isDemo: boolean;
 }
 
@@ -216,7 +216,7 @@ export interface AlarmItem {
   timestamp: string;
   status: AlarmStatus;
   acknowledgedBy?: string;
-  isSimulated: true;
+  isSimulated: boolean;
 }
 
 export interface ReportItem {
@@ -231,7 +231,7 @@ export interface ReportItem {
   houseId?: string;
   summary?: string;
   metricsSnapshot?: Record<string, string | number>;
-  isDemo: true;
+  isDemo: boolean;
 }
 
 export interface DocumentItem {

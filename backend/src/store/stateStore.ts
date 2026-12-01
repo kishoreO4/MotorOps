@@ -44,7 +44,7 @@ export interface PersistedDatabase {
   blockTrends: Record<string, TelemetryTrendPoint[]>;
 }
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 
@@ -77,124 +77,83 @@ function defaultValveSchedules(): ValveSchedulesConfig {
   };
 }
 
-function makeFloorUsers(
-  blockCode: 'North' | 'South' | 'East' | 'West' | 'Central',
-  blockShort: string,
-  tankTag: string,
-  activeMask: boolean[]
-): FloorUserConnection[] {
-  return [1, 2, 3, 4, 5].map((floor, idx) => {
-    const drawing = activeMask[idx] ?? false;
-    const flowRateLpm = drawing ? Number((5.5 + idx * 0.6).toFixed(1)) : 0;
-    const dailyLiters = 420 + idx * 75;
-    const shortWindowLiters = drawing ? Number((18 + idx * 4.5).toFixed(1)) : 6;
-    return {
-      id: `${tankTag}-H${floor}`,
-      floorLabel: `Floor ${floor}`,
-      unitLabel: `${blockShort}${floor}`,
-      userName: `${blockCode} House ${floor}`,
-      drawingWater: drawing,
-      sharePercent: 20,
-      dailyLiters,
-      flowRateLpm,
-      shortWindowLiters,
-      shortWindowLimitLiters: 120,
-      assignedLimitLiters: null,
-      cutoffActive: false,
-    };
-  });
-}
-
-function createBlockSystem(params: {
+export function createEmptyBlockSystem(params: {
   systemId: string;
-  blockCode: 'North' | 'South' | 'East' | 'West' | 'Central';
-  short: string;
-  srcTag: string;
-  dstTag: string;
-  srcPct: number;
-  dstPct: number;
-  running: boolean;
-  dailyKwh: number;
-  monthlyKwh: number;
-  runtimeH: number;
+  blockName: string;
+  controllerTag?: string;
+  sourceCapacityLiters?: number;
+  destCapacityLiters?: number;
 }): ScadaSystemSnapshot {
-  const voltage = 415;
-  const current = params.running ? 11.4 : 0.0;
-  const pf = params.running ? 0.85 : 0.0;
-  const powerKw = params.running ? computePowerKw(voltage, current, pf) : 0.0;
-  const kva = params.running ? Number((powerKw / pf).toFixed(2)) : 0.0;
+  const cleanName = params.blockName.trim();
+  const shortCode =
+    cleanName
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .slice(0, 3)
+      .toUpperCase() || 'BLK';
+  const srcCap = Math.max(500, Number(params.sourceCapacityLiters) || 25000);
+  const dstCap = Math.max(500, Number(params.destCapacityLiters) || 20000);
+  const srcTag = `${shortCode}-SUMP`;
+  const dstTag = `${shortCode}-ROOF`;
 
   return {
     systemId: params.systemId,
-    blockCode: params.blockCode,
-    systemName: `${params.blockCode} Block · Dual Tanks`,
+    blockCode: cleanName,
+    systemName: `${cleanName} · Dual Tanks`,
     equipmentId: params.systemId,
-    facilityName: `${params.blockCode} Block`,
+    facilityName: cleanName,
     operatingMode: 'AUTO',
     flowDirection: 'FORWARD',
     suctionValveState: 'OPEN',
     dischargeValveState: 'OPEN',
     outletValveState: 'OPEN',
-    pumpState: params.running ? 'RUNNING' : 'STOPPED',
-    motorState: params.running ? 'ENERGIZED' : 'IDLE',
-    irlRelayState: params.running ? 'ON' : 'OFF',
+    pumpState: 'STOPPED',
+    motorState: 'IDLE',
+    irlRelayState: 'OFF',
     eepromSync: {
       configVersion: 1,
       status: 'AWAITING_HARDWARE',
     },
-    motorCurrentAmps: current,
-    supplyVoltageVolts: voltage,
-    motorPowerKw: powerKw,
-    powerFactor: pf,
+    motorCurrentAmps: 0,
+    supplyVoltageVolts: 0,
+    motorPowerKw: 0,
+    powerFactor: 0,
     energy: {
-      activePowerKw: powerKw,
-      apparentPowerKva: kva,
-      powerFactor: pf,
-      dailyEnergyKwh: params.dailyKwh,
-      monthlyEnergyKwh: params.monthlyKwh,
-      estimatedMonthlyCostInr: Math.round(params.monthlyKwh * 8.5),
-      runtimeHoursToday: params.runtimeH,
+      activePowerKw: 0,
+      apparentPowerKva: 0,
+      powerFactor: 0,
+      dailyEnergyKwh: 0,
+      monthlyEnergyKwh: 0,
+      estimatedMonthlyCostInr: 0,
+      runtimeHoursToday: 0,
     },
-    controllerHealth: 'Backend Active (Simulated)',
-    controllerTag: `CTRL-${params.short}-01`,
-    lastUpdated: 'Just now',
+    controllerHealth: 'Awaiting Hardware Telemetry',
+    controllerTag: params.controllerTag?.trim() || `CTRL-${shortCode}-01`,
+    lastUpdated: 'Not synced',
     sourceTank: {
-      id: params.srcTag,
-      tag: params.srcTag,
-      name: `${params.blockCode} Ground Tank`,
-      role: 'Ground Sump Tank (25,000 L)',
-      levelPercent: params.srcPct,
-      capacityLiters: 25000,
-      sensorTag: `LT-${params.short}1`,
+      id: srcTag,
+      tag: srcTag,
+      name: `${cleanName} Ground Tank`,
+      role: `Ground Sump Tank (${srcCap.toLocaleString()} L)`,
+      levelPercent: 0,
+      capacityLiters: srcCap,
+      sensorTag: `LT-${shortCode}1`,
       sensorStatus: 'Nominal',
       lowThreshold: 20,
       highThreshold: 90,
-      floorUsers: makeFloorUsers(params.blockCode, params.short, params.srcTag, [
-        true,
-        true,
-        false,
-        true,
-        false,
-      ]),
+      floorUsers: [],
     },
     destinationTank: {
-      id: params.dstTag,
-      tag: params.dstTag,
-      name: `${params.blockCode} Roof Tank`,
-      role: 'Roof Overhead Tank (20,000 L)',
-      levelPercent: params.dstPct,
-      capacityLiters: 20000,
-      sensorTag: `LT-${params.short}2`,
+      id: dstTag,
+      tag: dstTag,
+      name: `${cleanName} Roof Tank`,
+      role: `Roof Overhead Tank (${dstCap.toLocaleString()} L)`,
+      levelPercent: 0,
+      capacityLiters: dstCap,
+      sensorTag: `LT-${shortCode}2`,
       sensorStatus: 'Nominal',
       lowThreshold: 30,
       highThreshold: 85,
-      floorUsers: makeFloorUsers(params.blockCode, params.short, params.dstTag, [
-        true,
-        false,
-        true,
-        true,
-        true,
-      ]),
+      floorUsers: [],
     },
     autoControl: {
       destLowStartPct: 35,
@@ -203,110 +162,23 @@ function createBlockSystem(params: {
       timingMode: 'WLC',
       cyclicRunSec: 24,
       cyclicRestSec: 16,
-      cyclePhase: params.running ? 'RUN' : 'REST',
-      cycleRemainingSec: params.running ? 24 : 16,
+      cyclePhase: 'REST',
+      cycleRemainingSec: 16,
       scheduleOnTime: '06:00',
       scheduleOffTime: '22:00',
       combineWlcWithTimers: true,
       valveSchedules: defaultValveSchedules(),
       adminManagedKeys: ['operatingMode', 'timingMode', 'thresholds', 'valveSchedules'],
-      lastAdminEditor: 'System Manager',
-      lastAdminEditAt: 'Baseline',
-      lastAutoAction: params.running
-        ? `WLC Auto active: ${params.dstTag} filling toward 85% target`
-        : `WLC Standby: ${params.dstTag} within normal range`,
+      lastAdminEditor: 'System',
+      lastAdminEditAt: 'Configured',
+      lastAutoAction: 'Awaiting live water-level telemetry',
     },
-    dataSource: 'BACKEND_SIMULATED',
-    isDemo: true,
+    dataSource: 'CONFIGURED',
+    isDemo: false,
   };
 }
 
 function defaultData(): PersistedDatabase {
-  const systems: Record<string, ScadaSystemSnapshot> = {
-    'BLK-NORTH': createBlockSystem({
-      systemId: 'BLK-NORTH',
-      blockCode: 'North',
-      short: 'N',
-      srcTag: 'N-SUMP',
-      dstTag: 'N-ROOF',
-      srcPct: 68.5,
-      dstPct: 41.5,
-      running: true,
-      dailyKwh: 18.4,
-      monthlyKwh: 512.0,
-      runtimeH: 2.6,
-    }),
-    'BLK-SOUTH': createBlockSystem({
-      systemId: 'BLK-SOUTH',
-      blockCode: 'South',
-      short: 'S',
-      srcTag: 'S-SUMP',
-      dstTag: 'S-ROOF',
-      srcPct: 74.0,
-      dstPct: 62.0,
-      running: false,
-      dailyKwh: 14.2,
-      monthlyKwh: 438.5,
-      runtimeH: 2.1,
-    }),
-    'BLK-EAST': createBlockSystem({
-      systemId: 'BLK-EAST',
-      blockCode: 'East',
-      short: 'E',
-      srcTag: 'E-SUMP',
-      dstTag: 'E-ROOF',
-      srcPct: 59.2,
-      dstPct: 34.0,
-      running: true,
-      dailyKwh: 21.6,
-      monthlyKwh: 590.2,
-      runtimeH: 3.1,
-    }),
-    'BLK-WEST': createBlockSystem({
-      systemId: 'BLK-WEST',
-      blockCode: 'West',
-      short: 'W',
-      srcTag: 'W-SUMP',
-      dstTag: 'W-ROOF',
-      srcPct: 80.5,
-      dstPct: 71.0,
-      running: false,
-      dailyKwh: 12.8,
-      monthlyKwh: 389.0,
-      runtimeH: 1.8,
-    }),
-    'BLK-CENTRAL': createBlockSystem({
-      systemId: 'BLK-CENTRAL',
-      blockCode: 'Central',
-      short: 'C',
-      srcTag: 'C-SUMP',
-      dstTag: 'C-ROOF',
-      srcPct: 64.0,
-      dstPct: 48.0,
-      running: true,
-      dailyKwh: 24.5,
-      monthlyKwh: 684.0,
-      runtimeH: 3.5,
-    }),
-  };
-
-  const blockTrends: Record<string, TelemetryTrendPoint[]> = {};
-  for (const [id, sys] of Object.entries(systems)) {
-    const drawSum = sys.destinationTank.floorUsers.reduce((a, h) => a + h.flowRateLpm, 0);
-    blockTrends[id] = [
-      {
-        time: 'Boot',
-        sourceLevel: sys.sourceTank.levelPercent,
-        destinationLevel: sys.destinationTank.levelPercent,
-        motorCurrent: sys.motorCurrentAmps,
-        motorPowerKw: sys.motorPowerKw,
-        supplyVoltageVolts: sys.supplyVoltageVolts,
-        flowRateLpm: sys.pumpState === 'RUNNING' ? 137.5 : 0,
-        consumptionLpm: Number(drawSum.toFixed(1)),
-      },
-    ];
-  }
-
   return {
     schemaVersion: SCHEMA_VERSION,
     authSecret: process.env.JWT_SECRET?.trim() || crypto.randomBytes(32).toString('hex'),
@@ -318,7 +190,7 @@ function defaultData(): PersistedDatabase {
         passwordHash: hashPassword('user123'),
         role: 'Plant Operator',
         userTier: 'User',
-        facilityAccess: 'Apartment Complex · 5 Blocks',
+        facilityAccess: 'MotorOps Workspace',
         createdAt: new Date().toISOString(),
       },
       {
@@ -328,43 +200,20 @@ function defaultData(): PersistedDatabase {
         passwordHash: hashPassword('admin123'),
         role: 'SCADA Administrator',
         userTier: 'Admin',
-        facilityAccess: 'Apartment Complex · 5 Blocks',
+        facilityAccess: 'MotorOps Workspace',
         createdAt: new Date().toISOString(),
       },
     ],
-    scadaSystems: systems,
+    scadaSystems: {},
     valveLogs: [],
-    // Zero fake alarms on startup — only populated by real excess short-period water usage
-    // or normal-user modification of Admin/Manager settings.
     alarms: [],
-    reports: [
-      {
-        id: 'RPT-BAL-ALL',
-        title: '5-Block Water Balance & Motor Power Summary',
-        type: 'Operations Summary',
-        date: new Date().toISOString().slice(0, 10),
-        equipmentScope: 'North, South, East, West, Central',
-        status: 'Ready',
-        fileSize: 'Dynamic CSV',
-        summary: 'Aggregated sump/roof tank volumes, house totals, and kWh across all 5 blocks.',
-        isDemo: true,
-      },
-    ],
+    reports: [],
     projects: [],
-    activities: [
-      {
-        id: 'ACT-1',
-        timestamp: 'Ready',
-        actor: 'WLC Engine',
-        action: 'Initialized deterministic SCADA monitoring',
-        target: 'Central Block · 5 Blocks / 25 Houses Ready',
-        category: 'system',
-      },
-    ],
+    activities: [],
     notifications: [],
     settings: {
       organizationName: 'GSV Electrical Enterprises',
-      defaultFacilityId: 'BLK-CENTRAL',
+      defaultFacilityId: '',
       telemetryIntervalSec: 2,
       reducedMotionOverride: false,
       compactTables: false,
@@ -375,8 +224,8 @@ function defaultData(): PersistedDatabase {
       notifyModeChanges: true,
       notifyOfflineControllers: true,
     },
-    trendHistory: blockTrends['BLK-CENTRAL'],
-    blockTrends,
+    trendHistory: [],
+    blockTrends: {},
   };
 }
 
@@ -394,9 +243,8 @@ function loadDatabase(): PersistedDatabase {
       parsed.schemaVersion !== SCHEMA_VERSION ||
       !parsed.authSecret ||
       !Array.isArray(parsed.users) ||
-      !parsed.reports ||
-      !parsed.blockTrends ||
-      !parsed.scadaSystems?.['BLK-CENTRAL']?.autoControl?.valveSchedules
+      !parsed.scadaSystems ||
+      !parsed.blockTrends
     ) {
       const reset = defaultData();
       fs.writeFileSync(STORE_PATH, JSON.stringify(reset, null, 2), 'utf8');
@@ -760,13 +608,136 @@ export class StateStore {
     };
   }
 
-  public stepSimulationTick(activeSystemId = 'BLK-CENTRAL'): void {
-    const nowLabel = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+  public createBlock(
+    params: {
+      name: string;
+      controllerTag?: string;
+      sourceCapacityLiters?: number;
+      destCapacityLiters?: number;
+    },
+    operatorId: string
+  ): { system: ScadaSystemSnapshot } | { error: string; status: number } {
+    const cleanName = params.name.trim();
+    if (cleanName.length < 1) {
+      return { error: 'Block name is required.', status: 400 };
+    }
+    const slug = cleanName
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 16) || 'BLOCK';
+    let systemId = `BLK-${slug}`;
+    let counter = 2;
+    while (this.db.scadaSystems[systemId]) {
+      systemId = `BLK-${slug}-${counter}`;
+      counter += 1;
+    }
 
+    const system = createEmptyBlockSystem({
+      systemId,
+      blockName: cleanName,
+      controllerTag: params.controllerTag,
+      sourceCapacityLiters: params.sourceCapacityLiters,
+      destCapacityLiters: params.destCapacityLiters,
+    });
+    this.db.scadaSystems[systemId] = system;
+    this.db.blockTrends[systemId] = [];
+    if (!this.db.settings.defaultFacilityId) {
+      this.db.settings.defaultFacilityId = systemId;
+    }
+    this.addActivity(operatorId, 'Added block', cleanName, 'system');
+    this.persist();
+    return { system };
+  }
+
+  public deleteBlock(systemId: string, operatorId: string): boolean {
+    const existing = this.db.scadaSystems[systemId];
+    if (!existing) return false;
+    delete this.db.scadaSystems[systemId];
+    delete this.db.blockTrends[systemId];
+    delete this.lastHardwareSeenAt[systemId];
+    if (this.db.settings.defaultFacilityId === systemId) {
+      this.db.settings.defaultFacilityId = Object.keys(this.db.scadaSystems)[0] ?? '';
+    }
+    this.addActivity(operatorId, 'Removed block', existing.blockCode, 'system');
+    this.persist();
+    return true;
+  }
+
+  public addHouseToBlock(
+    systemId: string,
+    params: {
+      houseName: string;
+      floorLabel?: string;
+      unitLabel?: string;
+      shortWindowLimitLiters?: number;
+    },
+    operatorId: string
+  ): ScadaSystemSnapshot | { error: string; status: number } | null {
+    const sys = this.db.scadaSystems[systemId];
+    if (!sys) return null;
+    const cleanHouse = params.houseName.trim();
+    if (cleanHouse.length < 1) {
+      return { error: 'House name is required.', status: 400 };
+    }
+    const existingHouses = sys.destinationTank.floorUsers;
+    const nextIdx = existingHouses.length + 1;
+    const unitLabel =
+      params.unitLabel?.trim() ||
+      cleanHouse.replace(/\s+/g, '').slice(0, 8).toUpperCase() ||
+      `H${nextIdx}`;
+    const newHouse: FloorUserConnection = {
+      id: nextId('HSE'),
+      floorLabel: params.floorLabel?.trim() ?? '',
+      unitLabel,
+      userName: cleanHouse,
+      drawingWater: false,
+      sharePercent: 0,
+      dailyLiters: 0,
+      flowRateLpm: 0,
+      shortWindowLiters: 0,
+      shortWindowLimitLiters: Math.max(10, Number(params.shortWindowLimitLiters) || 120),
+      assignedLimitLiters: null,
+      cutoffActive: false,
+    };
+
+    const updated: ScadaSystemSnapshot = {
+      ...sys,
+      destinationTank: {
+        ...sys.destinationTank,
+        floorUsers: [...existingHouses, newHouse],
+      },
+    };
+    this.db.scadaSystems[systemId] = updated;
+    this.addActivity(operatorId, 'Added house', `${sys.blockCode} · ${cleanHouse}`, 'system');
+    this.persist();
+    return updated;
+  }
+
+  public removeHouseFromBlock(
+    systemId: string,
+    houseId: string,
+    operatorId: string
+  ): ScadaSystemSnapshot | null {
+    const sys = this.db.scadaSystems[systemId];
+    if (!sys) return null;
+    const target = sys.destinationTank.floorUsers.find((h) => h.id === houseId);
+    if (!target) return null;
+
+    const updated: ScadaSystemSnapshot = {
+      ...sys,
+      destinationTank: {
+        ...sys.destinationTank,
+        floorUsers: sys.destinationTank.floorUsers.filter((h) => h.id !== houseId),
+      },
+    };
+    this.db.scadaSystems[systemId] = updated;
+    this.addActivity(operatorId, 'Removed house', `${sys.blockCode} · ${target.userName}`, 'system');
+    this.persist();
+    return updated;
+  }
+
+  public stepSimulationTick(activeSystemId?: string): void {
     for (const [sysId, prev] of Object.entries(this.db.scadaSystems)) {
       if (this.isHardwareLive(sysId)) {
         prev.dataSource = 'LIVE_HARDWARE';
@@ -775,11 +746,11 @@ export class StateStore {
         continue;
       }
 
-      prev.dataSource = 'BACKEND_SIMULATED';
-      prev.isDemo = true;
-      prev.controllerHealth = 'Backend Active (Simulated)';
+      prev.dataSource = 'CONFIGURED';
+      prev.isDemo = false;
+      prev.controllerHealth = 'Awaiting Hardware Telemetry';
 
-      // 1. Evaluate Scheduled Valve Control (VLV-101, VLV-102, VLV-103)
+      // Evaluate Scheduled Valve Control (VLV-101, VLV-102, VLV-103) without inventing fake readings
       let nextSuction = prev.suctionValveState;
       let nextDischarge = prev.dischargeValveState;
       let nextOutlet = prev.outletValveState;
@@ -802,189 +773,25 @@ export class StateStore {
         }
       }
 
-      const valvesOpenForTransfer = nextSuction === 'OPEN' && nextDischarge === 'OPEN';
-
-      let nextPumpState = prev.pumpState;
-      let nextAutoAction = prev.autoControl.lastAutoAction;
-      let nextSource = prev.sourceTank.levelPercent;
-      let nextDest = prev.destinationTank.levelPercent;
-      let nextPhase = prev.autoControl.cyclePhase ?? 'RUN';
-      let nextRemSec = prev.autoControl.cycleRemainingSec ?? 24;
-      const tickSec = Math.max(1, this.db.settings.telemetryIntervalSec || 2);
-      const timingMode = prev.autoControl.timingMode ?? 'WLC';
-      const combineWlc = prev.autoControl.combineWlcWithTimers ?? true;
-
-      if (prev.operatingMode === 'AUTO' && timingMode !== 'MANUAL') {
-        const wlcLowCutoffHit =
-          prev.flowDirection === 'FORWARD'
-            ? nextSource <= prev.autoControl.sourceLowCutoffPct
-            : nextDest <= prev.autoControl.destLowStartPct;
-        const wlcHighTargetHit =
-          prev.flowDirection === 'FORWARD'
-            ? nextDest >= prev.autoControl.destHighStopPct
-            : nextSource >= 90;
-
-        if (!valvesOpenForTransfer) {
-          nextPumpState = 'STOPPED';
-          nextAutoAction = 'UI/Scheduled valve closed → IRL Motor Relay OFF';
-        } else if (timingMode === 'CYCLIC') {
-          nextRemSec = nextRemSec - tickSec;
-          if (nextRemSec <= 0) {
-            if (nextPhase === 'RUN') {
-              nextPhase = 'REST';
-              nextRemSec = Math.max(4, prev.autoControl.cyclicRestSec || 16);
-            } else {
-              nextPhase = 'RUN';
-              nextRemSec = Math.max(4, prev.autoControl.cyclicRunSec || 24);
-            }
-          }
-          if (combineWlc && (wlcLowCutoffHit || wlcHighTargetHit)) {
-            nextPumpState = 'STOPPED';
-            nextAutoAction = wlcHighTargetHit
-              ? `Cyclic paused by WLC: ${prev.destinationTank.tag} reached ${prev.autoControl.destHighStopPct}%`
-              : `Cyclic paused by WLC: ${prev.sourceTank.tag} dry cutoff`;
-          } else {
-            nextPumpState = nextPhase === 'RUN' ? 'RUNNING' : 'STOPPED';
-            nextAutoAction = `Cyclic ${nextPhase} phase · ${nextRemSec}s remaining`;
-          }
-        } else if (timingMode === 'SCHEDULE') {
-          const inWindow = isNowInScheduleWindow(
-            prev.autoControl.scheduleOnTime ?? '06:00',
-            prev.autoControl.scheduleOffTime ?? '22:00'
-          );
-          if (!inWindow) {
-            nextPumpState = 'STOPPED';
-            nextAutoAction = `Outside daily schedule (${prev.autoControl.scheduleOnTime}–${prev.autoControl.scheduleOffTime})`;
-          } else if (combineWlc && (wlcLowCutoffHit || wlcHighTargetHit)) {
-            nextPumpState = 'STOPPED';
-            nextAutoAction = `Schedule active · WLC safety cutoff (${prev.destinationTank.tag} at limit)`;
-          } else {
-            nextPumpState = 'RUNNING';
-            nextAutoAction = `Daily schedule active (${prev.autoControl.scheduleOnTime}–${prev.autoControl.scheduleOffTime})`;
-          }
-        } else {
-          if (wlcLowCutoffHit && nextPumpState === 'RUNNING') {
-            nextPumpState = 'STOPPED';
-            nextAutoAction = `WLC Auto-stopped: ${prev.sourceTank.tag} low cutoff`;
-          } else if (wlcHighTargetHit && nextPumpState === 'RUNNING') {
-            nextPumpState = 'STOPPED';
-            nextAutoAction = `WLC Auto-stopped: ${prev.destinationTank.tag} reached ${prev.autoControl.destHighStopPct}%`;
-          } else if (
-            nextDest <= prev.autoControl.destLowStartPct &&
-            nextSource > prev.autoControl.sourceLowCutoffPct + 5 &&
-            nextPumpState === 'STOPPED'
-          ) {
-            nextPumpState = 'RUNNING';
-            nextAutoAction = `WLC Auto-started: ${prev.destinationTank.tag} ≤ ${prev.autoControl.destLowStartPct}%`;
-          }
-        }
+      if (
+        nextSuction !== prev.suctionValveState ||
+        nextDischarge !== prev.dischargeValveState ||
+        nextOutlet !== prev.outletValveState
+      ) {
+        const valvesOpen = nextSuction === 'OPEN' && nextDischarge === 'OPEN';
+        this.db.scadaSystems[sysId] = {
+          ...prev,
+          suctionValveState: nextSuction,
+          dischargeValveState: nextDischarge,
+          outletValveState: nextOutlet,
+          irlRelayState: prev.pumpState === 'RUNNING' && valvesOpen ? 'ON' : 'OFF',
+          motorState: prev.pumpState === 'RUNNING' && valvesOpen ? 'ENERGIZED' : 'IDLE',
+        };
       }
-
-      const isTransferring = valvesOpenForTransfer && nextPumpState === 'RUNNING';
-      const irlRelayState: 'ON' | 'OFF' = isTransferring ? 'ON' : 'OFF';
-      if (isTransferring) {
-        if (prev.flowDirection === 'REVERSE') {
-          nextDest = Math.max(12, nextDest - 0.55);
-          nextSource = Math.min(96, nextSource + 0.55);
-        } else {
-          nextSource = Math.max(12, nextSource - 0.55);
-          nextDest = Math.min(96, nextDest + 0.55);
-        }
-      }
-
-      // 2. Deterministic House Water Consumption & Short-Window Quota Evaluation
-      let totalDrawLitersThisTick = 0;
-      const nextDestHouses = prev.destinationTank.floorUsers.map((house) => {
-        if (house.cutoffActive) {
-          return { ...house, drawingWater: false, flowRateLpm: 0 };
-        }
-        const effectiveFlow =
-          nextOutlet === 'OPEN' && house.drawingWater && nextDest > 15 ? house.flowRateLpm : 0;
-        const drawLiters = Number(((effectiveFlow * tickSec) / 60).toFixed(2));
-        totalDrawLitersThisTick += drawLiters;
-
-        const nextDaily = Number((house.dailyLiters + drawLiters).toFixed(1));
-        const nextShortWin = Number(
-          Math.max(0, house.shortWindowLiters + drawLiters - 0.35).toFixed(1)
-        );
-        return this.evaluateHouseQuota(prev, house, nextDaily, nextShortWin);
-      });
-
-      if (nextOutlet === 'OPEN' && totalDrawLitersThisTick > 0) {
-        const pctDrain = (totalDrawLitersThisTick / prev.destinationTank.capacityLiters) * 100;
-        nextDest = Math.max(15, nextDest - Math.max(0.05, pctDrain * 8));
-      }
-      if (!isTransferring && nextSource < 74) {
-        nextSource = Math.min(78, nextSource + 0.5);
-      }
-
-      // Deterministic electrical telemetry (NO Math.random)
-      const voltage = 415;
-      const current = irlRelayState === 'ON' ? 11.4 : 0.0;
-      const pf = irlRelayState === 'ON' ? 0.85 : 0.0;
-      const powerKw = computePowerKw(voltage, current, pf);
-      const kva = pf > 0 ? Number((powerKw / pf).toFixed(2)) : 0;
-      const kwhDelta = powerKw > 0 ? Number((powerKw * (tickSec / 3600)).toFixed(4)) : 0;
-      const runtimeDelta = irlRelayState === 'ON' ? Number((tickSec / 3600).toFixed(4)) : 0;
-
-      const updatedBlock: ScadaSystemSnapshot = {
-        ...prev,
-        suctionValveState: nextSuction,
-        dischargeValveState: nextDischarge,
-        outletValveState: nextOutlet,
-        pumpState: nextPumpState,
-        motorState: irlRelayState === 'ON' ? 'ENERGIZED' : 'IDLE',
-        irlRelayState,
-        supplyVoltageVolts: voltage,
-        motorCurrentAmps: current,
-        motorPowerKw: powerKw,
-        powerFactor: pf,
-        energy: {
-          ...prev.energy,
-          activePowerKw: powerKw,
-          apparentPowerKva: kva,
-          powerFactor: pf,
-          dailyEnergyKwh: Number((prev.energy.dailyEnergyKwh + kwhDelta).toFixed(3)),
-          monthlyEnergyKwh: Number((prev.energy.monthlyEnergyKwh + kwhDelta).toFixed(2)),
-          estimatedMonthlyCostInr: Math.round((prev.energy.monthlyEnergyKwh + kwhDelta) * 8.5),
-          runtimeHoursToday: Number((prev.energy.runtimeHoursToday + runtimeDelta).toFixed(2)),
-        },
-        lastUpdated: nowLabel,
-        sourceTank: {
-          ...prev.sourceTank,
-          levelPercent: Number(nextSource.toFixed(1)),
-        },
-        destinationTank: {
-          ...prev.destinationTank,
-          levelPercent: Number(nextDest.toFixed(1)),
-          floorUsers: nextDestHouses,
-        },
-        autoControl: {
-          ...prev.autoControl,
-          cyclePhase: nextPhase,
-          cycleRemainingSec: nextRemSec,
-          lastAutoAction: nextAutoAction,
-        },
-      };
-
-      this.db.scadaSystems[sysId] = updatedBlock;
-
-      const totalHouseFlow = nextDestHouses.reduce((acc, h) => acc + h.flowRateLpm, 0);
-      const blockPoint: TelemetryTrendPoint = {
-        time: nowLabel,
-        sourceLevel: updatedBlock.sourceTank.levelPercent,
-        destinationLevel: updatedBlock.destinationTank.levelPercent,
-        motorCurrent: updatedBlock.motorCurrentAmps,
-        motorPowerKw: updatedBlock.motorPowerKw,
-        supplyVoltageVolts: updatedBlock.supplyVoltageVolts,
-        flowRateLpm: irlRelayState === 'ON' ? 137.5 : 0,
-        consumptionLpm: Number(totalHouseFlow.toFixed(1)),
-      };
-      const existingSeries = this.db.blockTrends[sysId] ?? [];
-      this.db.blockTrends[sysId] = [...existingSeries.slice(-23), blockPoint];
     }
 
-    const activeTrend = this.db.blockTrends[activeSystemId];
+    const activeId = activeSystemId || Object.keys(this.db.scadaSystems)[0];
+    const activeTrend = activeId ? this.db.blockTrends[activeId] : undefined;
     if (activeTrend) {
       this.db.trendHistory = activeTrend.slice(-15);
     }
@@ -1154,18 +961,12 @@ export class StateStore {
     const valvesOpen =
       sys.suctionValveState === 'OPEN' && sys.dischargeValveState === 'OPEN';
     const irlOn = nextState === 'RUNNING' && valvesOpen;
-    const nextCurrent = irlOn ? 11.4 : 0.0;
-    const nextPf = irlOn ? 0.85 : 0.0;
-    const nextPower = computePowerKw(sys.supplyVoltageVolts, nextCurrent, nextPf);
 
     const updated: ScadaSystemSnapshot = {
       ...sys,
       pumpState: nextState,
       motorState: irlOn ? 'ENERGIZED' : 'IDLE',
       irlRelayState: irlOn ? 'ON' : 'OFF',
-      motorCurrentAmps: nextCurrent,
-      powerFactor: nextPf,
-      motorPowerKw: nextPower,
       lastUpdated: new Date().toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
@@ -1302,13 +1103,26 @@ export class StateStore {
       suctionValveState: 'OPEN',
       dischargeValveState: 'OPEN',
       outletValveState: 'OPEN',
-      pumpState: 'RUNNING',
-      motorState: 'ENERGIZED',
-      irlRelayState: 'ON',
-      dataSource: 'BACKEND_SIMULATED',
-      isDemo: true,
-      sourceTank: { ...sys.sourceTank, levelPercent: 72.0 },
-      destinationTank: { ...sys.destinationTank, levelPercent: 32.0 },
+      pumpState: 'STOPPED',
+      motorState: 'IDLE',
+      irlRelayState: 'OFF',
+      supplyVoltageVolts: 0,
+      motorCurrentAmps: 0,
+      motorPowerKw: 0,
+      powerFactor: 0,
+      energy: {
+        activePowerKw: 0,
+        apparentPowerKva: 0,
+        powerFactor: 0,
+        dailyEnergyKwh: 0,
+        monthlyEnergyKwh: 0,
+        estimatedMonthlyCostInr: 0,
+        runtimeHoursToday: 0,
+      },
+      dataSource: 'CONFIGURED',
+      isDemo: false,
+      sourceTank: { ...sys.sourceTank, levelPercent: 0 },
+      destinationTank: { ...sys.destinationTank, levelPercent: 0 },
     };
     this.db.scadaSystems[systemId] = updated;
     this.persist();
@@ -1316,11 +1130,14 @@ export class StateStore {
   }
 
   public ingestHardwareTelemetry(pkt: HardwareTelemetryPacket): ScadaSystemSnapshot | null {
-    const sysId = pkt.systemId ?? 'BLK-CENTRAL';
-    const prev = this.db.scadaSystems[sysId];
+    const sysId = pkt.systemId ?? Object.keys(this.db.scadaSystems)[0] ?? '';
+    const prev = sysId ? this.db.scadaSystems[sysId] : undefined;
     if (!prev) return null;
 
-    this.lastHardwareSeenAt[sysId] = Date.now();
+    const prevSeenAt = this.lastHardwareSeenAt[sysId];
+    const nowMs = Date.now();
+    this.lastHardwareSeenAt[sysId] = nowMs;
+    const elapsedSec = prevSeenAt ? Math.min(30, Math.max(0.5, (nowMs - prevSeenAt) / 1000)) : 2;
     const nowLabel = new Date().toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
@@ -1370,6 +1187,26 @@ export class StateStore {
       motorCurrentAmps: current,
       motorPowerKw: powerKw,
       powerFactor: pf,
+      energy: {
+        activePowerKw: powerKw,
+        apparentPowerKva: pf > 0 ? Number((powerKw / pf).toFixed(2)) : 0,
+        powerFactor: pf,
+        dailyEnergyKwh: Number(
+          (prev.energy.dailyEnergyKwh + (powerKw * elapsedSec) / 3600).toFixed(3)
+        ),
+        monthlyEnergyKwh: Number(
+          (prev.energy.monthlyEnergyKwh + (powerKw * elapsedSec) / 3600).toFixed(2)
+        ),
+        estimatedMonthlyCostInr: Math.round(
+          (prev.energy.monthlyEnergyKwh + (powerKw * elapsedSec) / 3600) * 8.5
+        ),
+        runtimeHoursToday: Number(
+          (
+            prev.energy.runtimeHoursToday +
+            (nextPumpState === 'RUNNING' ? elapsedSec / 3600 : 0)
+          ).toFixed(3)
+        ),
+      },
       pumpState: nextPumpState,
       motorState: nextPumpState === 'RUNNING' ? 'ENERGIZED' : 'IDLE',
       irlRelayState:

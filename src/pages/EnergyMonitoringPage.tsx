@@ -44,9 +44,9 @@ export const EnergyMonitoringPage: React.FC = () => {
       <PageHeader
         eyebrow="Power & Billing"
         title="Energy Monitoring"
-        subtitle="Real-time load & kWh across 5 blocks (10 tanks)."
+        subtitle={`Real-time load & kWh across ${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'} (${blocks.length * 2} tanks).`}
         infoTitle="Power & Cost Calculations"
-        infoText="Active Power = √3 × Voltage × Current × PF / 1000. Daily energy integrates runtime kWh continuously and estimates billing @ ₹8.50 / kWh."
+        infoText="Active Power = √3 × Voltage × Current × PF / 1000. Daily energy integrates runtime kWh from live hardware telemetry and estimates billing @ ₹8.50 / kWh."
         right={
           <Badge tone="green" dot>
             {blocks.filter((b) => b.pumpState === 'RUNNING').length} / {blocks.length} Motors Running
@@ -64,24 +64,26 @@ export const EnergyMonitoringPage: React.FC = () => {
           <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
             {totalLiveKw.toFixed(2)} <span className="text-sm font-normal text-[#74817B]">kW</span>
           </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">Combined across 5 block motors</p>
+          <p className="mt-1 text-[11px] text-[#74817B]">
+            Combined across {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}
+          </p>
         </div>
 
         <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#D1602D] bg-white p-4">
           <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Today&apos;s Energy (Sim)</span>
+            <span>Today&apos;s Energy</span>
             <Activity className="h-4 w-4 text-[#D1602D]" />
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
             {totalDailyKwh.toFixed(1)}{' '}
             <span className="text-sm font-normal text-[#74817B]">kWh</span>
           </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">Accumulates live while motors run</p>
+          <p className="mt-1 text-[11px] text-[#74817B]">Measured while motors run</p>
         </div>
 
         <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-4">
           <div className="flex items-center justify-between text-xs text-[#74817B]">
-            <span>Monthly Energy (Sim)</span>
+            <span>Monthly Energy</span>
             <Gauge className="h-4 w-4 text-[#4E9B2A]" />
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
@@ -99,7 +101,7 @@ export const EnergyMonitoringPage: React.FC = () => {
           <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
             ₹{totalMonthlyCost.toLocaleString()}
           </p>
-          <p className="mt-1 text-[11px] text-[#74817B]">Calculated @ ₹8.50 / kWh (Sim)</p>
+          <p className="mt-1 text-[11px] text-[#74817B]">Calculated @ ₹8.50 / kWh</p>
         </div>
       </div>
 
@@ -108,13 +110,15 @@ export const EnergyMonitoringPage: React.FC = () => {
         <div className="gsv-section-head -mx-5 -mt-5 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-5 py-3.5">
           <div>
             <h2 className="gsv-heading">
-              Daily Energy Consumption by Apartment Block (kWh)
+              Daily Energy Consumption by Block (kWh)
             </h2>
             <p className="text-[11px] text-[#5E6D66]">
-              Comparing Block North, South, East, West, and Central pump loads
+              Comparing configured pump loads
             </p>
           </div>
-          <Badge tone="yellow">SIMULATED ENERGY</Badge>
+          <Badge tone={blocks.some((b) => b.dataSource === 'LIVE_HARDWARE') ? 'green' : 'neutral'}>
+            {blocks.some((b) => b.dataSource === 'LIVE_HARDWARE') ? 'LIVE HARDWARE' : 'MEASURED'}
+          </Badge>
         </div>
 
         <div style={{ width: '100%', height: 260 }}>
@@ -169,51 +173,59 @@ export const EnergyMonitoringPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2EE]">
-              {blocks.map((b) => (
-                <tr key={b.systemId} className="hover:bg-[#FAFBF9]">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-[#26343A]">Block {b.blockCode}</p>
-                    <p className="font-mono text-[10.5px] text-[#74817B]">
-                      {b.sourceTank.tag} &amp; {b.destinationTank.tag}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={b.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
-                      {b.pumpState}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
-                    {b.supplyVoltageVolts} V
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-[#D1602D]">
-                    {b.motorCurrentAmps.toFixed(1)} A
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
-                    {b.motorPowerKw.toFixed(2)} kW / {(b.energy?.apparentPowerKva ?? 0).toFixed(2)} kVA
-                  </td>
-                  <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[#3C7B1F]">
-                    {(b.energy?.dailyEnergyKwh ?? 0).toFixed(2)} kWh
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
-                    {(b.energy?.monthlyEnergyKwh ?? 0).toFixed(1)} kWh
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-[#74817B]">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3 w-3" />
-                      {(b.energy?.runtimeHoursToday ?? 0).toFixed(1)} h
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <Link
-                      to="/operations"
-                      onClick={() => setSelectedSystemId(b.systemId)}
-                      className="inline-flex items-center gap-1 font-medium text-[#4E9B2A] hover:underline"
-                    >
-                      Open <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
+              {blocks.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-8 text-center text-xs text-[#74817B]">
+                    No blocks configured yet. Add a block to track motor power and kWh.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                blocks.map((b) => (
+                  <tr key={b.systemId} className="hover:bg-[#FAFBF9]">
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-[#26343A]">{b.blockCode}</p>
+                      <p className="font-mono text-[10.5px] text-[#74817B]">
+                        {b.sourceTank.tag} &amp; {b.destinationTank.tag}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge tone={b.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
+                        {b.pumpState}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
+                      {b.supplyVoltageVolts} V
+                    </td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-[#D1602D]">
+                      {b.motorCurrentAmps.toFixed(1)} A
+                    </td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
+                      {b.motorPowerKw.toFixed(2)} kW / {(b.energy?.apparentPowerKva ?? 0).toFixed(2)} kVA
+                    </td>
+                    <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[#3C7B1F]">
+                      {(b.energy?.dailyEnergyKwh ?? 0).toFixed(2)} kWh
+                    </td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
+                      {(b.energy?.monthlyEnergyKwh ?? 0).toFixed(1)} kWh
+                    </td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-[#74817B]">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        {(b.energy?.runtimeHoursToday ?? 0).toFixed(1)} h
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Link
+                        to="/operations"
+                        onClick={() => setSelectedSystemId(b.systemId)}
+                        className="inline-flex items-center gap-1 font-medium text-[#4E9B2A] hover:underline"
+                      >
+                        Open <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

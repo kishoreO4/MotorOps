@@ -18,7 +18,7 @@ export const EquipmentDetailPage: React.FC = () => {
       <div className="rounded-lg border border-[#E3E9E4] bg-white p-8 text-center">
         <p className="text-sm font-semibold text-[#26343A]">Equipment not found</p>
         <p className="mt-1 text-xs text-[#74817B]">
-          No asset with ID <span className="font-mono">{id}</span> exists in the demo registry.
+          No asset with ID <span className="font-mono">{id}</span> exists in the hardware registry.
         </p>
         <div className="mt-4">
           <Button onClick={() => navigate('/equipment')}>Back to Equipment</Button>
@@ -87,7 +87,7 @@ export const EquipmentDetailPage: React.FC = () => {
         <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-7">
           <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
             <h2 className="gsv-heading">Live Telemetry Snapshot</h2>
-            <Badge tone="yellow">SIMULATED</Badge>
+            <Badge tone="neutral">LIVE METRICS</Badge>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">

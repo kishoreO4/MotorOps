@@ -6,6 +6,10 @@ import { useApp } from '../../app/AppContext';
 export const HomeExtensionNav: React.FC = () => {
   const { equipment, scadaSystems } = useApp();
   const blocks = Object.values(scadaSystems);
+  const totalHouses = blocks.reduce(
+    (sum, b) => sum + b.destinationTank.floorUsers.length,
+    0
+  );
   const cutoffCount = blocks.reduce(
     (sum, b) => sum + b.destinationTank.floorUsers.filter((h) => h.cutoffActive).length,
     0
@@ -25,14 +29,14 @@ export const HomeExtensionNav: React.FC = () => {
     {
       to: '/',
       label: 'Home Overview',
-      meta: `${blocks.length} Blocks`,
+      meta: `${blocks.length} ${blocks.length === 1 ? 'Block' : 'Blocks'}`,
       icon: Home,
       end: true,
     },
     {
       to: '/water-usage',
       label: 'House Usage & Limits',
-      meta: cutoffCount > 0 ? `${cutoffCount} Cutoff` : '25 Houses',
+      meta: cutoffCount > 0 ? `${cutoffCount} Cutoff` : `${totalHouses} ${totalHouses === 1 ? 'House' : 'Houses'}`,
       icon: Droplets,
       end: false,
       alertTone: cutoffCount > 0,

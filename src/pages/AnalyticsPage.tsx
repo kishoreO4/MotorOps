@@ -23,22 +23,26 @@ export const AnalyticsPage: React.FC = () => {
   const [metric, setMetric] = useState<MetricChoice>('levels');
 
   const activeBlock = scadaSystems[blockId] ?? blocks[0];
-  const seriesPoints = blockTrends[activeBlock.systemId] ?? [];
+  const seriesPoints = activeBlock ? (blockTrends[activeBlock.systemId] ?? []) : [];
 
   // Derived deterministic calculations from actual measured / tracked values
   const totals = useMemo(() => {
     let totalConsumedL = 0;
     let totalRoofStoredL = 0;
+    let totalRoofCapacityL = 0;
     let totalDailyKwh = 0;
     let totalFlowLpm = 0;
     let activeHouses = 0;
+    let totalHouses = 0;
     let cutoffHouses = 0;
 
     for (const blk of blocks) {
       totalDailyKwh += blk.energy?.dailyEnergyKwh ?? 0;
+      totalRoofCapacityL += blk.destinationTank.capacityLiters;
       totalRoofStoredL +=
         (blk.destinationTank.levelPercent / 100) * blk.destinationTank.capacityLiters;
       for (const h of blk.destinationTank.floorUsers) {
+        totalHouses += 1;
         totalConsumedL += h.dailyLiters;
         if (h.cutoffActive) {
           cutoffHouses += 1;
@@ -55,9 +59,11 @@ export const AnalyticsPage: React.FC = () => {
     return {
       totalConsumedL,
       totalRoofStoredL,
+      totalRoofCapacityL,
       totalDailyKwh,
       totalFlowLpm,
       activeHouses,
+      totalHouses,
       cutoffHouses,
       specificEnergyPer1000L,
     };
@@ -79,6 +85,21 @@ export const AnalyticsPage: React.FC = () => {
       }),
     [blocks]
   );
+
+  if (!activeBlock) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          eyebrow="Telemetry"
+          title="Water & Energy Analytics"
+          subtitle="Measured block usage, storage reserves, and pumping efficiency."
+        />
+        <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-white px-6 py-10 text-center text-xs text-[#74817B]">
+          No blocks configured yet. Add a block and stream telemetry to view charts and analytics.
+        </div>
+      </div>
+    );
+  }
 
   const chartSeries =
     metric === 'levels'
@@ -151,7 +172,7 @@ export const AnalyticsPage: React.FC = () => {
             <span className="text-sm font-normal text-[#74817B]">L</span>
           </p>
           <p className="mt-1 text-[11px] text-[#74817B]">
-            Of 100,000 L roof capacity across 5 blocks
+            Of {Math.round(totals.totalRoofCapacityL).toLocaleString()} L roof capacity across {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}
           </p>
         </div>
 
@@ -177,7 +198,7 @@ export const AnalyticsPage: React.FC = () => {
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#26343A]">
             {totals.cutoffHouses}{' '}
-            <span className="text-sm font-normal text-[#74817B]">/ 25</span>
+            <span className="text-sm font-normal text-[#74817B]">/ {totals.totalHouses}</span>
           </p>
           <p className="mt-1 text-[11px] text-[#74817B]">Houses locked at 0 L/min after burst cap</p>
         </div>

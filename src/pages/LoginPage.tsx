@@ -36,22 +36,6 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleQuickDemo = async (tier: 'User' | 'Admin') => {
-    setError('');
-    setSubmitting(true);
-    try {
-      if (tier === 'Admin') {
-        await signInWithCredentials('manager', 'admin123');
-      } else {
-        await signInWithCredentials('resident', 'user123');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Demo login failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   return (
     <div className="gsv-bg-gradient flex min-h-[100dvh] flex-col justify-between px-4 py-8 text-[#1E2B30]">
       <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center">
@@ -67,7 +51,7 @@ export const LoginPage: React.FC = () => {
             <InfoTip
               align="right"
               title="MotorOps Accounts"
-              content="Sign in with your account or create one. Demo credentials: resident / user123 (Normal User) or manager / admin123 (Admin)."
+              content="Sign in with your account or switch to Create Account to register a new operator or administrator."
             />
           </div>
 
@@ -199,29 +183,6 @@ export const LoginPage: React.FC = () => {
                     ? 'Sign In'
                     : 'Create Account & Sign In'}
               </Button>
-
-              <div className="grid grid-cols-2 gap-2 pt-0.5">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={() => void handleQuickDemo('User')}
-                  className="w-full"
-                >
-                  Demo: User
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={() => void handleQuickDemo('Admin')}
-                  className="w-full"
-                >
-                  Demo: Admin
-                </Button>
-              </div>
             </form>
           </div>
         </motion.div>

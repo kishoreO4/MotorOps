@@ -65,7 +65,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
 
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-xs">
           <span className="hidden shrink-0 whitespace-nowrap font-medium text-[#74817B] sm:inline">
-            {selectedFacility.code}
+            {selectedFacility?.code ?? 'Complex'}
           </span>
           <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[#B4C0B7] sm:inline" />
           {(path === '/water-usage' ||

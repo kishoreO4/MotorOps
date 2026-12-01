@@ -1,8 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createEmptyBlockSystem,
   DEFAULT_SETTINGS,
-  DEMO_EQUIPMENT,
-  DEMO_FACILITIES,
   DEMO_PROJECTS,
   INITIAL_ACTIVITIES,
   INITIAL_ALARMS,
@@ -64,23 +63,21 @@ function loadStoredUser(): AuthUser | null {
 }
 
 function buildInitialBlockTrends(): Record<string, TelemetryTrendPoint[]> {
-  const out: Record<string, TelemetryTrendPoint[]> = {};
-  for (const [id, sys] of Object.entries(INITIAL_SCADA_SYSTEMS)) {
-    const drawSum = sys.destinationTank.floorUsers.reduce((acc, h) => acc + h.flowRateLpm, 0);
-    out[id] = [
-      {
-        time: 'Boot',
-        sourceLevel: sys.sourceTank.levelPercent,
-        destinationLevel: sys.destinationTank.levelPercent,
-        motorCurrent: sys.motorCurrentAmps,
-        motorPowerKw: sys.motorPowerKw,
-        supplyVoltageVolts: sys.supplyVoltageVolts,
-        flowRateLpm: sys.pumpState === 'RUNNING' ? 137.5 : 0,
-        consumptionLpm: Number(drawSum.toFixed(1)),
-      },
-    ];
-  }
-  return out;
+  return {};
+}
+
+export interface CreateBlockInput {
+  name: string;
+  controllerTag?: string;
+  sourceCapacityLiters?: number;
+  destCapacityLiters?: number;
+}
+
+export interface CreateHouseInput {
+  houseName: string;
+  floorLabel?: string;
+  unitLabel?: string;
+  shortWindowLimitLiters?: number;
 }
 
 interface AppContextValue {
@@ -95,16 +92,21 @@ interface AppContextValue {
   hardwareConnected: boolean;
 
   facilities: WorkspaceFacility[];
-  selectedFacility: WorkspaceFacility;
+  selectedFacility: WorkspaceFacility | null;
   setSelectedFacilityId: (id: string) => void;
 
   equipment: EquipmentItem[];
   scadaSystems: Record<string, ScadaSystemSnapshot>;
   selectedSystemId: string;
   setSelectedSystemId: (id: string) => void;
-  activeScadaSystem: ScadaSystemSnapshot;
+  activeScadaSystem: ScadaSystemSnapshot | null;
   trendHistory: TelemetryTrendPoint[];
   blockTrends: Record<string, TelemetryTrendPoint[]>;
+
+  addBlock: (input: CreateBlockInput) => Promise<ScadaSystemSnapshot | null>;
+  deleteBlock: (systemId: string) => Promise<void>;
+  addHouse: (systemId: string, input: CreateHouseInput) => Promise<void>;
+  removeHouse: (systemId: string, houseId: string) => Promise<void>;
 
   setValveState: (systemId: string, valveRole: ValveRole, nextState: ValveState) => void;
   setPumpState: (systemId: string, nextState: PumpRunState) => void;
@@ -149,8 +151,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>('connecting');
   const [hardwareConnected, setHardwareConnected] = useState(false);
 
-  const [selectedFacilityId, setSelectedFacilityId] = useState<string>(DEMO_FACILITIES[0].id);
-  const [equipment] = useState<EquipmentItem[]>(DEMO_EQUIPMENT);
+  const [selectedFacilityId, setSelectedFacilityId] = useState<string>('');
   const [scadaSystems, setScadaSystems] = useState<Record<string, ScadaSystemSnapshot>>(
     INITIAL_SCADA_SYSTEMS
   );
@@ -159,7 +160,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     scadaSystemsRef.current = scadaSystems;
   }, [scadaSystems]);
 
-  const [selectedSystemId, setSelectedSystemIdState] = useState<string>('BLK-CENTRAL');
+  const [selectedSystemId, setSelectedSystemIdState] = useState<string>('');
   const setSelectedSystemId = useCallback((id: string) => {
     setSelectedSystemIdState(id);
     setSelectedFacilityId(id);
@@ -433,64 +434,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser]);
 
-  // Deterministic local fallback ticker when backend is offline
+  // Deterministic local fallback ticker when backend is offline (evaluates valve schedules only, never fabricates data)
   useEffect(() => {
     if (!currentUser || backendStatus === 'connected') return;
     const intervalMs = Math.max(1000, settings.telemetryIntervalSec * 1000);
     const timer = window.setInterval(() => {
       const currentMap = scadaSystemsRef.current;
-      const nextMap: Record<string, ScadaSystemSnapshot> = {};
-      const allAlarms: AlarmItem[] = [];
-      const allReports: ReportItem[] = [];
-      const allNotifs: NotificationItem[] = [];
-      const shortTime = new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
+      if (Object.keys(currentMap).length === 0) return;
 
-      const nextPoints: Record<string, TelemetryTrendPoint> = {};
+      const nextMap: Record<string, ScadaSystemSnapshot> = {};
+      let changed = false;
       for (const [key, sys] of Object.entries(currentMap)) {
         const res = stepSimulatedSystemDetailed(sys, settings.telemetryIntervalSec);
         nextMap[key] = res.system;
-        allAlarms.push(...res.emittedAlarms);
-        allReports.push(...res.emittedReports);
-        allNotifs.push(...res.emittedNotifications);
-
-        const totalHouseFlow = res.system.destinationTank.floorUsers.reduce(
-          (acc, h) => acc + h.flowRateLpm,
-          0
-        );
-        nextPoints[key] = {
-          time: shortTime,
-          sourceLevel: res.system.sourceTank.levelPercent,
-          destinationLevel: res.system.destinationTank.levelPercent,
-          motorCurrent: res.system.motorCurrentAmps,
-          motorPowerKw: res.system.motorPowerKw,
-          supplyVoltageVolts: res.system.supplyVoltageVolts,
-          flowRateLpm: res.system.irlRelayState === 'ON' ? 137.5 : 0,
-          consumptionLpm: Number(totalHouseFlow.toFixed(1)),
-        };
-      }
-
-      setScadaSystems(nextMap);
-      setBlockTrends((prev) => {
-        const merged: Record<string, TelemetryTrendPoint[]> = {};
-        for (const [k, pt] of Object.entries(nextPoints)) {
-          merged[k] = [...(prev[k] ?? []).slice(-23), pt];
+        if (
+          res.system.suctionValveState !== sys.suctionValveState ||
+          res.system.dischargeValveState !== sys.dischargeValveState ||
+          res.system.outletValveState !== sys.outletValveState ||
+          res.system.pumpState !== sys.pumpState
+        ) {
+          changed = true;
         }
-        return merged;
-      });
-      if (nextPoints[selectedSystemId]) {
-        setTrendHistory((hist) => [...hist.slice(-14), nextPoints[selectedSystemId]]);
       }
-      if (allAlarms.length > 0) setAlarms((prev) => [...allAlarms, ...prev].slice(0, 50));
-      if (allReports.length > 0) setReports((prev) => [...allReports, ...prev].slice(0, 50));
-      if (allNotifs.length > 0) setNotifications((prev) => [...allNotifs, ...prev].slice(0, 30));
+      if (changed) {
+        setScadaSystems(nextMap);
+      }
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [backendStatus, currentUser, selectedSystemId, settings.telemetryIntervalSec]);
+  }, [backendStatus, currentUser, settings.telemetryIntervalSec]);
 
   // Global Ctrl+K / Cmd+K shortcut
   useEffect(() => {
@@ -820,12 +792,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const valvesOpen =
           sys.suctionValveState === 'OPEN' && sys.dischargeValveState === 'OPEN';
         const irlOn = nextState === 'RUNNING' && valvesOpen;
-        const nextCurrent = irlOn ? 11.4 : 0.0;
-        const nextPf = irlOn ? 0.85 : 0.0;
-        const nextPower =
-          nextCurrent > 0
-            ? Number(((Math.sqrt(3) * sys.supplyVoltageVolts * nextCurrent * nextPf) / 1000).toFixed(2))
-            : 0.0;
         setScadaSystems((prev) => ({
           ...prev,
           [systemId]: {
@@ -833,9 +799,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             pumpState: nextState,
             motorState: irlOn ? 'ENERGIZED' : 'IDLE',
             irlRelayState: irlOn ? 'ON' : 'OFF',
-            motorCurrentAmps: nextCurrent,
-            powerFactor: nextPf,
-            motorPowerKw: nextPower,
             autoControl: nextAuto,
           },
         }));
@@ -1072,6 +1035,192 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
   );
 
+  const addBlock = useCallback(
+    async (input: CreateBlockInput): Promise<ScadaSystemSnapshot | null> => {
+      const cleanName = input.name.trim();
+      if (!cleanName) return null;
+
+      if (backendStatus === 'connected') {
+        const res = await apiRequest<{ system: ScadaSystemSnapshot }>('/api/systems', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        });
+        setScadaSystems((prev) => ({ ...prev, [res.system.systemId]: res.system }));
+        setBlockTrends((prev) => ({ ...prev, [res.system.systemId]: [] }));
+        setSelectedSystemIdState(res.system.systemId);
+        setSelectedFacilityId(res.system.systemId);
+        pushToast({
+          title: `Block "${res.system.blockCode}" Added`,
+          description: 'Dual tanks configured cleanly with zero initial readings.',
+          variant: 'success',
+        });
+        return res.system;
+      }
+
+      const slug =
+        cleanName
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 16) || 'BLOCK';
+      let systemId = `BLK-${slug}`;
+      let counter = 2;
+      while (scadaSystemsRef.current[systemId]) {
+        systemId = `BLK-${slug}-${counter}`;
+        counter += 1;
+      }
+      const created = createEmptyBlockSystem({
+        systemId,
+        blockName: cleanName,
+        controllerTag: input.controllerTag,
+        sourceCapacityLiters: input.sourceCapacityLiters,
+        destCapacityLiters: input.destCapacityLiters,
+      });
+      setScadaSystems((prev) => ({ ...prev, [created.systemId]: created }));
+      setBlockTrends((prev) => ({ ...prev, [created.systemId]: [] }));
+      setSelectedSystemIdState(created.systemId);
+      setSelectedFacilityId(created.systemId);
+      addActivity('Added block', cleanName, 'system');
+      pushToast({
+        title: `Block "${created.blockCode}" Added`,
+        description: 'Ready for house connections & hardware telemetry.',
+        variant: 'success',
+      });
+      return created;
+    },
+    [addActivity, backendStatus, pushToast]
+  );
+
+  const deleteBlock = useCallback(
+    async (systemId: string) => {
+      const target = scadaSystemsRef.current[systemId];
+      if (!target) return;
+      if (backendStatus === 'connected') {
+        await apiRequest(`/api/systems/${encodeURIComponent(systemId)}`, {
+          method: 'DELETE',
+        });
+      }
+      setScadaSystems((prev) => {
+        const copy = { ...prev };
+        delete copy[systemId];
+        return copy;
+      });
+      setBlockTrends((prev) => {
+        const copy = { ...prev };
+        delete copy[systemId];
+        return copy;
+      });
+      if (selectedSystemId === systemId) {
+        const remaining = Object.keys(scadaSystemsRef.current).filter((id) => id !== systemId);
+        const nextId = remaining[0] ?? '';
+        setSelectedSystemIdState(nextId);
+        setSelectedFacilityId(nextId);
+      }
+      addActivity('Removed block', target.blockCode, 'system');
+      pushToast({
+        title: `Block "${target.blockCode}" Removed`,
+        description: 'Block configuration deleted.',
+        variant: 'info',
+      });
+    },
+    [addActivity, backendStatus, pushToast, selectedSystemId]
+  );
+
+  const addHouse = useCallback(
+    async (systemId: string, input: CreateHouseInput) => {
+      const cleanHouse = input.houseName.trim();
+      if (!cleanHouse) return;
+      const sys = scadaSystemsRef.current[systemId];
+      if (!sys) return;
+
+      if (backendStatus === 'connected') {
+        const res = await apiRequest<{ system: ScadaSystemSnapshot }>(
+          `/api/systems/${encodeURIComponent(systemId)}/houses`,
+          {
+            method: 'POST',
+            body: JSON.stringify(input),
+          }
+        );
+        setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+      } else {
+        const existingHouses = sys.destinationTank.floorUsers;
+        const unitLabel =
+          input.unitLabel?.trim() ||
+          cleanHouse.replace(/\s+/g, '').slice(0, 8).toUpperCase() ||
+          `H${existingHouses.length + 1}`;
+        const newHouse = {
+          id: nextSeqId('HSE'),
+          floorLabel: input.floorLabel?.trim() ?? '',
+          unitLabel,
+          userName: cleanHouse,
+          drawingWater: false,
+          sharePercent: 0,
+          dailyLiters: 0,
+          flowRateLpm: 0,
+          shortWindowLiters: 0,
+          shortWindowLimitLiters: Math.max(10, Number(input.shortWindowLimitLiters) || 120),
+          assignedLimitLiters: null,
+          cutoffActive: false,
+        };
+        setScadaSystems((prev) => ({
+          ...prev,
+          [systemId]: {
+            ...sys,
+            destinationTank: {
+              ...sys.destinationTank,
+              floorUsers: [...existingHouses, newHouse],
+            },
+          },
+        }));
+        addActivity('Added house', `${sys.blockCode} · ${cleanHouse}`, 'system');
+      }
+
+      pushToast({
+        title: `House "${cleanHouse}" Added`,
+        description: `Connected to ${sys.blockCode}.`,
+        variant: 'success',
+      });
+    },
+    [addActivity, backendStatus, pushToast]
+  );
+
+  const removeHouse = useCallback(
+    async (systemId: string, houseId: string) => {
+      const sys = scadaSystemsRef.current[systemId];
+      if (!sys) return;
+      const target = sys.destinationTank.floorUsers.find((h) => h.id === houseId);
+
+      if (backendStatus === 'connected') {
+        const res = await apiRequest<{ system: ScadaSystemSnapshot }>(
+          `/api/systems/${encodeURIComponent(systemId)}/houses/${encodeURIComponent(houseId)}`,
+          { method: 'DELETE' }
+        );
+        setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+      } else {
+        setScadaSystems((prev) => ({
+          ...prev,
+          [systemId]: {
+            ...sys,
+            destinationTank: {
+              ...sys.destinationTank,
+              floorUsers: sys.destinationTank.floorUsers.filter((h) => h.id !== houseId),
+            },
+          },
+        }));
+        if (target) {
+          addActivity('Removed house', `${sys.blockCode} · ${target.userName}`, 'system');
+        }
+      }
+
+      pushToast({
+        title: `Removed ${target?.userName ?? 'House'}`,
+        description: `Disconnected from ${sys.blockCode}.`,
+        variant: 'info',
+      });
+    },
+    [addActivity, backendStatus, pushToast]
+  );
+
   const resetDemoLevels = useCallback(
     (systemId: string) => {
       if (backendStatus === 'connected') {
@@ -1093,18 +1242,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               suctionValveState: 'OPEN',
               dischargeValveState: 'OPEN',
               outletValveState: 'OPEN',
-              pumpState: 'RUNNING',
-              motorState: 'ENERGIZED',
-              irlRelayState: 'ON',
-              sourceTank: { ...sys.sourceTank, levelPercent: 72.0 },
-              destinationTank: { ...sys.destinationTank, levelPercent: 32.0 },
+              pumpState: 'STOPPED',
+              motorState: 'IDLE',
+              irlRelayState: 'OFF',
+              supplyVoltageVolts: 0,
+              motorCurrentAmps: 0,
+              motorPowerKw: 0,
+              powerFactor: 0,
+              sourceTank: { ...sys.sourceTank, levelPercent: 0 },
+              destinationTank: { ...sys.destinationTank, levelPercent: 0 },
             },
           };
         });
       }
       pushToast({
-        title: 'Block Tank Levels Reset',
-        description: 'All valves OPEN, Ground 72%, Roof 32%.',
+        title: 'Block Telemetry Cleared',
+        description: 'Reset tank levels and counters to zero.',
         variant: 'info',
       });
     },
@@ -1193,13 +1346,108 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [backendStatus, pushToast]
   );
 
+  const facilities = useMemo<WorkspaceFacility[]>(
+    () =>
+      Object.values(scadaSystems).map((sys) => ({
+        id: sys.systemId,
+        name: sys.blockCode,
+        code: sys.blockCode,
+        location: `${sys.destinationTank.floorUsers.length} Houses · ${sys.controllerTag}`,
+        systemCount: 2,
+        connectionMode: sys.dataSource === 'LIVE_HARDWARE' ? 'LIVE_HARDWARE' : 'CONFIGURED',
+      })),
+    [scadaSystems]
+  );
+
+  const equipment = useMemo<EquipmentItem[]>(() => {
+    const out: EquipmentItem[] = [];
+    for (const sys of Object.values(scadaSystems)) {
+      const short = sys.systemId.replace(/^BLK-/, '');
+      const status =
+        sys.dataSource === 'LIVE_HARDWARE'
+          ? 'Operational'
+          : sys.pumpState === 'RUNNING'
+            ? 'Operational'
+            : 'Standby';
+      out.push(
+        {
+          id: sys.controllerTag,
+          name: `${sys.blockCode} Controller Node`,
+          type: 'Controller',
+          location: `${sys.blockCode} · Main Panel`,
+          facilityId: sys.systemId,
+          status,
+          operatingMode: sys.operatingMode,
+          lastCommunication: sys.lastUpdated,
+          favorite: true,
+          scadaSystemId: sys.systemId,
+          specs: {
+            manufacturer: 'GSV Electrical / Espressif',
+            model: 'ESP32-WROOM WLC + EEPROM NVS',
+            firmwareVersion: `v${sys.eepromSync?.configVersion ?? 1}`,
+          },
+          simulatedMetrics: [
+            { label: 'Relay State', value: sys.irlRelayState, simulated: true },
+            { label: 'Source', value: sys.controllerHealth, simulated: true },
+          ],
+        },
+        {
+          id: `MTR-${short}`,
+          name: `${sys.blockCode} Transfer Motor`,
+          type: 'Motor',
+          location: `${sys.blockCode} · Pump Skid`,
+          facilityId: sys.systemId,
+          status,
+          operatingMode: sys.operatingMode,
+          lastCommunication: sys.lastUpdated,
+          favorite: false,
+          scadaSystemId: sys.systemId,
+          specs: {
+            manufacturer: 'GSV Panel Assembly',
+            model: '3-Phase Induction Drive',
+            ratedVoltage: '415 V AC',
+          },
+          simulatedMetrics: [
+            { label: 'Line Voltage', value: String(sys.supplyVoltageVolts), unit: 'V', simulated: true },
+            { label: 'Phase Current', value: sys.motorCurrentAmps.toFixed(1), unit: 'A', simulated: true },
+            { label: 'Active Power', value: sys.motorPowerKw.toFixed(2), unit: 'kW', simulated: true },
+            { label: 'Power Factor', value: sys.powerFactor.toFixed(2), simulated: true },
+          ],
+        },
+        {
+          id: sys.systemId,
+          name: `${sys.blockCode} Dual Tanks (${sys.sourceTank.tag} / ${sys.destinationTank.tag})`,
+          type: 'Tank System',
+          location: `${sys.blockCode} · ${sys.destinationTank.floorUsers.length} Houses`,
+          facilityId: sys.systemId,
+          status,
+          operatingMode: sys.operatingMode,
+          lastCommunication: sys.lastUpdated,
+          favorite: true,
+          scadaSystemId: sys.systemId,
+          specs: {
+            manufacturer: 'GSV Electrical Enterprises',
+            model: `${(sys.sourceTank.capacityLiters / 1000).toFixed(0)}kL Sump + ${(sys.destinationTank.capacityLiters / 1000).toFixed(0)}kL Roof`,
+            capacity: `${(sys.sourceTank.capacityLiters + sys.destinationTank.capacityLiters).toLocaleString()} L`,
+          },
+          simulatedMetrics: [
+            { label: sys.sourceTank.name, value: sys.sourceTank.levelPercent.toFixed(1), unit: '%', simulated: true },
+            { label: sys.destinationTank.name, value: sys.destinationTank.levelPercent.toFixed(1), unit: '%', simulated: true },
+            { label: 'Houses Connected', value: String(sys.destinationTank.floorUsers.length), simulated: true },
+          ],
+        }
+      );
+    }
+    return out;
+  }, [scadaSystems]);
+
   const selectedFacility = useMemo(
-    () => DEMO_FACILITIES.find((f) => f.id === selectedFacilityId) ?? DEMO_FACILITIES[0],
-    [selectedFacilityId]
+    () => facilities.find((f) => f.id === selectedFacilityId) ?? facilities[0] ?? null,
+    [facilities, selectedFacilityId]
   );
 
   const activeScadaSystem = useMemo(
-    () => scadaSystems[selectedSystemId] ?? Object.values(scadaSystems)[0],
+    () => scadaSystems[selectedSystemId] ?? Object.values(scadaSystems)[0] ?? null,
     [scadaSystems, selectedSystemId]
   );
 
@@ -1212,7 +1460,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logout,
     backendStatus,
     hardwareConnected,
-    facilities: DEMO_FACILITIES,
+    facilities,
     selectedFacility,
     setSelectedFacilityId,
     equipment,
@@ -1222,6 +1470,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeScadaSystem,
     trendHistory,
     blockTrends,
+    addBlock,
+    deleteBlock,
+    addHouse,
+    removeHouse,
     setValveState,
     setPumpState,
     setOperatingMode,

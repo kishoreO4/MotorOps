@@ -78,7 +78,14 @@ export const ReportsPage: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EEF2EE]">
-            {reports.map((r) => (
+            {reports.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-4 py-8 text-center text-xs text-[#74817B]">
+                  No reports or violation notices recorded yet.
+                </td>
+              </tr>
+            ) : (
+              reports.map((r) => (
               <tr key={r.id} className="hover:bg-[#FAFBF9]">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-2">
@@ -117,7 +124,8 @@ export const ReportsPage: React.FC = () => {
                   </Button>
                 </td>
               </tr>
-            ))}
+              ))
+            )}
           </tbody>
         </table>
       </div>

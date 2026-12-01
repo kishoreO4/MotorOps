@@ -19,6 +19,23 @@ export const ValveSchedulesPage: React.FC = () => {
   } = useApp();
 
   const blocks = Object.values(scadaSystems);
+  if (!activeScadaSystem) {
+    return (
+      <div className="space-y-5">
+        <HomeExtensionNav />
+        <PageHeader
+          eyebrow="Home · Schedules"
+          title="Scheduled Valves & WLC"
+          subtitle="Automatic valve open/close windows and pump timing modes."
+        />
+        <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-white px-6 py-10 text-center text-xs text-[#74817B]">
+          No blocks added yet. Add a block from Home or Live Operations to configure valve
+          schedules.
+        </div>
+      </div>
+    );
+  }
+
   const auto = activeScadaSystem.autoControl;
   const schedules: ValveSchedulesConfig = auto.valveSchedules ?? {
     suction: { enabled: false, openTime: '05:30', closeTime: '22:30', label: 'VLV-101 · Suction Line' },

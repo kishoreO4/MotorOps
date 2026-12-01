@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeftRight, Power, ToggleLeft, ToggleRight } from 'lucide-react';
+import { ArrowLeftRight, Plus, Power, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react';
 import type { ValveRole } from '../../app/AppContext';
 import type { FlowDirection, PumpRunState, ScadaSystemSnapshot, ValveState } from '../../types/domain';
 import { Badge } from '../ui/Badge';
@@ -10,6 +10,8 @@ interface WaterSystemDiagramProps {
   onToggleValve: (role: ValveRole) => void;
   onTogglePump: (nextState: PumpRunState) => void;
   onToggleDirection: (nextDir: FlowDirection) => void;
+  onAddHouse?: () => void;
+  onRemoveHouse?: (houseId: string) => void;
 }
 
 type HoverTarget = 'suction' | 'discharge' | 'outlet' | 'motor' | null;
@@ -407,16 +409,14 @@ const DISCHARGE_PTS: [number, number][] = [
   [688, 178],
 ];
 
-// 5 ordered floor pipe elevations (top = Floor 5, bottom = Floor 1)
-const FLOOR_PIPE_YS = [164, 198, 232, 266, 300];
-const FLOOR_MIN_HEAD_PCT = [72, 58, 44, 30, 15];
-
 export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
   system,
   reducedMotionOverride = false,
   onToggleValve,
   onTogglePump,
   onToggleDirection,
+  onAddHouse,
+  onRemoveHouse,
 }) => {
   const reduceMotion = Boolean(reducedMotionOverride);
   const uid = useId().replace(/:/g, '');
@@ -571,8 +571,11 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
     (system.destinationTank.levelPercent / 100) * system.destinationTank.capacityLiters
   );
 
-  // Order floor users Floor 5 (top) -> Floor 1 (bottom)
-  const orderedFloors = [...system.destinationTank.floorUsers].reverse();
+  // Configured houses connected to the roof tank (empty by default until added)
+  const houses = system.destinationTank.floorUsers;
+  const housePipeYs = houses.map((_, i) => 164 + i * 34);
+  const svgHeight = Math.max(475, houses.length > 5 ? 190 + houses.length * 36 : 475);
+  const svgWidth = houses.length > 0 ? 1080 : 840;
 
   // Compute suction & discharge particle coordinates
   const suctionParticles = [0, 0.33, 0.66].map((offset) =>
@@ -629,12 +632,12 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
 
       {/* Large-Scale Interactive SVG Schematic + Anchored Hover Popovers */}
       <div className="scada-grid-bg relative overflow-x-auto px-3 py-4">
-        <div className="relative mx-auto min-w-[760px] lg:min-w-0 max-w-[1120px]">
+        <div className="relative mx-auto min-w-[700px] lg:min-w-0 max-w-[1120px]">
           <svg
-            viewBox="0 0 1080 475"
+            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
             className="block w-full select-none"
             role="img"
-            aria-label="Interactive apartment dual-tank water transfer and multi-floor distribution SCADA schematic"
+            aria-label="Interactive dual-tank water transfer SCADA schematic"
           >
             {/* Corner P&ID Title Block */}
             <g transform="translate(18, 16)">
@@ -649,10 +652,10 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 strokeWidth={1.1}
               />
               <text x={11} y={16} className="fill-[#26343A] font-mono text-[10.5px] font-semibold">
-                BLOCK {system.blockCode.toUpperCase()} · {system.operatingMode} · {system.flowDirection}
+                {system.blockCode.toUpperCase()} · {system.operatingMode} · {system.flowDirection}
               </text>
               <text x={11} y={30} className="fill-[#74817B] font-mono text-[9.5px]">
-                FLUID RAMP: {Math.round(animState.flowVelocity * 100)}% · SIMULATED
+                {system.dataSource === 'LIVE_HARDWARE' ? 'LIVE HARDWARE STREAM' : 'CONFIGURED · ZERO BASELINE'}
               </text>
             </g>
 
@@ -819,17 +822,14 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               lowMarkerPct={system.autoControl.destLowStartPct}
             />
 
-            {/* 5 Ordered Multi-Elevation Floor Pipes Taking Water from Tank 2 (Floor 5 Top -> Floor 1 Bottom) */}
-            {FLOOR_PIPE_YS.map((pipeY, idx) => {
-              const floorUser = orderedFloors[idx];
-              const minHead = FLOOR_MIN_HEAD_PCT[idx];
-              const hasHydrostaticHead = system.destinationTank.levelPercent >= minHead;
-              const isCutOff = Boolean(floorUser?.cutoffActive);
-              const isFlowingFloor =
+            {/* Dynamically Configured House Pipes from Roof Tank (only shown when houses are added) */}
+            {houses.map((house, idx) => {
+              const pipeY = housePipeYs[idx];
+              const isCutOff = Boolean(house.cutoffActive);
+              const isFlowingHouse =
                 isOutletOpen &&
-                hasHydrostaticHead &&
                 !isCutOff &&
-                Boolean(floorUser?.drawingWater) &&
+                Boolean(house.drawingWater) &&
                 animState.outletVelocity > 0.04;
 
               const pipeStartX = 768;
@@ -838,8 +838,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 pipeStartX + ((animState.outletPhase + idx * 0.17) % 1) * (pipeEndX - pipeStartX);
 
               return (
-                <g key={floorUser?.id ?? idx}>
-                  {/* Pipe outer wall */}
+                <g key={house.id}>
                   <line
                     x1={pipeStartX}
                     y1={pipeY}
@@ -848,22 +847,14 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                     stroke="#26343A"
                     strokeWidth={10}
                   />
-                  {/* Pipe inner bore reflecting hydrostatic head + outlet valve + house cutoff */}
                   <line
                     x1={pipeStartX}
                     y1={pipeY}
                     x2={pipeEndX}
                     y2={pipeY}
-                    stroke={
-                      !isOutletOpen || isCutOff
-                        ? '#F8E3E2'
-                        : hasHydrostaticHead
-                          ? '#CBE2DE'
-                          : '#F1F4F1'
-                    }
+                    stroke={!isOutletOpen || isCutOff ? '#F8E3E2' : '#CBE2DE'}
                     strokeWidth={6}
                   />
-                  {/* Tank wall flange at exact elevation */}
                   <rect
                     x={pipeStartX - 1}
                     y={pipeY - 7}
@@ -874,8 +865,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                     stroke="#26343A"
                     strokeWidth={1.2}
                   />
-                  {/* Gradual flowing particle along floor pipe */}
-                  {isFlowingFloor && !reduceMotion && (
+                  {isFlowingHouse && !reduceMotion && (
                     <circle
                       cx={particleX}
                       cy={pipeY}
@@ -884,7 +874,6 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                       opacity={Math.min(1, animState.outletVelocity * 1.15)}
                     />
                   )}
-                  {/* Floor Elevation & Unit Marker Card */}
                   <g transform={`translate(${pipeEndX + 6}, ${pipeY - 13})`}>
                     <rect
                       x={0}
@@ -892,8 +881,8 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                       width={142}
                       height={26}
                       rx={4}
-                      fill={isCutOff ? '#FDECEA' : isFlowingFloor ? '#EAF4E4' : '#FFFFFF'}
-                      stroke={isCutOff ? '#C82820' : isFlowingFloor ? '#4E9B2A' : '#DCE3DD'}
+                      fill={isCutOff ? '#FDECEA' : isFlowingHouse ? '#EAF4E4' : '#FFFFFF'}
+                      stroke={isCutOff ? '#C82820' : isFlowingHouse ? '#4E9B2A' : '#DCE3DD'}
                       strokeWidth={1.2}
                     />
                     <circle
@@ -903,11 +892,9 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                       fill={
                         !isOutletOpen || isCutOff
                           ? '#C82820'
-                          : isFlowingFloor
+                          : isFlowingHouse
                             ? '#4E9B2A'
-                            : hasHydrostaticHead
-                              ? '#D1602D'
-                              : '#9AA69F'
+                            : '#9AA69F'
                       }
                     />
                     <text
@@ -916,38 +903,46 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                       className="fill-[#26343A] font-mono text-[10px] font-semibold"
                     >
                       {isCutOff
-                        ? `${floorUser?.unitLabel ?? ''} · CUTOFF`
-                        : `${floorUser?.floorLabel ?? `Floor ${5 - idx}`} · House ${floorUser?.unitLabel ?? ''}`}
+                        ? `${house.userName} · CUTOFF`
+                        : house.floorLabel
+                          ? `${house.userName} · ${house.floorLabel}`
+                          : house.userName}
                     </text>
                   </g>
                 </g>
               );
             })}
 
-            {/* Vertical Valve Gang Linkage for VLV-103 across the 5 Floor Pipes */}
-            <line
-              x1={842}
-              y1={FLOOR_PIPE_YS[0]}
-              x2={842}
-              y2={FLOOR_PIPE_YS[4]}
-              stroke={isOutletOpen ? '#4E9B2A' : '#C82820'}
-              strokeWidth={2.5}
-              strokeDasharray="3 2"
-            />
-            <InteractiveValveSvg
-              x={842}
-              y={FLOOR_PIPE_YS[2]}
-              tag="VLV-103"
-              label="Floors"
-              state={system.outletValveState}
-              labelPlacement="bottom"
-              calloutOffsetYOverride={98}
-              compactRadius
-              isHovered={hovered === 'outlet'}
-              onHoverStart={() => startHover('outlet')}
-              onHoverEnd={scheduleHoverEnd}
-              onClick={() => onToggleValve('outlet')}
-            />
+            {/* VLV-103 Outlet Control Linkage (only rendered when houses exist on the tank) */}
+            {houses.length > 0 && (
+              <>
+                {houses.length > 1 && (
+                  <line
+                    x1={842}
+                    y1={housePipeYs[0]}
+                    x2={842}
+                    y2={housePipeYs[houses.length - 1]}
+                    stroke={isOutletOpen ? '#4E9B2A' : '#C82820'}
+                    strokeWidth={2.5}
+                    strokeDasharray="3 2"
+                  />
+                )}
+                <InteractiveValveSvg
+                  x={842}
+                  y={housePipeYs[Math.floor((houses.length - 1) / 2)]}
+                  tag="VLV-103"
+                  label="Houses"
+                  state={system.outletValveState}
+                  labelPlacement="bottom"
+                  calloutOffsetYOverride={Math.max(46, houses.length * 20)}
+                  compactRadius
+                  isHovered={hovered === 'outlet'}
+                  onHoverStart={() => startHover('outlet')}
+                  onHoverEnd={scheduleHoverEnd}
+                  onClick={() => onToggleValve('outlet')}
+                />
+              </>
+            )}
 
             {/* Pump & Motor Skid Assembly (Hoverable + True Centered Spinning + Symbol!) */}
             <g
@@ -1149,7 +1144,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 {sourceLiters.toLocaleString()} / {system.sourceTank.capacityLiters.toLocaleString()} L
               </text>
               <text x={11} y={56} className="fill-[#74817B] font-mono text-[9.5px]">
-                {system.sourceTank.sensorTag} · Cutoff {system.autoControl.sourceLowCutoffPct}% (SIM)
+                {system.sourceTank.sensorTag} · Cutoff {system.autoControl.sourceLowCutoffPct}%
               </text>
             </g>
 
@@ -1263,32 +1258,49 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
         </div>
       </div>
 
-      {/* 5 Floor Users Connected to Each Tank */}
-      <div className="grid grid-cols-1 gap-4 border-t border-[#E3E9E4] bg-[#FAFBF9] px-4 py-3.5 lg:grid-cols-2">
-        {[system.sourceTank, system.destinationTank].map((tank) => (
-          <div key={tank.id} className="rounded-md border border-[#E3E9E4] bg-white p-3">
-            <div className="flex items-center justify-between gap-2 border-b border-[#EEF2EE] pb-2">
-              <div>
-                <span className="font-mono text-xs font-semibold text-[#26343A]">{tank.tag}</span>
-                <span className="ml-2 text-xs text-[#55625C]">{tank.name}</span>
-              </div>
-              <Badge tone="green">{tank.floorUsers.length} Floor Users</Badge>
-            </div>
+      {/* Connected Houses Section (starts empty until houses are added) */}
+      <div className="border-t border-[#E3E9E4] bg-[#FAFBF9] px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EEF2EE] pb-2.5">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs font-semibold text-[#26343A]">
+              {system.destinationTank.tag}
+            </span>
+            <span className="text-xs font-medium text-[#26343A]">Connected Houses</span>
+            <Badge tone={houses.length > 0 ? 'green' : 'neutral'}>{houses.length}</Badge>
+          </div>
+          {onAddHouse && (
+            <button
+              type="button"
+              onClick={onAddHouse}
+              className="inline-flex items-center gap-1 rounded-md border border-[#C8DFBD] bg-white px-2.5 py-1 text-xs font-semibold text-[#3C7B1F] transition-colors hover:bg-[#EAF4E4]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add House
+            </button>
+          )}
+        </div>
 
-            <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {tank.floorUsers.map((fu) => (
-                <div
-                  key={fu.id}
-                  className={`rounded border px-2 py-1.5 text-[10.5px] ${
-                    fu.cutoffActive
-                      ? 'border-[#F3C4C1] bg-[#FDECEA]'
-                      : fu.drawingWater
-                        ? 'border-[#C8DFBD] bg-[#EAF4E4]/65'
-                        : 'border-[#E3E9E4] bg-[#FAFBF9]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="truncate font-semibold text-[#26343A]">{fu.userName}</span>
+        {houses.length === 0 ? (
+          <p className="py-3 text-center text-xs text-[#74817B]">
+            No houses connected to {system.destinationTank.name}. Click <strong>Add House</strong> to
+            attach house outlets.
+          </p>
+        ) : (
+          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {houses.map((fu) => (
+              <div
+                key={fu.id}
+                className={`rounded border px-2.5 py-2 text-[10.5px] ${
+                  fu.cutoffActive
+                    ? 'border-[#F3C4C1] bg-[#FDECEA]'
+                    : fu.drawingWater
+                      ? 'border-[#C8DFBD] bg-[#EAF4E4]/65'
+                      : 'border-[#E3E9E4] bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate font-semibold text-[#26343A]">{fu.userName}</span>
+                  <div className="flex items-center gap-1.5">
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                         fu.cutoffActive
@@ -1298,20 +1310,30 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                             : 'bg-[#9AA69F]'
                       }`}
                     />
+                    {onRemoveHouse && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveHouse(fu.id)}
+                        title={`Remove ${fu.userName}`}
+                        className="rounded p-0.5 text-[#74817B] hover:bg-[#FDECEA] hover:text-[#C82820]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
-                  <p className="truncate text-[10px] text-[#55625C]">
-                    {fu.floorLabel} ({fu.unitLabel})
-                  </p>
-                  <p className="mt-0.5 font-mono text-[9.5px] text-[#74817B]">
-                    {fu.cutoffActive
-                      ? 'CUTOFF · 0 L/m'
-                      : `${fu.drawingWater ? 'Flowing' : 'Idle'} · ${fu.dailyLiters.toFixed(0)} L`}
-                  </p>
                 </div>
-              ))}
-            </div>
+                {fu.floorLabel && (
+                  <p className="truncate text-[10px] text-[#55625C]">{fu.floorLabel}</p>
+                )}
+                <p className="mt-0.5 font-mono text-[9.5px] text-[#74817B]">
+                  {fu.cutoffActive
+                    ? 'CUTOFF · 0 L/m'
+                    : `${fu.flowRateLpm.toFixed(1)} L/m · ${fu.dailyLiters.toFixed(0)} L`}
+                </p>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </div>
     </div>
   );

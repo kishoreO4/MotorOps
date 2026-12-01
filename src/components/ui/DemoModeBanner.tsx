@@ -34,15 +34,15 @@ export const DemoModeBanner: React.FC<DemoModeBannerProps> = ({ compact = false 
     <div className="inline-flex items-center gap-1.5">
       <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#D4E2CE] bg-gradient-to-r from-[#F4FAF0] to-white px-2.5 py-1 font-mono text-[10px] font-medium tracking-wide text-[#3C6825]">
         <Server className="h-3 w-3 text-[#4E9B2A]" />
-        {backendStatus === 'connected' ? 'SYSTEM LIVE' : 'OFFLINE MODE'}
+        {backendStatus === 'connected' ? 'SYSTEM LIVE' : 'OFFLINE'}
       </span>
       <InfoTip
         align="right"
-        title={backendStatus === 'connected' ? 'Backend Synced (Simulated)' : 'Standalone Fallback'}
+        title={backendStatus === 'connected' ? 'Backend Connected' : 'Offline Mode'}
         content={
           backendStatus === 'connected'
             ? 'Frontend & Backend synced over WebSocket. Ready for ESP32 packets at POST /api/hardware/telemetry.'
-            : 'Backend server unreachable; running local simulation fallback.'
+            : 'Backend server unreachable; local workspace changes stay in browser memory.'
         }
       />
     </div>

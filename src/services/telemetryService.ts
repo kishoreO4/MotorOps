@@ -159,32 +159,13 @@ export function stepSimulatedSystemDetailed(
   const isTransferring = valvesOpenForTransfer && nextPumpState === 'RUNNING';
   const irlRelayState: 'ON' | 'OFF' = isTransferring ? 'ON' : 'OFF';
 
-  if (isTransferring) {
-    if (prev.flowDirection === 'REVERSE') {
-      nextDest = Math.max(12, nextDest - 0.55);
-      nextSource = Math.min(96, nextSource + 0.55);
-    } else {
-      nextSource = Math.max(12, nextSource - 0.55);
-      nextDest = Math.min(96, nextDest + 0.55);
-    }
-  }
-
-  // 2. Deterministic House Water Consumption, Short-Period Excess Detection & Quota Cutoff
-  let totalHouseDrawLitersThisTick = 0;
+  // Evaluate house quota rules cleanly without synthesizing fake flow/level/voltage data
   const nextDestHouses = prev.destinationTank.floorUsers.map((house) => {
     if (house.cutoffActive) {
       return { ...house, drawingWater: false, flowRateLpm: 0 };
     }
-    const effectiveFlowLpm =
-      nextOutlet === 'OPEN' && house.drawingWater && nextDest > 15 ? house.flowRateLpm : 0;
-    const drawLiters = Number(((effectiveFlowLpm * tickSec) / 60).toFixed(2));
-    totalHouseDrawLitersThisTick += drawLiters;
-
-    const nextDaily = Number((house.dailyLiters + drawLiters).toFixed(1));
-    // Rolling short-period accumulation minus steady-baseline drain (0.35 L / tick)
-    const nextShortWin = Number(
-      Math.max(0, house.shortWindowLiters + drawLiters - 0.35).toFixed(1)
-    );
+    const nextDaily = Number(house.dailyLiters.toFixed(1));
+    const nextShortWin = Number(house.shortWindowLiters.toFixed(1));
 
     let nextLimit = house.assignedLimitLiters;
     let nextCutoff: boolean = house.cutoffActive;
@@ -198,31 +179,31 @@ export function stepSimulatedSystemDetailed(
         title: `Excess Short-Period Water Notice — ${house.userName}`,
         type: 'Excess Usage Notice',
         date: todayDate,
-        equipmentScope: `${prev.blockCode} Block · ${house.userName} (${house.floorLabel})`,
+        equipmentScope: `${prev.blockCode} · ${house.userName}${house.floorLabel ? ` (${house.floorLabel})` : ''}`,
         status: 'Action Required',
         fileSize: 'Live Report',
         blockId: prev.systemId,
         houseId: house.id,
         summary: `${house.userName} drew ${nextShortWin.toFixed(1)} L inside the short monitoring window (limit ${house.shortWindowLimitLiters} L). Assigned hard cap: ${nextLimit} L.`,
         metricsSnapshot: {
-          block: `${prev.blockCode} Block`,
+          block: prev.blockCode,
           house: house.userName,
           shortWindowLiters: nextShortWin,
           totalConsumedLiters: nextDaily,
           assignedLimitLiters: nextLimit,
         },
-        isDemo: true,
+        isDemo: false,
       });
       emittedAlarms.push({
         id: nextSeqId('ALM'),
         category: 'EXCESS_WATER_USAGE',
         severity: 'Warning',
         equipmentId: house.unitLabel,
-        equipmentName: `${prev.blockCode} Block · ${house.userName}`,
+        equipmentName: `${prev.blockCode} · ${house.userName}`,
         description: `Excess water used in short window (${nextShortWin.toFixed(0)} L / ${house.shortWindowLimitLiters} L). Report ${nextReportId} issued & limit set to ${nextLimit} L.`,
         timestamp: nowLabel,
         status: 'Active',
-        isSimulated: true,
+        isSimulated: false,
       });
       emittedNotifications.push({
         id: nextSeqId('NOTIF'),
@@ -241,11 +222,11 @@ export function stepSimulatedSystemDetailed(
         category: 'EXCESS_WATER_USAGE',
         severity: 'Critical',
         equipmentId: house.unitLabel,
-        equipmentName: `${prev.blockCode} Block · ${house.userName}`,
+        equipmentName: `${prev.blockCode} · ${house.userName}`,
         description: `${house.userName} reached assigned limit (${nextLimit} L). Water supply shut off (0 L/min).`,
         timestamp: nowLabel,
         status: 'Active',
-        isSimulated: true,
+        isSimulated: false,
       });
       emittedNotifications.push({
         id: nextSeqId('NOTIF'),
@@ -269,24 +250,6 @@ export function stepSimulatedSystemDetailed(
     };
   });
 
-  if (nextOutlet === 'OPEN' && totalHouseDrawLitersThisTick > 0) {
-    const pctDrain = (totalHouseDrawLitersThisTick / prev.destinationTank.capacityLiters) * 100;
-    // Scale visible level draw cleanly so live dashboard stays responsive and deterministic
-    nextDest = Math.max(15, nextDest - Math.max(0.05, pctDrain * 8));
-  }
-  if (!isTransferring && nextSource < 74) {
-    nextSource = Math.min(78, nextSource + 0.5);
-  }
-
-  // Deterministic Electrical Calculations (NO Math.random)
-  const voltage = 415;
-  const current = nextPumpState === 'RUNNING' && valvesOpenForTransfer ? 11.4 : 0.0;
-  const pf = current > 0 ? 0.85 : 0.0;
-  const powerKw = computePowerKw(voltage, current, pf);
-  const kva = pf > 0 ? Number((powerKw / pf).toFixed(2)) : 0;
-  const kwhDelta = powerKw > 0 ? Number((powerKw * (tickSec / 3600)).toFixed(4)) : 0;
-  const runtimeDelta = irlRelayState === 'ON' ? Number((tickSec / 3600).toFixed(4)) : 0;
-
   return {
     system: {
       ...prev,
@@ -296,28 +259,8 @@ export function stepSimulatedSystemDetailed(
       pumpState: nextPumpState,
       motorState: irlRelayState === 'ON' ? 'ENERGIZED' : 'IDLE',
       irlRelayState,
-      supplyVoltageVolts: voltage,
-      motorCurrentAmps: current,
-      motorPowerKw: powerKw,
-      powerFactor: pf,
-      energy: {
-        ...prev.energy,
-        activePowerKw: powerKw,
-        apparentPowerKva: kva,
-        powerFactor: pf,
-        dailyEnergyKwh: Number((prev.energy.dailyEnergyKwh + kwhDelta).toFixed(3)),
-        monthlyEnergyKwh: Number((prev.energy.monthlyEnergyKwh + kwhDelta).toFixed(2)),
-        estimatedMonthlyCostInr: Math.round((prev.energy.monthlyEnergyKwh + kwhDelta) * 8.5),
-        runtimeHoursToday: Number((prev.energy.runtimeHoursToday + runtimeDelta).toFixed(2)),
-      },
-      lastUpdated: nowLabel,
-      sourceTank: {
-        ...prev.sourceTank,
-        levelPercent: Number(nextSource.toFixed(1)),
-      },
       destinationTank: {
         ...prev.destinationTank,
-        levelPercent: Number(nextDest.toFixed(1)),
         floorUsers: nextDestHouses,
       },
       autoControl: {

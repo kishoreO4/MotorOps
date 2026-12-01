@@ -11,6 +11,7 @@ import {
   Droplets,
   Gauge,
   History,
+  Plus,
   Power,
   RotateCcw,
   ShieldCheck,
@@ -28,6 +29,7 @@ import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
+import { AddBlockModal, AddHouseModal } from '../components/workspace/BlockHouseModals';
 
 export const LiveOperationsPage: React.FC = () => {
   const {
@@ -35,6 +37,8 @@ export const LiveOperationsPage: React.FC = () => {
     setSelectedSystemId,
     activeScadaSystem,
     trendHistory,
+    deleteBlock,
+    removeHouse,
     setValveState,
     setPumpState,
     setOperatingMode,
@@ -50,6 +54,8 @@ export const LiveOperationsPage: React.FC = () => {
   } = useApp();
 
   const [pendingValveRole, setPendingValveRole] = useState<ValveRole | null>(null);
+  const [addBlockOpen, setAddBlockOpen] = useState(false);
+  const [addHouseOpen, setAddHouseOpen] = useState(false);
   const [valveLogFilter, setValveLogFilter] = useState<'ALL' | 'VLV-101' | 'VLV-102' | 'VLV-103'>(
     'ALL'
   );
@@ -61,6 +67,43 @@ export const LiveOperationsPage: React.FC = () => {
         : valveLogs.filter((entry) => entry.valveTag === valveLogFilter),
     [valveLogFilter, valveLogs]
   );
+
+  const systemList = Object.values(scadaSystems);
+
+  if (!activeScadaSystem) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          eyebrow="Dual-Tank SCADA"
+          title="Live Operations"
+          subtitle="Interactive valves, motor relay, tank levels, and ESP32 timing sync."
+          right={
+            <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add Block
+            </Button>
+          }
+        />
+
+        <div className="rounded-xl border border-dashed border-[#C8DFBD] bg-white px-6 py-12 text-center shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+          <Building2 className="mx-auto h-8 w-8 text-[#4E9B2A]" />
+          <h2 className="mt-3 text-sm font-bold text-[#1E2B30]">No Blocks Configured Yet</h2>
+          <p className="mx-auto mt-1 max-w-md text-xs text-[#66756F]">
+            All demo blocks, houses, and floors have been removed. Add a block to start configuring
+            dual tanks, valves, motor controls, and houses.
+          </p>
+          <div className="mt-4 flex justify-center">
+            <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add First Block
+            </Button>
+          </div>
+        </div>
+
+        <AddBlockModal open={addBlockOpen} onClose={() => setAddBlockOpen(false)} />
+      </div>
+    );
+  }
 
   const exportValveLogCsv = () => {
     const header =
@@ -99,7 +142,6 @@ export const LiveOperationsPage: React.FC = () => {
     });
   };
 
-  const systemList = Object.values(scadaSystems);
   const isPumpRunning = activeScadaSystem.pumpState === 'RUNNING';
   const relatedAlarms = alarms.filter(
     (a) =>
@@ -146,44 +188,58 @@ export const LiveOperationsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow={`${activeScadaSystem.blockCode} Block · Dual-Tank SCADA`}
+        eyebrow={`${activeScadaSystem.blockCode} · Dual-Tank SCADA`}
         title="Live Operations"
         subtitle="Interactive valves, motor relay, tank levels, and ESP32 timing sync."
         infoTitle="UI Valves ↔ IRL Relay & EEPROM"
-        infoText="Hover or click valves (VLV-101/102/103) and pump motor directly on the schematic. UI valves combine with WLC/Cyclic/Schedule timers to drive Central Block's IRL relay and save to ESP32 EEPROM."
+        infoText="Hover or click valves and pump motor directly on the schematic. UI valves combine with WLC/Cyclic/Schedule timers to drive the IRL relay and save to ESP32 EEPROM."
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={activeScadaSystem.irlRelayState === 'ON' ? 'green' : 'neutral'} dot>
               IRL Relay: {activeScadaSystem.irlRelayState}
             </Badge>
-            <Badge tone={activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'green' : 'orange'}>
-              {activeScadaSystem.systemId === 'BLK-CENTRAL' ? 'HW Testbed' : `${activeScadaSystem.blockCode}`}
+            <Badge tone={activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'green' : 'neutral'}>
+              {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'Live HW' : activeScadaSystem.blockCode}
             </Badge>
           </div>
         }
       />
 
-      {/* 5-Block Apartment Selector Strip */}
+      {/* Block Selector Strip with Add / Remove Controls */}
       <div className="rounded-xl border border-[#DCE5DA] bg-gradient-to-b from-white to-[#F8FBF7] p-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#1E2B30]">
             <Building2 className="h-4 w-4 text-[#4E9B2A]" />
-            <span>Apartment Blocks (5 Blocks · 10 Tanks)</span>
-            <InfoTip
-              title="Hardware Testbed Assignment"
-              content="Central Block (BLK-CENTRAL) is connected to the physical ESP32 hardware rig; other blocks run deterministic software telemetry."
-            />
+            <span>
+              Configured Blocks ({systemList.length} {systemList.length === 1 ? 'Block' : 'Blocks'} · {systemList.length * 2} Tanks)
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setAddHouseOpen(true)}>
+              <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+              Add House
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add Block
+            </Button>
           </div>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
           {systemList.map((sys) => {
             const active = sys.systemId === activeScadaSystem.systemId;
-            const isCentral = sys.systemId === 'BLK-CENTRAL';
             return (
-              <button
+              <div
                 key={sys.systemId}
-                type="button"
                 onClick={() => setSelectedSystemId(sys.systemId)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedSystemId(sys.systemId);
+                  }
+                }}
                 className={`group cursor-pointer rounded-md border p-3 text-left transition-all duration-150 ${
                   active
                     ? 'border-[#4E9B2A] bg-[#EAF4E4]/85 shadow-[inset_3px_0_0_#4E9B2A,0_1px_3px_rgba(78,155,42,0.12)]'
@@ -191,25 +247,31 @@ export const LiveOperationsPage: React.FC = () => {
                 }`}
               >
                 <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="truncate text-xs font-semibold text-[#26343A]">
-                      Block {sys.blockCode}
-                    </span>
-                    {isCentral && (
-                      <span className="shrink-0 rounded bg-[#FCEFE8] px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-[#D1602D]">
-                        HW RIG
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                      sys.pumpState === 'RUNNING'
-                        ? 'bg-[#EAF4E4] text-[#3C7B1F]'
-                        : 'bg-[#F1F4F1] text-[#74817B]'
-                    }`}
-                  >
-                    {sys.pumpState === 'RUNNING' ? 'RUN' : 'IDLE'}
+                  <span className="truncate text-xs font-semibold text-[#26343A]">
+                    {sys.blockCode}
                   </span>
+                  <div className="flex items-center gap-1">
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                        sys.pumpState === 'RUNNING'
+                          ? 'bg-[#EAF4E4] text-[#3C7B1F]'
+                          : 'bg-[#F1F4F1] text-[#74817B]'
+                      }`}
+                    >
+                      {sys.pumpState === 'RUNNING' ? 'RUN' : 'IDLE'}
+                    </span>
+                    <button
+                      type="button"
+                      title={`Remove ${sys.blockCode}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void deleteBlock(sys.systemId);
+                      }}
+                      className="rounded p-0.5 text-[#74817B] hover:bg-[#FDECEA] hover:text-[#C82820]"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="mt-2 space-y-1.5">
@@ -242,7 +304,7 @@ export const LiveOperationsPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -253,11 +315,8 @@ export const LiveOperationsPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 rounded-md border border-[#E3E9E4] bg-[#FAFBF9] px-2.5 py-1.5">
             <span className="font-mono text-xs font-bold text-[#26343A]">
-              Block {activeScadaSystem.blockCode}
+              {activeScadaSystem.blockCode}
             </span>
-            {activeScadaSystem.systemId === 'BLK-CENTRAL' && (
-              <Badge tone="orange">Hardware Testbed</Badge>
-            )}
           </div>
 
           <div>
@@ -361,10 +420,10 @@ export const LiveOperationsPage: React.FC = () => {
             size="sm"
             variant="ghost"
             onClick={() => resetDemoLevels(activeScadaSystem.systemId)}
-            title="Reset simulated tank levels & open all valves"
+            title="Clear tank levels and electrical counters to zero"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset
+            Zero Readings
           </Button>
         </div>
       </div>
@@ -385,9 +444,11 @@ export const LiveOperationsPage: React.FC = () => {
             <span className="text-xs font-medium text-[#74817B]">V AC</span>
           </p>
           <div className="mt-1.5 flex items-center justify-between text-[10.5px]">
-            <span className="text-[#3C7B1F] font-medium">3-Phase Nominal</span>
+            <span className="text-[#3C7B1F] font-medium">
+              {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? '3-Phase Live' : 'Awaiting HW'}
+            </span>
             <span className="rounded bg-[#F5F8E1] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#5B6910]">
-              SIM
+              {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'LIVE' : '0 V'}
             </span>
           </div>
         </div>
@@ -468,6 +529,8 @@ export const LiveOperationsPage: React.FC = () => {
         onToggleValve={handleValveToggle}
         onTogglePump={(nextState) => setPumpState(activeScadaSystem.systemId, nextState)}
         onToggleDirection={(nextDir) => setFlowDirection(activeScadaSystem.systemId, nextDir)}
+        onAddHouse={() => setAddHouseOpen(true)}
+        onRemoveHouse={(houseId) => void removeHouse(activeScadaSystem.systemId, houseId)}
       />
 
       {/* Block Energy Monitoring Section */}
@@ -1046,7 +1109,7 @@ export const LiveOperationsPage: React.FC = () => {
             ? `Confirm Valve Operation — ${getValveTagForRole(pendingValveRole)}`
             : 'Confirm Valve Operation'
         }
-        subtitle={`${activeScadaSystem.systemId} · Simulated Interlock Control`}
+        subtitle={`${activeScadaSystem.systemId} · Interlock Control`}
         footer={
           <>
             <Button variant="secondary" size="sm" onClick={() => setPendingValveRole(null)}>
@@ -1078,6 +1141,13 @@ export const LiveOperationsPage: React.FC = () => {
           </p>
         )}
       </Modal>
+
+      <AddBlockModal open={addBlockOpen} onClose={() => setAddBlockOpen(false)} />
+      <AddHouseModal
+        open={addHouseOpen}
+        onClose={() => setAddHouseOpen(false)}
+        defaultSystemId={activeScadaSystem.systemId}
+      />
     </div>
   );
 };

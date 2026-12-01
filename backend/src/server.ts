@@ -224,7 +224,7 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     service: 'motorops-backend',
     authMode: 'JWT_SCRYPT',
-    hardwareMode: anyLive ? 'LIVE_HARDWARE' : 'BACKEND_SIMULATED',
+    hardwareMode: anyLive ? 'LIVE_HARDWARE' : 'CONFIGURED',
     connectedHardwareNodes: Array.from(hardwareClients.keys()),
     supabaseConfigured: isSupabaseConfigured(),
     timestamp: new Date().toISOString(),
@@ -319,6 +319,83 @@ app.get('/api/workspace', requireAuth, (_req, res) => {
     settings: store.db.settings,
     supabaseConfigured: isSupabaseConfigured(),
   });
+});
+
+app.post('/api/systems', requireAuth, (req: AuthenticatedRequest, res) => {
+  const body = req.body as {
+    name?: string;
+    controllerTag?: string;
+    sourceCapacityLiters?: number;
+    destCapacityLiters?: number;
+  };
+  const result = store.createBlock(
+    {
+      name: body.name ?? '',
+      controllerTag: body.controllerTag,
+      sourceCapacityLiters: body.sourceCapacityLiters,
+      destCapacityLiters: body.destCapacityLiters,
+    },
+    req.authUser!.operatorId
+  );
+  if ('error' in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  broadcastState();
+  res.status(201).json(result);
+});
+
+app.delete('/api/systems/:id', requireAuth, (req: AuthenticatedRequest, res) => {
+  const ok = store.deleteBlock(req.params.id, req.authUser!.operatorId);
+  if (!ok) {
+    res.status(404).json({ error: 'Block not found' });
+    return;
+  }
+  broadcastState();
+  res.json({ ok: true });
+});
+
+app.post('/api/systems/:id/houses', requireAuth, (req: AuthenticatedRequest, res) => {
+  const body = req.body as {
+    houseName?: string;
+    floorLabel?: string;
+    unitLabel?: string;
+    shortWindowLimitLiters?: number;
+  };
+  const result = store.addHouseToBlock(
+    req.params.id,
+    {
+      houseName: body.houseName ?? '',
+      floorLabel: body.floorLabel,
+      unitLabel: body.unitLabel,
+      shortWindowLimitLiters: body.shortWindowLimitLiters,
+    },
+    req.authUser!.operatorId
+  );
+  if (result === null) {
+    res.status(404).json({ error: 'Block not found' });
+    return;
+  }
+  if ('error' in result) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  broadcastState();
+  res.status(201).json({ system: result });
+});
+
+app.delete('/api/systems/:id/houses/:houseId', requireAuth, (req: AuthenticatedRequest, res) => {
+  const updated = store.removeHouseFromBlock(
+    req.params.id,
+    req.params.houseId,
+    req.authUser!.operatorId
+  );
+  if (!updated) {
+    res.status(404).json({ error: 'Block or house not found' });
+    return;
+  }
+  broadcastState();
+  res.json({ system: updated });
 });
 
 app.post('/api/systems/:id/valves', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -573,7 +650,7 @@ function scheduleSimulationLoop(): void {
   if (simTimer) clearInterval(simTimer);
   const intervalMs = Math.max(1000, (store.db.settings.telemetryIntervalSec || 2) * 1000);
   simTimer = setInterval(() => {
-    store.stepSimulationTick('BLK-CENTRAL');
+    store.stepSimulationTick();
     broadcastState();
   }, intervalMs);
 }
