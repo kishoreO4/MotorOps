@@ -92,93 +92,36 @@ export const AlertsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Alarm Mobile Cards + Desktop Table */}
-      <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
-        <div className="divide-y divide-[#EEF2EE] md:hidden">
+      {/* Alerts Card Setup */}
+      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
+        <div className="gsv-section-head flex items-center justify-between px-4 py-3">
+          <h2 className="gsv-heading">Alerts &amp; Rule Events ({filtered.length})</h2>
+        </div>
+
+        <div className="p-3.5 sm:p-4">
           {filtered.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-[#74817B]">
-              No active violations.
+            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-4 py-8 text-center text-xs text-[#74817B]">
+              No active violations. Alerts only appear when a house exceeds short-period water
+              usage or when a Normal User modifies an Admin setting.
             </div>
           ) : (
-            filtered.map((alarm) => (
-              <div key={`m-${alarm.id}`} className="space-y-2 p-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <Badge tone={alarm.severity === 'Critical' ? 'red' : 'orange'} dot>
-                      {alarm.severity}
-                    </Badge>
-                    <span className="font-mono font-semibold text-[#26343A]">
-                      {alarm.equipmentId}
-                    </span>
-                  </div>
-                  <Badge
-                    tone={
-                      alarm.status === 'Active'
-                        ? 'orange'
-                        : alarm.status === 'Acknowledged'
-                          ? 'neutral'
-                          : 'green'
-                    }
-                  >
-                    {alarm.status}
-                  </Badge>
-                </div>
-                <p className="text-[#26343A]">{alarm.description}</p>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10.5px] text-[#74817B]">{alarm.timestamp}</span>
-                  <div className="flex items-center gap-1.5">
-                    {alarm.status === 'Active' && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => acknowledgeAlarm(alarm.id)}
-                      >
-                        Ack
-                      </Button>
-                    )}
-                    {alarm.status !== 'Resolved' && (
-                      <Button size="sm" variant="ghost" onClick={() => resolveAlarm(alarm.id)}>
-                        Resolve
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[11px] font-semibold uppercase tracking-wider text-[#74817B]">
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Rule / Severity</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Target House / Block</th>
-                <th className="px-3.5 py-2.5">Description</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Timestamp</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">State</th>
-                <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF2EE] text-xs">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-[#74817B]">
-                    No active violations. Alerts only appear when a house exceeds short-period water
-                    usage or when a Normal User modifies an Admin/Manager setting.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((alarm) => (
-                  <tr key={alarm.id} className="hover:bg-[#FAFBF9]">
-                    <td className="px-3.5 py-3 whitespace-nowrap">
-                      <div className="flex flex-col gap-1">
-                        <Badge
-                          tone={alarm.severity === 'Critical' ? 'red' : 'orange'}
-                          dot
-                        >
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              {filtered.map((alarm) => (
+                <div
+                  key={alarm.id}
+                  className={`flex flex-col justify-between rounded-lg border border-t-[3px] p-4 ${
+                    alarm.severity === 'Critical'
+                      ? 'border-[#F3C4C1] border-t-[#C82820] bg-[#FDECEA]/35'
+                      : 'border-[#F0CFC0] border-t-[#D1602D] bg-[#FCEFE8]/35'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={alarm.severity === 'Critical' ? 'red' : 'orange'} dot>
                           {alarm.severity}
                         </Badge>
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#74817B]">
+                        <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-[#55625C]">
                           {alarm.category === 'ADMIN_SETTING_OVERRIDE' ? (
                             <>
                               <ShieldAlert className="h-3 w-3 text-[#D1602D]" />
@@ -192,18 +135,6 @@ export const AlertsPage: React.FC = () => {
                           )}
                         </span>
                       </div>
-                    </td>
-                    <td className="px-3.5 py-3">
-                      <p className="font-mono font-semibold text-[#26343A] whitespace-nowrap">
-                        {alarm.equipmentId}
-                      </p>
-                      <p className="text-[11px] text-[#74817B]">{alarm.equipmentName}</p>
-                    </td>
-                    <td className="px-3.5 py-3 text-[#26343A]">{alarm.description}</td>
-                    <td className="px-3.5 py-3 font-mono text-[11px] tabular-nums text-[#74817B] whitespace-nowrap">
-                      {alarm.timestamp}
-                    </td>
-                    <td className="px-3.5 py-3 whitespace-nowrap">
                       <Badge
                         tone={
                           alarm.status === 'Active'
@@ -215,43 +146,48 @@ export const AlertsPage: React.FC = () => {
                       >
                         {alarm.status}
                       </Badge>
-                      {alarm.acknowledgedBy && (
-                        <p className="mt-0.5 text-[10px] text-[#74817B]">
-                          by {alarm.acknowledgedBy}
-                        </p>
+                    </div>
+
+                    <p className="mt-2 font-mono text-xs font-bold text-[#26343A]">
+                      {alarm.equipmentId} · {alarm.equipmentName}
+                    </p>
+                    <p className="mt-1 text-xs text-[#26343A]">{alarm.description}</p>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E6ECE5] pt-2.5">
+                    <span className="font-mono text-[10.5px] text-[#74817B]">
+                      {alarm.timestamp}
+                      {alarm.acknowledgedBy ? ` · Ack by ${alarm.acknowledgedBy}` : ''}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {alarm.status === 'Active' && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => acknowledgeAlarm(alarm.id)}
+                        >
+                          <Check className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                          Ack
+                        </Button>
                       )}
-                    </td>
-                    <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        {alarm.status === 'Active' && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => acknowledgeAlarm(alarm.id)}
-                          >
-                            <Check className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                            Ack
-                          </Button>
-                        )}
-                        {alarm.status !== 'Resolved' && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => resolveAlarm(alarm.id)}
-                          >
-                            <CheckCheck className="h-3.5 w-3.5" />
-                            Resolve
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                      {alarm.status !== 'Resolved' && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => resolveAlarm(alarm.id)}
+                        >
+                          <CheckCheck className="h-3.5 w-3.5" />
+                          Resolve
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
+      </section>
     </div>
   );
 };

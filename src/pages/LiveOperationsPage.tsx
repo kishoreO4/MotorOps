@@ -932,111 +932,89 @@ export const LiveOperationsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="divide-y divide-[#EEF2EE] md:hidden">
+        <div className="bg-[#FAFBF9]/50 p-3.5 sm:p-4">
           {filteredValveLogs.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-[#74817B]">
-              No valve events recorded yet.
+            <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-white px-4 py-8 text-center text-xs text-[#74817B]">
+              No valve events recorded yet. Click any valve on the SCADA diagram above to capture an
+              open/close snapshot.
             </div>
           ) : (
-            filteredValveLogs.map((entry) => (
-              <div key={`m-${entry.id}`} className="space-y-1.5 p-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono font-semibold text-[#26343A]">
-                      {entry.valveTag}
-                    </span>
-                    <Badge tone={entry.action === 'OPENED' ? 'green' : 'red'} dot>
-                      {entry.action}
-                    </Badge>
-                  </div>
-                  <span className="font-mono text-[10.5px] text-[#74817B]">{entry.timestamp}</span>
-                </div>
-                <p className="font-mono text-[11px] text-[#55625C]">
-                  {entry.snapshot.sourceLevelPct.toFixed(1)}% /{' '}
-                  {entry.snapshot.destLevelPct.toFixed(1)}% · {entry.snapshot.voltageV}V ·{' '}
-                  {entry.snapshot.powerKw.toFixed(2)} kW
-                </p>
-              </div>
-            ))
-          )}
-        </div>
-
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B]">
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Time / Operator</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Valve Action</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Tank Levels (TK-101 / 102)</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Voltage</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Current</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Power (PF)</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">Pump / Mode</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">All Valves Snapshot</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF2EE]">
-              {filteredValveLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-xs text-[#74817B]">
-                    No valve events recorded yet. Click any valve on the SCADA diagram above to
-                    capture an open/close snapshot.
-                  </td>
-                </tr>
-              ) : (
-                filteredValveLogs.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-[#FAFBF9]">
-                    <td className="px-3.5 py-2.5 whitespace-nowrap">
-                      <p className="font-mono font-semibold tabular-nums text-[#26343A]">
-                        {entry.timestamp}
-                      </p>
-                      <p className="font-mono text-[10px] text-[#74817B]">{entry.operatorId}</p>
-                    </td>
-                    <td className="px-3.5 py-2.5 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono font-semibold text-[#26343A]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredValveLogs.map((entry) => (
+                <article
+                  key={entry.id}
+                  className="flex flex-col justify-between gap-2.5 rounded-lg border border-[#D4E2CF] bg-white p-3.5 shadow-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-xs font-semibold text-[#26343A]">
                           {entry.valveTag}
                         </span>
                         <Badge tone={entry.action === 'OPENED' ? 'green' : 'red'} dot>
                           {entry.action}
                         </Badge>
                       </div>
-                      <p className="mt-0.5 text-[10.5px] text-[#74817B]">
+                      <p className="mt-0.5 truncate text-[11px] text-[#74817B]">
                         {entry.valveLabel} ({entry.previousState} → {entry.nextState})
                       </p>
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono tabular-nums text-[#26343A] whitespace-nowrap">
-                      {entry.snapshot.sourceLevelPct.toFixed(1)}%{' '}
-                      <span className="text-[#74817B]">/</span>{' '}
-                      {entry.snapshot.destLevelPct.toFixed(1)}%
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono tabular-nums text-[#26343A] whitespace-nowrap">
-                      {entry.snapshot.voltageV} V
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono tabular-nums text-[#B04B20] whitespace-nowrap">
-                      {entry.snapshot.currentA.toFixed(1)} A
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono tabular-nums text-[#26343A] whitespace-nowrap">
-                      {entry.snapshot.powerKw.toFixed(2)} kW{' '}
-                      <span className="text-[10px] text-[#74817B]">
-                        ({entry.snapshot.powerFactor.toFixed(2)})
+                    </div>
+                    <div className="shrink-0 text-right font-mono">
+                      <p className="text-[11px] font-semibold tabular-nums text-[#26343A]">
+                        {entry.timestamp}
+                      </p>
+                      <p className="text-[10px] text-[#74817B]">{entry.operatorId}</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-md border border-[#E7EFE4] bg-[#FAFBF9] p-2 font-mono text-[11px]">
+                    <div>
+                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
+                        Tanks 101/102
                       </span>
-                    </td>
-                    <td className="px-3.5 py-2.5 whitespace-nowrap">
+                      <span className="font-semibold tabular-nums text-[#26343A]">
+                        {entry.snapshot.sourceLevelPct.toFixed(0)}% /{' '}
+                        {entry.snapshot.destLevelPct.toFixed(0)}%
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
+                        V / A
+                      </span>
+                      <span className="font-semibold tabular-nums text-[#26343A]">
+                        {entry.snapshot.voltageV}V ·{' '}
+                        <span className="text-[#B04B20]">
+                          {entry.snapshot.currentA.toFixed(1)}A
+                        </span>
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
+                        Power (PF)
+                      </span>
+                      <span className="font-semibold tabular-nums text-[#26343A]">
+                        {entry.snapshot.powerKw.toFixed(2)} kW
+                      </span>
+                      <span className="block text-[10px] text-[#74817B]">
+                        PF {entry.snapshot.powerFactor.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF2EE] pt-2 font-mono text-[10.5px]">
+                    <div>
                       <span
-                        className={`font-mono text-[11px] font-semibold ${
+                        className={`font-semibold ${
                           entry.snapshot.pumpState === 'RUNNING'
                             ? 'text-[#3C7B1F]'
                             : 'text-[#D1602D]'
                         }`}
                       >
                         {entry.snapshot.pumpState}
-                      </span>{' '}
-                      <span className="font-mono text-[10.5px] text-[#74817B]">
-                        · {entry.snapshot.operatingMode}
                       </span>
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono text-[10.5px] whitespace-nowrap">
+                      <span className="text-[#74817B]"> · {entry.snapshot.operatingMode}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
                       <span
                         className={
                           entry.snapshot.suctionValve === 'OPEN'
@@ -1045,8 +1023,8 @@ export const LiveOperationsPage: React.FC = () => {
                         }
                       >
                         101:{entry.snapshot.suctionValve === 'OPEN' ? 'OPEN' : 'CLS'}
-                      </span>{' '}
-                      ·{' '}
+                      </span>
+                      <span className="text-[#B6C4BC]">·</span>
                       <span
                         className={
                           entry.snapshot.dischargeValve === 'OPEN'
@@ -1055,8 +1033,8 @@ export const LiveOperationsPage: React.FC = () => {
                         }
                       >
                         102:{entry.snapshot.dischargeValve === 'OPEN' ? 'OPEN' : 'CLS'}
-                      </span>{' '}
-                      ·{' '}
+                      </span>
+                      <span className="text-[#B6C4BC]">·</span>
                       <span
                         className={
                           entry.snapshot.outletValve === 'OPEN'
@@ -1066,12 +1044,12 @@ export const LiveOperationsPage: React.FC = () => {
                       >
                         103:{entry.snapshot.outletValve === 'OPEN' ? 'OPEN' : 'CLS'}
                       </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

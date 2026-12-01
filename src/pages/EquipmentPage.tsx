@@ -9,7 +9,7 @@ import type { EquipmentStatus, EquipmentType } from '../types/domain';
 
 export const EquipmentPage: React.FC = () => {
   const navigate = useNavigate();
-  const { equipment, settings } = useApp();
+  const { equipment } = useApp();
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | EquipmentType>('ALL');
@@ -93,91 +93,60 @@ export const EquipmentPage: React.FC = () => {
         </select>
       </div>
 
-      {/* Responsive Equipment Cards (Mobile) + Table (Desktop/Tablet) */}
-      <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
-        <div className="divide-y divide-[#EEF2EE] md:hidden">
+      {/* Registered Equipment Card Setup */}
+      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
+        <div className="gsv-section-head flex items-center justify-between px-4 py-3">
+          <h2 className="gsv-heading">Equipment &amp; Nodes ({filtered.length})</h2>
+        </div>
+
+        <div className="p-3.5 sm:p-4">
           {filtered.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-[#74817B]">
-              No equipment matches your current filter criteria.
+            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-4 py-8 text-center text-xs text-[#74817B]">
+              No equipment matches your filter criteria or no blocks have been added yet.
             </div>
           ) : (
-            filtered.map((item) => (
-              <div
-                key={`m-${item.id}`}
-                onClick={() => navigate(`/equipment/${item.id}`)}
-                className="cursor-pointer space-y-1.5 p-3 text-xs hover:bg-[#FAFBF9]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-semibold text-[#26343A]">{item.id}</span>
-                  <Badge tone={statusTone(item.status)} dot>
-                    {item.status}
-                  </Badge>
-                </div>
-                <p className="font-medium text-[#26343A]">{item.name}</p>
-                <p className="text-[11px] text-[#74817B]">
-                  {item.type} · {item.location}
-                </p>
-              </div>
-            ))
-          )}
-        </div>
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B] [&_th]:whitespace-nowrap">
-                <th className="px-3.5 py-2.5">Equipment ID</th>
-                <th className="px-3.5 py-2.5">Device Name</th>
-                <th className="px-3.5 py-2.5">Type</th>
-                <th className="px-3.5 py-2.5">Location</th>
-                <th className="px-3.5 py-2.5">Status</th>
-                <th className="px-3.5 py-2.5">Last Comm.</th>
-                <th className="px-3.5 py-2.5 text-right">Details</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF2EE] text-xs">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-[#74817B]">
-                    No equipment matches your current filter criteria.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((item) => (
-                  <tr
-                    key={item.id}
-                    onClick={() => navigate(`/equipment/${item.id}`)}
-                    className="cursor-pointer transition-colors hover:bg-[#FAFBF9]"
-                  >
-                    <td
-                      className={`px-4 font-mono font-semibold text-[#26343A] ${
-                        settings.compactTables ? 'py-2' : 'py-3'
-                      }`}
-                    >
-                      {item.id}
-                    </td>
-                    <td className="px-4 font-medium text-[#26343A]">{item.name}</td>
-                    <td className="px-4 text-[#55625C]">{item.type}</td>
-                    <td className="px-4 text-[#74817B]">{item.location}</td>
-                    <td className="px-4">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {filtered.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => navigate(`/equipment/${item.id}`)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate(`/equipment/${item.id}`);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col justify-between rounded-lg border border-[#DCE5DA] border-t-[3px] border-t-[#4E9B2A] bg-[#FAFBF9] p-3.5 transition-all hover:border-[#4E9B2A] hover:bg-white hover:shadow-sm"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded border border-[#DCE3DD] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[#26343A]">
+                        {item.id}
+                      </span>
                       <Badge tone={statusTone(item.status)} dot>
                         {item.status}
                       </Badge>
-                    </td>
-                    <td className="px-4 font-mono text-[11px] text-[#74817B]">
-                      {item.lastCommunication}
-                    </td>
-                    <td className="px-4 text-right">
-                      <span className="inline-flex items-center gap-1 font-medium text-[#4E9B2A]">
-                        Inspect <ArrowRight className="h-3.5 w-3.5" />
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                    </div>
+                    <p className="mt-2.5 text-sm font-bold text-[#1E2B30]">{item.name}</p>
+                    <p className="mt-0.5 text-xs text-[#55625C]">
+                      {item.type} · {item.location}
+                    </p>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between border-t border-[#E6ECE5] pt-2.5 text-[11px]">
+                    <span className="font-mono text-[#74817B]">{item.lastCommunication}</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#2D6E15]">
+                      Inspect <ArrowRight className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
+      </section>
     </div>
   );
 };

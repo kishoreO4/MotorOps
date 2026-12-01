@@ -154,38 +154,41 @@ export const ProjectsPage: React.FC = () => {
           ))}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[11px] font-semibold uppercase tracking-wider text-[#74817B]">
-                <th className="px-4 py-2.5">Project</th>
-                <th className="px-4 py-2.5">Location</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">Equipment</th>
-                <th className="px-4 py-2.5">Owner</th>
-                <th className="px-4 py-2.5">Updated</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF2EE]">
-              {filtered.map((p) => (
-                <tr key={p.id} className="hover:bg-[#FAFBF9]">
-                  <td className="px-4 py-3 font-medium text-[#26343A]">{p.name}</td>
-                  <td className="px-4 py-3 text-[#74817B]">{p.location}</td>
-                  <td className="px-4 py-3">
+        <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white">
+          <div className="gsv-section-head flex items-center justify-between gap-2 px-4 py-3">
+            <h2 className="gsv-heading">Projects ({filtered.length})</h2>
+          </div>
+          <div className="space-y-2.5 bg-[#FAFBF9]/50 p-3.5 sm:p-4">
+            {filtered.map((p) => (
+              <article
+                key={p.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D4E2CF] bg-white px-4 py-3 text-xs shadow-xs"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11px] font-semibold text-[#74817B]">
+                      {p.id}
+                    </span>
+                    <span className="font-semibold text-[#26343A]">{p.name}</span>
                     <Badge tone={statusTone(p.status)} dot>
                       {p.status}
                     </Badge>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-[#26343A]">
-                    {p.associatedEquipment.join(', ')}
-                  </td>
-                  <td className="px-4 py-3 text-[#55625C]">{p.owner}</td>
-                  <td className="px-4 py-3 text-[#74817B]">{p.lastUpdated}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+                  <p className="text-[11px] text-[#74817B]">
+                    {p.location} ·{' '}
+                    <span className="font-mono text-[#26343A]">
+                      {p.associatedEquipment.join(', ')}
+                    </span>
+                  </p>
+                </div>
+                <div className="text-right text-[11px] text-[#74817B]">
+                  <p className="font-medium text-[#55625C]">{p.owner}</p>
+                  <p>{p.lastUpdated}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Create Project Modal */}

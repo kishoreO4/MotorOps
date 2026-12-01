@@ -195,207 +195,69 @@ export const WaterUsagePage: React.FC = () => {
         </span>
       </div>
 
-      {/* House Consumption & Limit Enforcement Table / Mobile Cards */}
-      <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
-        {/* Mobile card list (<768px) */}
-        <div className="divide-y divide-[#EEF2EE] md:hidden">
+      {/* House Consumption & Quota Cards Container */}
+      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
+        <div className="gsv-section-head flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <h2 className="gsv-heading">House Connections ({rows.length})</h2>
+            <InfoTip
+              title="Per-House Water Quota Cards"
+              content="Displays live flow, short-window burst progress against the 120 L limit, total liters, and supply status per house."
+            />
+          </div>
+          <span className="font-mono text-[11px] font-medium text-[#2F4C28]">
+            Burst Cap: 120 L
+          </span>
+        </div>
+
+        <div className="p-3.5 sm:p-4">
           {rows.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-[#74817B]">
+            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-4 py-8 text-center text-xs text-[#74817B]">
               {blocks.length === 0
                 ? 'No blocks configured yet. Add a block first, then add houses.'
                 : 'No houses added yet. Click Add House above to connect houses.'}
             </div>
           ) : (
-            rows.map(({ systemId, blockName, outletOpen, house }) => {
-              const effFlow =
-                house.cutoffActive || !outletOpen || !house.drawingWater ? 0 : house.flowRateLpm;
-              return (
-                <div
-                  key={`m-${systemId}-${house.id}`}
-                  className={`p-3 space-y-2 text-xs ${
-                    house.cutoffActive ? 'bg-[#FDECEA]/35' : ''
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-[#26343A]">{house.userName}</p>
-                      <p className="font-mono text-[10.5px] text-[#74817B]">
-                        {blockName}
-                        {house.floorLabel ? ` · ${house.floorLabel}` : ''}
-                      </p>
-                    </div>
-                    {house.cutoffActive ? (
-                      <Badge tone="red" dot>
-                        CUTOFF
-                      </Badge>
-                    ) : house.assignedLimitLiters !== null ? (
-                      <Badge tone="orange" dot>
-                        Cap {house.assignedLimitLiters} L
-                      </Badge>
-                    ) : !outletOpen ? (
-                      <Badge tone="neutral">CLOSED</Badge>
-                    ) : house.drawingWater ? (
-                      <Badge tone="green" dot>
-                        FLOWING
-                      </Badge>
-                    ) : (
-                      <Badge tone="neutral">IDLE</Badge>
-                    )}
-                  </div>
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {rows.map(({ systemId, blockName, outletOpen, house }) => {
+                const effFlow =
+                  house.cutoffActive || !outletOpen || !house.drawingWater ? 0 : house.flowRateLpm;
+                const burstPct = Math.min(
+                  100,
+                  Math.round((house.shortWindowLiters / house.shortWindowLimitLiters) * 100)
+                );
 
-                  <div className="grid grid-cols-3 gap-2 rounded bg-[#FAFBF9] px-2.5 py-2 font-mono text-[11px]">
-                    <div>
-                      <span className="block text-[9.5px] text-[#74817B]">Flow</span>
-                      <span className="font-semibold text-[#26343A]">{effFlow.toFixed(1)} L/m</span>
-                    </div>
-                    <div>
-                      <span className="block text-[9.5px] text-[#74817B]">Burst</span>
-                      <span className="font-semibold text-[#26343A]">
-                        {house.shortWindowLiters.toFixed(0)}/{house.shortWindowLimitLiters} L
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-[9.5px] text-[#74817B]">Total</span>
-                      <span className="font-semibold text-[#26343A]">
-                        {house.dailyLiters.toFixed(1)} L
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-1.5">
-                    {!house.cutoffActive && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() =>
-                          triggerHouseBurst(
-                            systemId,
-                            house.id,
-                            house.assignedLimitLiters !== null ? 40 : 125
-                          )
-                        }
-                      >
-                        <AlertTriangle className="h-3 w-3 text-[#D1602D]" />
-                        {house.assignedLimitLiters !== null ? 'Draw +40 L' : 'Test +125 L'}
-                      </Button>
-                    )}
-                    {(house.assignedLimitLiters !== null || house.cutoffActive) && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() => resetHouseLimit(systemId, house.id)}
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        Reset
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void removeHouse(systemId, house.id)}
-                      title={`Remove ${house.userName}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-[#74817B] hover:text-[#C82820]" />
-                    </Button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* Desktop / Tablet horizontal-safe table (>=768px) */}
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B] [&_th]:whitespace-nowrap">
-                <th className="px-3.5 py-2.5">Block / House</th>
-                <th className="px-3.5 py-2.5">Floor</th>
-                <th className="px-3.5 py-2.5">Live Flow</th>
-                <th className="px-3.5 py-2.5">Burst Draw</th>
-                <th className="px-3.5 py-2.5">Total</th>
-                <th className="px-3.5 py-2.5">Limit</th>
-                <th className="px-3.5 py-2.5">Status</th>
-                <th className="px-3.5 py-2.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF2EE]">
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-xs text-[#74817B]">
-                    {blocks.length === 0
-                      ? 'No blocks configured yet. Add a block first, then add houses.'
-                      : 'No houses added yet. Click Add House above to connect houses.'}
-                  </td>
-                </tr>
-              ) : (
-                rows.map(({ systemId, blockName, outletOpen, house }) => {
-                  const effFlow =
-                    house.cutoffActive || !outletOpen || !house.drawingWater ? 0 : house.flowRateLpm;
-                  const burstPct = Math.min(
-                    100,
-                    Math.round((house.shortWindowLiters / house.shortWindowLimitLiters) * 100)
-                  );
-
-                  return (
-                    <tr
-                      key={`${systemId}-${house.id}`}
-                      className={house.cutoffActive ? 'bg-[#FDECEA]/35' : 'hover:bg-[#FAFBF9]'}
-                    >
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-[#26343A]">{house.userName}</p>
-                        <p className="font-mono text-[10.5px] text-[#74817B]">
-                          {blockName} · {house.unitLabel}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[#55625C]">
-                        {house.floorLabel || '—'}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[#26343A]">
-                        {effFlow.toFixed(1)} L/min
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#EAEFEA]">
-                            <div
-                              className={`h-full rounded-full transition-all ${
-                                burstPct >= 95
-                                  ? 'bg-[#C82820]'
-                                  : burstPct >= 65
-                                    ? 'bg-[#D1602D]'
-                                    : 'bg-[#4E9B2A]'
-                              }`}
-                              style={{ width: `${burstPct}%` }}
-                            />
-                          </div>
-                          <span className="font-mono text-[11px] tabular-nums text-[#26343A]">
-                            {house.shortWindowLiters.toFixed(0)}/{house.shortWindowLimitLiters} L
-                          </span>
+                return (
+                  <div
+                    key={`${systemId}-${house.id}`}
+                    className={`flex flex-col justify-between rounded-lg border border-t-[3px] p-3.5 transition-shadow hover:shadow-sm ${
+                      house.cutoffActive
+                        ? 'border-[#F3C4C1] border-t-[#C82820] bg-[#FDECEA]/35'
+                        : house.assignedLimitLiters !== null
+                          ? 'border-[#F0CFC0] border-t-[#D1602D] bg-[#FCEFE8]/35'
+                          : 'border-[#DCE5DA] border-t-[#4E9B2A] bg-[#FAFBF9]'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      {/* Card Top: House + Status */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-[#1E2B30]">{house.userName}</p>
+                          <p className="truncate font-mono text-[10.5px] text-[#74817B]">
+                            {blockName} · {house.unitLabel}
+                            {house.floorLabel ? ` · ${house.floorLabel}` : ''}
+                          </p>
                         </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[#26343A]">
-                        {house.dailyLiters.toFixed(1)} L
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-[#55625C]">
-                        {house.assignedLimitLiters !== null ? (
-                          <span className="font-semibold text-[#D1602D]">
-                            {house.assignedLimitLiters} L Cap
-                          </span>
-                        ) : (
-                          'Normal (No Cap)'
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
                         {house.cutoffActive ? (
                           <Badge tone="red" dot>
-                            CUTOFF · NO WATER
+                            CUTOFF
                           </Badge>
                         ) : house.assignedLimitLiters !== null ? (
                           <Badge tone="orange" dot>
-                            LIMIT ASSIGNED
+                            Cap {house.assignedLimitLiters} L
                           </Badge>
                         ) : !outletOpen ? (
-                          <Badge tone="neutral">OUTLET CLOSED</Badge>
+                          <Badge tone="neutral">CLOSED</Badge>
                         ) : house.drawingWater ? (
                           <Badge tone="green" dot>
                             FLOWING
@@ -403,54 +265,114 @@ export const WaterUsagePage: React.FC = () => {
                         ) : (
                           <Badge tone="neutral">IDLE</Badge>
                         )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {!house.cutoffActive && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() =>
-                                triggerHouseBurst(
-                                  systemId,
-                                  house.id,
-                                  house.assignedLimitLiters !== null ? 40 : 125
-                                )
-                              }
-                              title="Test burst limit evaluation"
-                            >
-                              <AlertTriangle className="h-3 w-3 text-[#D1602D]" />
-                              {house.assignedLimitLiters !== null ? 'Draw +40 L' : 'Test +125 L'}
-                            </Button>
-                          )}
-                          {(house.assignedLimitLiters !== null || house.cutoffActive) && (
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              onClick={() => resetHouseLimit(systemId, house.id)}
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                              Reset Limit
-                            </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void removeHouse(systemId, house.id)}
-                            title={`Remove ${house.userName}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-[#74817B] hover:text-[#C82820]" />
-                          </Button>
+                      </div>
+
+                      {/* Metric Grid */}
+                      <div className="grid grid-cols-3 gap-2 rounded-md border border-[#E5EDE2] bg-white p-2.5 font-mono text-xs">
+                        <div>
+                          <span className="block text-[9.5px] uppercase tracking-wide text-[#74817B]">
+                            Flow
+                          </span>
+                          <span className="font-bold tabular-nums text-[#26343A]">
+                            {effFlow.toFixed(1)}{' '}
+                            <span className="text-[10px] font-normal text-[#74817B]">L/m</span>
+                          </span>
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                        <div>
+                          <span className="block text-[9.5px] uppercase tracking-wide text-[#74817B]">
+                            Total
+                          </span>
+                          <span className="font-bold tabular-nums text-[#26343A]">
+                            {house.dailyLiters.toFixed(1)}{' '}
+                            <span className="text-[10px] font-normal text-[#74817B]">L</span>
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[9.5px] uppercase tracking-wide text-[#74817B]">
+                            Limit
+                          </span>
+                          <span
+                            className={`font-bold tabular-nums ${
+                              house.assignedLimitLiters !== null
+                                ? 'text-[#D1602D]'
+                                : 'text-[#55625C]'
+                            }`}
+                          >
+                            {house.assignedLimitLiters !== null
+                              ? `${house.assignedLimitLiters} L`
+                              : 'None'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Burst Window Progress */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10.5px]">
+                          <span className="font-medium text-[#55625C]">Burst Window</span>
+                          <span className="font-mono font-semibold tabular-nums text-[#26343A]">
+                            {house.shortWindowLiters.toFixed(0)} / {house.shortWindowLimitLiters} L
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE5]">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              burstPct >= 95
+                                ? 'bg-[#C82820]'
+                                : burstPct >= 65
+                                  ? 'bg-[#D1602D]'
+                                  : 'bg-[#4E9B2A]'
+                            }`}
+                            style={{ width: `${burstPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Actions Footer */}
+                    <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-[#E6ECE5] pt-2.5">
+                      {!house.cutoffActive && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            triggerHouseBurst(
+                              systemId,
+                              house.id,
+                              house.assignedLimitLiters !== null ? 40 : 125
+                            )
+                          }
+                          title="Test burst limit evaluation"
+                        >
+                          <AlertTriangle className="h-3 w-3 text-[#D1602D]" />
+                          {house.assignedLimitLiters !== null ? 'Draw +40 L' : 'Test +125 L'}
+                        </Button>
+                      )}
+                      {(house.assignedLimitLiters !== null || house.cutoffActive) && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => resetHouseLimit(systemId, house.id)}
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Reset Limit
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void removeHouse(systemId, house.id)}
+                        title={`Remove ${house.userName}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-[#74817B] hover:text-[#C82820]" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      </div>
+      </section>
 
       <AddHouseModal
         open={addHouseOpen}

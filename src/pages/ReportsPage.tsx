@@ -65,111 +65,67 @@ export const ReportsPage: React.FC = () => {
         }
       />
 
-      <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
-        <div className="divide-y divide-[#EEF2EE] md:hidden">
+      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
+        <div className="gsv-section-head flex items-center justify-between px-4 py-3">
+          <h2 className="gsv-heading">Reports &amp; Notices ({reports.length})</h2>
+        </div>
+
+        <div className="p-3.5 sm:p-4">
           {reports.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-[#74817B]">
+            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-4 py-8 text-center text-xs text-[#74817B]">
               No reports or violation notices recorded yet.
             </div>
           ) : (
-            reports.map((r) => (
-              <div key={`m-${r.id}`} className="space-y-2 p-3 text-xs">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-[#26343A]">{r.title}</p>
-                    <p className="font-mono text-[10.5px] text-[#74817B]">
-                      {r.id} · {r.date}
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              {reports.map((r) => (
+                <div
+                  key={r.id}
+                  className={`flex flex-col justify-between rounded-lg border border-t-[3px] p-4 ${
+                    r.status === 'Action Required'
+                      ? 'border-[#F0CFC0] border-t-[#D1602D] bg-[#FCEFE8]/35'
+                      : 'border-[#DCE5DA] border-t-[#4E9B2A] bg-[#FAFBF9]'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {r.type === 'Excess Usage Notice' && (
+                          <FileWarning className="h-4 w-4 shrink-0 text-[#D1602D]" />
+                        )}
+                        <p className="truncate text-sm font-bold text-[#1E2B30]">{r.title}</p>
+                      </div>
+                      <Badge
+                        tone={
+                          r.status === 'Action Required'
+                            ? 'orange'
+                            : r.status === 'Ready'
+                              ? 'green'
+                              : 'neutral'
+                        }
+                        dot
+                      >
+                        {r.status}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 font-mono text-[10.5px] text-[#74817B]">
+                      {r.id} · {r.type} · {r.date}
                     </p>
+                    <p className="mt-2 text-xs text-[#55625C]">{r.equipmentScope}</p>
+                    {r.summary && <p className="mt-1 text-xs text-[#26343A]">{r.summary}</p>}
                   </div>
-                  <Badge
-                    tone={
-                      r.status === 'Action Required'
-                        ? 'orange'
-                        : r.status === 'Ready'
-                          ? 'green'
-                          : 'neutral'
-                    }
-                    dot
-                  >
-                    {r.status}
-                  </Badge>
+
+                  <div className="mt-3 flex justify-end border-t border-[#E6ECE5] pt-2.5">
+                    <Button size="sm" variant="secondary" onClick={() => handleExportReport(r)}>
+                      <Download className="h-3.5 w-3.5" />
+                      Export CSV
+                    </Button>
+                  </div>
                 </div>
-                <p className="text-[11px] text-[#55625C]">{r.equipmentScope}</p>
-                <div className="flex justify-end">
-                  <Button size="sm" variant="secondary" onClick={() => handleExportReport(r)}>
-                    <Download className="h-3.5 w-3.5" />
-                    Export CSV
-                  </Button>
-                </div>
-              </div>
-            ))
+              ))}
+            </div>
           )}
         </div>
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B] [&_th]:whitespace-nowrap">
-                <th className="px-4 py-2.5">Report</th>
-                <th className="px-4 py-2.5">Type</th>
-                <th className="px-4 py-2.5">Date</th>
-                <th className="px-4 py-2.5">Scope</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Export</th>
-              </tr>
-            </thead>
-          <tbody className="divide-y divide-[#EEF2EE]">
-            {reports.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-xs text-[#74817B]">
-                  No reports or violation notices recorded yet.
-                </td>
-              </tr>
-            ) : (
-              reports.map((r) => (
-              <tr key={r.id} className="hover:bg-[#FAFBF9]">
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    {r.type === 'Excess Usage Notice' && (
-                      <FileWarning className="h-3.5 w-3.5 shrink-0 text-[#D1602D]" />
-                    )}
-                    <p className="font-medium text-[#26343A]">{r.title}</p>
-                  </div>
-                  <p className="mt-0.5 font-mono text-[10.5px] text-[#74817B]">
-                    {r.id} · {r.summary ?? r.fileSize}
-                  </p>
-                </td>
-                <td className="px-4 py-3 text-[#55625C]">{r.type}</td>
-                <td className="px-4 py-3 font-mono text-[11px] text-[#74817B]">{r.date}</td>
-                <td className="px-4 py-3 font-mono text-[11px] text-[#26343A]">
-                  {r.equipmentScope}
-                </td>
-                <td className="px-4 py-3">
-                  <Badge
-                    tone={
-                      r.status === 'Action Required'
-                        ? 'orange'
-                        : r.status === 'Ready'
-                          ? 'green'
-                          : 'neutral'
-                    }
-                    dot
-                  >
-                    {r.status}
-                  </Badge>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <Button size="sm" variant="secondary" onClick={() => handleExportReport(r)}>
-                    <Download className="h-3.5 w-3.5" />
-                    Export CSV
-                  </Button>
-                </td>
-              </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-        </div>
-      </div>
+      </section>
     </div>
   );
 };

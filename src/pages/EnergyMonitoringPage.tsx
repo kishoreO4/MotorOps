@@ -161,120 +161,105 @@ export const EnergyMonitoringPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Per-Block Detailed Electrical & Energy Table */}
+      {/* Per-Block Detailed Electrical & Energy Cards */}
       <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white">
-        <div className="gsv-section-head px-4 py-3">
+        <div className="gsv-section-head flex items-center justify-between gap-2 px-4 py-3">
           <h2 className="gsv-heading">
             Block-by-Block Electrical &amp; Energy Breakdown
           </h2>
+          <span className="font-mono text-[11px] font-semibold text-[#55625C]">
+            {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}
+          </span>
         </div>
-        <div className="divide-y divide-[#EEF2EE] md:hidden">
+        <div className="bg-[#FAFBF9]/50 p-3.5 sm:p-4">
           {blocks.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-[#74817B]">
-              No blocks configured yet.
+            <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-white px-4 py-8 text-center text-xs text-[#74817B]">
+              No blocks configured yet. Add a block to track motor power and kWh.
             </div>
           ) : (
-            blocks.map((b) => (
-              <div key={`m-${b.systemId}`} className="p-3 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <p className="font-semibold text-[#26343A]">{b.blockCode}</p>
-                  <Badge tone={b.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
-                    {b.pumpState}
-                  </Badge>
-                </div>
-                <div className="grid grid-cols-3 gap-2 rounded bg-[#FAFBF9] px-2.5 py-2 font-mono text-[11px]">
-                  <div>
-                    <span className="block text-[9.5px] text-[#74817B]">Voltage / Amp</span>
-                    <span>
-                      {b.supplyVoltageVolts}V · {b.motorCurrentAmps.toFixed(1)}A
-                    </span>
-                  </div>
-                  <div>
-                    <span className="block text-[9.5px] text-[#74817B]">Power</span>
-                    <span>{b.motorPowerKw.toFixed(2)} kW</span>
-                  </div>
-                  <div>
-                    <span className="block text-[9.5px] text-[#74817B]">Today</span>
-                    <span className="font-semibold text-[#3C7B1F]">
-                      {(b.energy?.dailyEnergyKwh ?? 0).toFixed(2)} kWh
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#E3E9E4] bg-[#FAFBF9] text-[10.5px] font-semibold uppercase tracking-wider text-[#74817B] [&_th]:whitespace-nowrap">
-                <th className="px-3.5 py-2.5">Block</th>
-                <th className="px-3.5 py-2.5">State</th>
-                <th className="px-3.5 py-2.5">Voltage</th>
-                <th className="px-3.5 py-2.5">Current</th>
-                <th className="px-3.5 py-2.5">Power</th>
-                <th className="px-3.5 py-2.5">Today (kWh)</th>
-                <th className="px-3.5 py-2.5">Month (kWh)</th>
-                <th className="px-3.5 py-2.5">Runtime</th>
-                <th className="px-3.5 py-2.5 text-right">SCADA</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF2EE]">
-              {blocks.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-xs text-[#74817B]">
-                    No blocks configured yet. Add a block to track motor power and kWh.
-                  </td>
-                </tr>
-              ) : (
-                blocks.map((b) => (
-                  <tr key={b.systemId} className="hover:bg-[#FAFBF9]">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-[#26343A]">{b.blockCode}</p>
-                      <p className="font-mono text-[10.5px] text-[#74817B]">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {blocks.map((b) => (
+                <article
+                  key={b.systemId}
+                  className="flex flex-col justify-between gap-3 rounded-lg border border-[#D4E2CF] bg-white p-3.5 shadow-xs transition hover:border-[#4E9B2A]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#26343A]">{b.blockCode}</p>
+                      <p className="truncate font-mono text-[11px] text-[#74817B]">
                         {b.sourceTank.tag} &amp; {b.destinationTank.tag}
                       </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone={b.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
-                        {b.pumpState}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
-                      {b.supplyVoltageVolts} V
-                    </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-[#D1602D]">
-                      {b.motorCurrentAmps.toFixed(1)} A
-                    </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
-                      {b.motorPowerKw.toFixed(2)} kW / {(b.energy?.apparentPowerKva ?? 0).toFixed(2)} kVA
-                    </td>
-                    <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[#3C7B1F]">
-                      {(b.energy?.dailyEnergyKwh ?? 0).toFixed(2)} kWh
-                    </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-[#26343A]">
-                      {(b.energy?.monthlyEnergyKwh ?? 0).toFixed(1)} kWh
-                    </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-[#74817B]">
-                      <span className="inline-flex items-center gap-1">
+                    </div>
+                    <Badge tone={b.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
+                      {b.pumpState}
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-md border border-[#E7EFE4] bg-[#FAFBF9] p-2.5 font-mono text-[11px]">
+                    <div>
+                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
+                        Voltage
+                      </span>
+                      <span className="font-semibold tabular-nums text-[#26343A]">
+                        {b.supplyVoltageVolts} V
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
+                        Current
+                      </span>
+                      <span className="font-semibold tabular-nums text-[#D1602D]">
+                        {b.motorCurrentAmps.toFixed(1)} A
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
+                        Power
+                      </span>
+                      <span className="font-semibold tabular-nums text-[#26343A]">
+                        {b.motorPowerKw.toFixed(2)} kW
+                      </span>
+                      <span className="block text-[10px] tabular-nums text-[#74817B]">
+                        {(b.energy?.apparentPowerKva ?? 0).toFixed(2)} kVA
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 border-t border-[#EEF2EE] pt-2.5 text-xs">
+                    <div>
+                      <span className="block text-[10px] text-[#74817B]">Today</span>
+                      <span className="font-mono font-semibold tabular-nums text-[#3C7B1F]">
+                        {(b.energy?.dailyEnergyKwh ?? 0).toFixed(2)} kWh
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-[#74817B]">Month</span>
+                      <span className="font-mono font-semibold tabular-nums text-[#26343A]">
+                        {(b.energy?.monthlyEnergyKwh ?? 0).toFixed(1)} kWh
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-[#74817B]">Runtime</span>
+                      <span className="inline-flex items-center gap-1 font-mono font-medium tabular-nums text-[#55625C]">
                         <Clock className="h-3 w-3" />
                         {(b.energy?.runtimeHoursToday ?? 0).toFixed(1)} h
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Link
-                        to="/operations"
-                        onClick={() => setSelectedSystemId(b.systemId)}
-                        className="inline-flex items-center gap-1 font-medium text-[#4E9B2A] hover:underline"
-                      >
-                        Open <ArrowRight className="h-3.5 w-3.5" />
-                      </Link>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end border-t border-[#EEF2EE] pt-2.5">
+                    <Link
+                      to="/operations"
+                      onClick={() => setSelectedSystemId(b.systemId)}
+                      className="inline-flex items-center gap-1 rounded border border-[#D4E2CF] bg-[#FAFBF9] px-2.5 py-1 text-xs font-medium text-[#3C7B1F] transition hover:border-[#4E9B2A] hover:bg-[#F3FAF0]"
+                    >
+                      Open SCADA <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>
