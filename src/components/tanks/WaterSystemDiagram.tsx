@@ -655,7 +655,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 {system.blockCode.toUpperCase()} · {system.operatingMode} · {system.flowDirection}
               </text>
               <text x={11} y={30} className="fill-[#74817B] font-mono text-[9.5px]">
-                {system.dataSource === 'LIVE_HARDWARE' ? 'LIVE HARDWARE STREAM' : 'CONFIGURED · ZERO BASELINE'}
+                {system.dataSource === 'LIVE_HARDWARE' ? 'LIVE STREAM' : 'DUAL-TANK SYSTEM'}
               </text>
             </g>
 

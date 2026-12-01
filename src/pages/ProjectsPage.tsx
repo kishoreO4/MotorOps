@@ -3,8 +3,8 @@ import { LayoutGrid, List, Plus, Search } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
 import { Modal } from '../components/ui/Modal';
+import { PageHeader } from '../components/ui/PageHeader';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { ProjectStatus } from '../types/domain';
 
@@ -56,21 +56,19 @@ export const ProjectsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
       <HomeExtensionNav />
 
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">Projects</h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Home workspace extension · Commissioning, panel upgrades, and telemetry integration initiatives.
-          </p>
-        </div>
-        <Button variant="primary" onClick={() => setModalOpen(true)}>
-          <Plus className="h-4 w-4" />
-          New Project
-        </Button>
-      </div>
+      <PageHeader
+        eyebrow="Home · Projects"
+        title="Projects"
+        subtitle="Commissioning, panel upgrades, and telemetry integration initiatives."
+        right={
+          <Button variant="secondary" onClick={() => setModalOpen(true)}>
+            <Plus className="h-4 w-4 text-[#4E9B2A]" />
+            New Project
+          </Button>
+        }
+      />
 
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E3E9E4] bg-white p-3">

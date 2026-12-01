@@ -921,7 +921,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       pushToast({
         title: 'Controller & Schedule Settings Updated',
-        description: 'Changes queued for ESP32 EEPROM persistence.',
+        description: 'Changes saved and queued for hardware sync.',
         variant: 'success',
       });
     },
@@ -1352,7 +1352,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: sys.systemId,
         name: sys.blockCode,
         code: sys.blockCode,
-        location: `${sys.destinationTank.floorUsers.length} Houses · ${sys.controllerTag}`,
+        location: `${sys.destinationTank.floorUsers.length} ${sys.destinationTank.floorUsers.length === 1 ? 'House' : 'Houses'}`,
         systemCount: 2,
         connectionMode: sys.dataSource === 'LIVE_HARDWARE' ? 'LIVE_HARDWARE' : 'CONFIGURED',
       })),

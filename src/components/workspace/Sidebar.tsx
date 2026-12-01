@@ -45,8 +45,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     currentUser,
     userTier,
     logout,
-    backendStatus,
-    hardwareConnected,
     facilities,
     selectedSystemId,
     setSelectedSystemId,
@@ -104,17 +102,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     const collapsed = isMobile ? false : sidebarCollapsed;
 
     return (
-      <div className="flex h-full flex-col bg-gradient-to-b from-[#F1F8EE] via-[#E7F3E3] to-[#DCECD6] text-[#26343A] border-r border-[#D0E0CC] select-none">
-        {/* Crisp 3px GSV brand accent strip (Green main, Orange & Red minor) */}
-        <div className="flex h-[3px] w-full shrink-0">
-          <div className="flex-1 bg-[#4E9B2A]" />
+      <div className="flex h-full flex-col bg-gradient-to-b from-[#E7F4E1] via-[#D5ECCB] to-[#C0DFB5] text-[#1A2B18] border-r border-[#A9CD9C] select-none">
+        {/* Crisp 4px GSV brand accent strip */}
+        <div className="flex h-[4px] w-full shrink-0">
+          <div className="flex-1 bg-[#367B1B]" />
           <div className="w-10 bg-[#D1602D]" />
           <div className="w-6 bg-[#C82820]" />
         </div>
 
-        {/* Top brand + collapse control */}
+        {/* Enlarged Top brand + collapse control */}
         <div
-          className={`flex min-h-[68px] items-center border-b border-[#C8DFBD] border-t-[3px] border-t-[#4E9B2A] bg-gradient-to-r from-white/90 via-[#F3F9EF] to-[#E6F2DF]/75 px-3.5 ${
+          className={`flex min-h-[78px] items-center border-b border-[#A9CD9C] bg-gradient-to-r from-white via-[#EFF8EA] to-[#D8EED0] px-3.5 py-2.5 ${
             collapsed ? 'justify-center' : 'justify-between'
           }`}
         >
@@ -238,11 +236,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         <AddBlockModal open={addBlockOpen} onClose={() => setAddBlockOpen(false)} />
 
         {/* Navigation Links */}
-        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
           {navGroups.map((group) => (
             <div key={group.title}>
               {!collapsed && (
-                <p className="mb-2 rounded-md border-l-[3px] border-l-[#4E9B2A] bg-gradient-to-r from-[#D9ECD2] via-[#E5F2DF] to-transparent px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[#234817]">
+                <p className="mb-2 rounded-md bg-gradient-to-r from-[#2D6E15] via-[#438E24] to-[#63AF34] px-2.5 py-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-white shadow-[0_1px_3px_rgba(36,92,16,0.2)]">
                   {group.title}
                 </p>
               )}
@@ -434,47 +432,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           </div>
         )}
 
-        {/* Bottom Status & User */}
-        <div className="border-t border-[#E3E9E4] p-2.5 space-y-2">
-          {!collapsed ? (
-            <div className="flex items-center justify-between rounded-md border border-[#DCE3DD] bg-white px-2.5 py-1.5">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-2 w-2 rounded-full ring-2 ${
-                    hardwareConnected
-                      ? 'bg-[#4E9B2A] ring-[#EAF4E4]'
-                      : backendStatus === 'connected'
-                        ? 'bg-[#D1602D] ring-[#FCEFE8]'
-                        : 'bg-[#C82820] ring-[#FDECEA]'
-                  }`}
-                />
-                <span className="text-[11px] font-medium text-[#26343A]">Backend</span>
-              </div>
-              <span className="font-mono text-[10px] font-medium text-[#74817B]">
-                {hardwareConnected
-                  ? 'HW LIVE'
-                  : backendStatus === 'connected'
-                    ? 'CONNECTED'
-                    : 'OFFLINE'}
-              </span>
-            </div>
-          ) : (
-            <div
-              title={`Backend: ${backendStatus}`}
-              className="mx-auto flex h-8 w-8 items-center justify-center rounded-md border border-[#DCE3DD] bg-white"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  hardwareConnected
-                    ? 'bg-[#4E9B2A]'
-                    : backendStatus === 'connected'
-                      ? 'bg-[#D1602D]'
-                      : 'bg-[#C82820]'
-                }`}
-              />
-            </div>
-          )}
-
+        {/* Bottom User Profile */}
+        <div className="border-t border-[#A9CD9C] bg-gradient-to-r from-[#EBF6E6] to-[#DCEDD5] p-2.5">
           <div
             className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 ${
               collapsed ? 'justify-center' : ''
@@ -522,7 +481,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       {/* Desktop rail */}
       <motion.aside
         initial={false}
-        animate={{ width: sidebarCollapsed ? 68 : 236 }}
+        animate={{ width: sidebarCollapsed ? 68 : 252 }}
         transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
         className="hidden shrink-0 md:block"
       >

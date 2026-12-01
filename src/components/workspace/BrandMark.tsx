@@ -6,13 +6,13 @@ interface BrandMarkProps {
 }
 
 export const BrandMark: React.FC<BrandMarkProps> = ({ collapsed = false, size = 'sm' }) => {
-  const iconBox = size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
-  const imgDim = size === 'lg' ? 'h-10 w-10' : 'h-8 w-8';
+  const iconBox = size === 'lg' ? 'h-14 w-14' : 'h-12 w-12';
+  const imgDim = size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
 
   return (
-    <div className="flex items-center gap-2.5 overflow-hidden">
+    <div className="flex items-center gap-3 overflow-hidden">
       <div
-        className={`flex ${iconBox} shrink-0 items-center justify-center rounded-lg border border-[#C6DFBB] bg-gradient-to-br from-white to-[#F0F7EC] p-0.5 shadow-[0_1px_3px_rgba(38,52,58,0.08)]`}
+        className={`flex ${iconBox} shrink-0 items-center justify-center rounded-xl border border-[#9ECC8D] bg-gradient-to-br from-white via-[#F5FBF2] to-[#DFF0D7] p-1 shadow-[0_2px_6px_rgba(38,52,58,0.12)]`}
       >
         <img
           src="./gsv-logo.png"
@@ -24,16 +24,16 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ collapsed = false, size = 
         <div className="min-w-0 leading-tight">
           <div className="flex items-center gap-1.5">
             <span
-              className={`truncate font-bold tracking-tight text-[#1B2A2F] ${
-                size === 'lg' ? 'text-lg' : 'text-[15px]'
+              className={`truncate font-extrabold tracking-tight text-[#142611] ${
+                size === 'lg' ? 'text-xl' : 'text-[18px]'
               }`}
             >
               MotorOps
             </span>
           </div>
           <p
-            className={`truncate font-semibold text-[#D1602D] ${
-              size === 'lg' ? 'text-xs' : 'text-[11px]'
+            className={`truncate font-bold text-[#D1602D] ${
+              size === 'lg' ? 'text-xs' : 'text-[11.5px]'
             }`}
           >
             Electrical Enterprises

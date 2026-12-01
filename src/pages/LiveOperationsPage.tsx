@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Building2,
   Clock,
-  Cpu,
   Download,
   Droplets,
   Gauge,
@@ -14,7 +13,6 @@ import {
   Plus,
   Power,
   RotateCcw,
-  ShieldCheck,
   Sliders,
   ToggleLeft,
   ToggleRight,
@@ -190,29 +188,29 @@ export const LiveOperationsPage: React.FC = () => {
       <PageHeader
         eyebrow={`${activeScadaSystem.blockCode} · Dual-Tank SCADA`}
         title="Live Operations"
-        subtitle="Interactive valves, motor relay, tank levels, and ESP32 timing sync."
-        infoTitle="UI Valves ↔ IRL Relay & EEPROM"
-        infoText="Hover or click valves and pump motor directly on the schematic. UI valves combine with WLC/Cyclic/Schedule timers to drive the IRL relay and save to ESP32 EEPROM."
+        subtitle="Interactive valves, motor control, tank levels, and schedules."
+        infoTitle="Interactive Valves & Motor Control"
+        infoText="Hover or click valves (VLV-101, VLV-102, VLV-103) and the pump motor on the schematic to toggle flow or switch operating modes."
         right={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={activeScadaSystem.irlRelayState === 'ON' ? 'green' : 'neutral'} dot>
-              IRL Relay: {activeScadaSystem.irlRelayState}
+            <Badge tone={activeScadaSystem.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
+              Pump: {activeScadaSystem.pumpState}
             </Badge>
-            <Badge tone={activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'green' : 'neutral'}>
-              {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'Live HW' : activeScadaSystem.blockCode}
-            </Badge>
+            {activeScadaSystem.dataSource === 'LIVE_HARDWARE' && (
+              <Badge tone="green">Live Hardware</Badge>
+            )}
           </div>
         }
       />
 
       {/* Block Selector Strip with Add / Remove Controls */}
-      <div className="rounded-xl border border-[#DCE5DA] bg-gradient-to-b from-white to-[#F8FBF7] p-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#1E2B30]">
-            <Building2 className="h-4 w-4 text-[#4E9B2A]" />
-            <span>
+      <div className="overflow-hidden rounded-lg border border-[#B7D6AA] bg-white shadow-[0_2px_6px_rgba(38,52,58,0.05)]">
+        <div className="gsv-section-head flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Building2 className="h-4 w-4 text-[#2D6E15]" />
+            <h2 className="gsv-heading">
               Configured Blocks ({systemList.length} {systemList.length === 1 ? 'Block' : 'Blocks'} · {systemList.length * 2} Tanks)
-            </span>
+            </h2>
           </div>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setAddHouseOpen(true)}>
@@ -225,7 +223,7 @@ export const LiveOperationsPage: React.FC = () => {
             </Button>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-3 lg:grid-cols-5">
           {systemList.map((sys) => {
             const active = sys.systemId === activeScadaSystem.systemId;
             return (
@@ -443,13 +441,8 @@ export const LiveOperationsPage: React.FC = () => {
             {activeScadaSystem.supplyVoltageVolts}{' '}
             <span className="text-xs font-medium text-[#74817B]">V AC</span>
           </p>
-          <div className="mt-1.5 flex items-center justify-between text-[10.5px]">
-            <span className="text-[#3C7B1F] font-medium">
-              {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? '3-Phase Live' : 'Awaiting HW'}
-            </span>
-            <span className="rounded bg-[#F5F8E1] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#5B6910]">
-              {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'LIVE' : '0 V'}
-            </span>
+          <div className="mt-1.5 text-[10.5px] font-medium text-[#3C7B1F]">
+            {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? '3-Phase Live' : '3-Phase Supply'}
           </div>
         </div>
 
@@ -466,13 +459,8 @@ export const LiveOperationsPage: React.FC = () => {
             {activeScadaSystem.motorCurrentAmps.toFixed(1)}{' '}
             <span className="text-xs font-medium text-[#74817B]">A</span>
           </p>
-          <div className="mt-1.5 flex items-center justify-between text-[10.5px]">
-            <span className="font-medium text-[#B04B20]">
-              Drive: {activeScadaSystem.motorState}
-            </span>
-            <span className="rounded bg-[#FCEFE8] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#B04B20]">
-              CT SENSOR
-            </span>
+          <div className="mt-1.5 text-[10.5px] font-medium text-[#B04B20]">
+            Drive: {activeScadaSystem.motorState}
           </div>
         </div>
 
@@ -489,11 +477,8 @@ export const LiveOperationsPage: React.FC = () => {
             {activeScadaSystem.motorPowerKw.toFixed(2)}{' '}
             <span className="text-xs font-medium text-[#74817B]">kW</span>
           </p>
-          <div className="mt-1.5 flex items-center justify-between text-[10.5px]">
-            <span className="text-[#55625C]">Rated 7.5 kW</span>
-            <span className="rounded bg-[#EAF4E4] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#3C7B1F]">
-              PF {activeScadaSystem.powerFactor.toFixed(2)}
-            </span>
+          <div className="mt-1.5 text-[10.5px] text-[#55625C]">
+            Measured Active Load
           </div>
         </div>
 
@@ -511,13 +496,8 @@ export const LiveOperationsPage: React.FC = () => {
             <span className="text-sm font-normal text-[#74817B]">/</span>{' '}
             {activeScadaSystem.destinationTank.levelPercent.toFixed(1)}%
           </p>
-          <div className="mt-1.5 flex items-center justify-between text-[10.5px]">
-            <span className="text-[#55625C]">
-              {activeScadaSystem.sourceTank.tag} · {activeScadaSystem.destinationTank.tag}
-            </span>
-            <span className="rounded bg-[#FDECEA] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#A82019]">
-              25kL / 20kL
-            </span>
+          <div className="mt-1.5 text-[10.5px] text-[#55625C]">
+            {activeScadaSystem.sourceTank.tag} · {activeScadaSystem.destinationTank.tag}
           </div>
         </div>
       </div>
@@ -662,24 +642,24 @@ export const LiveOperationsPage: React.FC = () => {
           />
         </section>
 
-        {/* Automatic Motor Control + Combined Timing Modes & IRL Relay Sync */}
+        {/* Automatic Motor Control + Combined Timing Modes */}
         <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-5 space-y-3.5">
           <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
             <div className="flex items-center gap-2">
-              <Sliders className="h-4 w-4 text-[#4E9B2A]" />
+              <Sliders className="h-4 w-4 text-[#2D6E15]" />
               <h2 className="gsv-heading">
-                Timing &amp; IRL Relay
+                Pump Timing &amp; Control
               </h2>
               <InfoTip
                 title="Combined Timing Engine"
-                content="Combines UI valves (VLV-101/102/103) with WLC level cutoffs, Cyclic run/rest timers, or Daily Schedules to drive the ESP32 motor relay and EEPROM."
+                content="Combines valve states (VLV-101/102/103) with WLC level cutoffs, Cyclic run/rest timers, or Daily Schedules."
               />
             </div>
             <Badge
-              tone={activeScadaSystem.irlRelayState === 'ON' ? 'green' : 'red'}
+              tone={activeScadaSystem.pumpState === 'RUNNING' ? 'green' : 'neutral'}
               dot
             >
-              IRL Relay: {activeScadaSystem.irlRelayState}
+              {activeScadaSystem.operatingMode}
             </Badge>
           </div>
 
@@ -867,40 +847,8 @@ export const LiveOperationsPage: React.FC = () => {
             Combine WLC Tank Safety Cutoff with Cyclic &amp; Schedule Timers
           </label>
 
-          {/* Controller & ESP32 EEPROM Persistence + UI Valve → IRL Relay Status */}
-          <div className="border-t border-[#EEF2EE] pt-2.5 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1.5 text-[#74817B]">
-                <Cpu className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                {activeScadaSystem.controllerTag} · IRL Pump Relay
-              </span>
-              <span className="inline-flex items-center gap-1 font-medium text-[#3C7B1F]">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {activeScadaSystem.irlRelayState === 'ON' ? 'Energized (D10 LOW)' : 'Off (D10 HIGH)'}
-              </span>
-            </div>
-
-            {/* ESP32 Non-Volatile EEPROM Sync Status */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E3E9E4] bg-[#FAFBF9] px-2.5 py-1.5 text-[11px]">
-              <span className="font-medium text-[#55625C]">
-                ESP32 EEPROM Persistence (v{activeScadaSystem.eepromSync?.configVersion ?? 1})
-              </span>
-              <Badge
-                tone={
-                  activeScadaSystem.eepromSync?.status === 'SYNCED_EEPROM'
-                    ? 'green'
-                    : 'orange'
-                }
-                dot
-              >
-                {activeScadaSystem.eepromSync?.status === 'SYNCED_EEPROM'
-                  ? `Saved in Flash${activeScadaSystem.eepromSync.lastSavedAt ? ` · ${activeScadaSystem.eepromSync.lastSavedAt}` : ''}`
-                  : activeScadaSystem.eepromSync?.status === 'PENDING_ESP_ACK'
-                    ? 'Writing to ESP EEPROM…'
-                    : 'Queued for ESP32 EEPROM'}
-              </Badge>
-            </div>
-
+          {/* Quick Valve Toggles */}
+          <div className="border-t border-[#EEF2EE] pt-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-2">
                 {(['suction', 'discharge', 'outlet'] as const).map((role) => {

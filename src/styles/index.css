@@ -25,9 +25,9 @@
   html,
   body {
     font-family: var(--font-sans);
-    background: linear-gradient(145deg, #EEF6EA 0%, #DFEFE0 48%, #CFE4CE 100%);
+    background: linear-gradient(145deg, #E1F2D8 0%, #CAE6BE 48%, #B0D8A3 100%);
     background-attachment: fixed;
-    color: #1E2B30;
+    color: #16241B;
     min-height: 100%;
     min-height: 100dvh;
     overflow-x: clip;
@@ -42,24 +42,24 @@
 }
 
 .gsv-bg-gradient {
-  background: linear-gradient(145deg, #EEF6EA 0%, #DFEFE0 48%, #CFE4CE 100%);
+  background: linear-gradient(145deg, #E1F2D8 0%, #CAE6BE 48%, #B0D8A3 100%);
 }
 
 .gsv-surface-gradient {
-  background: linear-gradient(180deg, #FFFFFF 0%, #F9FCF8 100%);
+  background: linear-gradient(180deg, #FFFFFF 0%, #F1F9ED 100%);
 }
 
 .gsv-section-head {
-  border-bottom: 1px solid #CFE2C8;
-  border-left: 4px solid #4E9B2A;
-  background: linear-gradient(90deg, #EAF5E4 0%, #F4FAF0 55%, #FFFFFF 100%);
+  border-bottom: 2px solid #96C983;
+  border-left: 5px solid #2D6E15;
+  background: linear-gradient(90deg, #C7E6BA 0%, #DEF2D6 52%, #F3FAF0 100%);
 }
 
 .gsv-heading {
-  font-size: 0.9rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: #1B2A2F;
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: #12270E;
 }
 
 .tabular-nums {

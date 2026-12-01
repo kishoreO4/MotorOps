@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Cpu, Lock, ShieldCheck, Timer } from 'lucide-react';
+import { Clock, ShieldCheck, Timer } from 'lucide-react';
 import { useApp, type ValveRole } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -54,8 +54,6 @@ export const ValveSchedulesPage: React.FC = () => {
     updateAutoControl(activeScadaSystem.systemId, { valveSchedules: updated });
   };
 
-  const eeprom = activeScadaSystem.eepromSync;
-
   return (
     <div className="space-y-5">
       <HomeExtensionNav />
@@ -64,19 +62,13 @@ export const ValveSchedulesPage: React.FC = () => {
         eyebrow="Home · Schedules"
         title="Scheduled Valves & WLC"
         subtitle="Automatic valve open/close windows and pump timing modes."
-        infoTitle="ESP32 EEPROM & Role Rules"
-        infoText="Valve schedules (VLV-101, VLV-102, VLV-103) and pump timing settings automatically sync to ESP32 NVS Flash so they survive power cuts. Normal User changes to Admin settings trigger an override alert."
+        infoTitle="Schedules & Access Rules"
+        infoText="Valve schedules (VLV-101, VLV-102, VLV-103) and pump timing settings persist automatically. Normal User changes to Admin-configured settings trigger an override alert."
         right={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={eeprom?.status === 'SYNCED_EEPROM' ? 'green' : 'orange'} dot>
-              EEPROM v{eeprom?.configVersion ?? 1} ·{' '}
-              {eeprom?.status === 'SYNCED_EEPROM' ? 'Saved' : 'Queued'}
-            </Badge>
-            <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>
-              <ShieldCheck className="mr-1 h-3 w-3" />
-              {userTier}
-            </Badge>
-          </div>
+          <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>
+            <ShieldCheck className="mr-1 h-3 w-3" />
+            {userTier}
+          </Badge>
         }
       />
 
@@ -94,16 +86,10 @@ export const ValveSchedulesPage: React.FC = () => {
                   : 'border-transparent text-[#55625C] hover:bg-[#F6F8F6]'
               }`}
             >
-              {blk.blockCode} Block
-              {blk.systemId === 'BLK-CENTRAL' ? ' (HW Rig)' : ''}
+              {blk.blockCode}
             </button>
           ))}
         </div>
-
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#74817B]">
-          <Lock className="h-3.5 w-3.5 text-[#4E9B2A]" />
-          Last Admin Config: <strong className="text-[#26343A]">{auto.lastAdminEditor ?? 'System Manager'}</strong>
-        </span>
       </div>
 
       {/* Scheduled Valve Control Cards */}
@@ -220,20 +206,19 @@ export const ValveSchedulesPage: React.FC = () => {
       <section className="rounded-lg border border-[#D4E2CF] bg-white p-5">
         <div className="gsv-section-head -mx-5 -mt-5 flex flex-wrap items-center justify-between gap-3 rounded-t-[7px] px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <Timer className="h-4 w-4 text-[#4E9B2A]" />
+            <Timer className="h-4 w-4 text-[#2D6E15]" />
             <div>
               <h2 className="gsv-heading">
-                {activeScadaSystem.blockCode} Block · Combined WLC &amp; Pump Timing Engine
+                {activeScadaSystem.blockCode} · Combined WLC &amp; Pump Timing Engine
               </h2>
-              <p className="text-[11px] text-[#5E6D66]">
+              <p className="text-[11px] text-[#2F4C28]">
                 Active Control Status: {auto.lastAutoAction}
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-[#DCE5DA] bg-[#FAFBF9] px-2.5 py-1 font-mono text-[11px] text-[#26343A]">
-            <Cpu className="h-3.5 w-3.5 text-[#4E9B2A]" />
-            {activeScadaSystem.controllerTag} · IRL Relay {activeScadaSystem.irlRelayState}
-          </span>
+          <Badge tone={activeScadaSystem.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>
+            {activeScadaSystem.pumpState}
+          </Badge>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">

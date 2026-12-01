@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bell, ChevronRight, LogOut, Menu, Search, User } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
-import { DemoModeBanner } from '../ui/DemoModeBanner';
 
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Home Overview',
@@ -51,7 +50,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
   pageTitle = pageTitle ?? 'Workspace';
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-4 border-b border-[#C8DFBD] border-t-[3px] border-t-[#4E9B2A] bg-gradient-to-r from-white via-[#FCFEFB] to-[#F3F8F1] px-4 pt-[env(safe-area-inset-top)] sm:px-6">
+    <header className="sticky top-0 z-30 flex min-h-[82px] items-center justify-between gap-4 border-b border-[#A9CD9C] border-t-[4px] border-t-[#367B1B] bg-gradient-to-r from-white via-[#F3FAF0] to-[#E2F2DB] px-4 pt-[env(safe-area-inset-top)] sm:px-6">
       {/* Left: mobile menu + breadcrumbs */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <button
@@ -97,12 +96,8 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
         </nav>
       </div>
 
-      {/* Right: Demo tag, global search trigger, notifications, profile */}
+      {/* Right: global search trigger, notifications, profile */}
       <div className="flex shrink-0 items-center gap-2.5">
-        <div className="hidden xl:block">
-          <DemoModeBanner compact />
-        </div>
-
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
