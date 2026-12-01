@@ -154,13 +154,13 @@ export const HomePage: React.FC = () => {
       </div>
 
       {/* 5 Apartment Blocks Overview */}
-      <section className="rounded-lg border border-[#E3E9E4] bg-white p-4">
-        <div className="flex items-center justify-between border-b border-[#EEF2EE] pb-3">
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
+        <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold text-[#26343A]">
+            <h2 className="gsv-heading">
               Apartment Blocks Overview (5 Blocks · 10 Tanks)
             </h2>
-            <p className="text-[11px] text-[#74817B]">
+            <p className="text-[11px] text-[#5E6D66]">
               Click any block to open its live SCADA valves, motor relay, and floor pipes
             </p>
           </div>
@@ -213,13 +213,13 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* Home Section: Total Water Consumption of Each House by Block */}
-      <section className="rounded-lg border border-[#E3E9E4] bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF2EE] pb-3">
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
+        <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-t-[7px] px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold text-[#26343A]">
+            <h2 className="gsv-heading">
               Total Water Consumption by House ({usageBlock.blockCode} Block)
             </h2>
-            <p className="text-[11px] text-[#74817B]">
+            <p className="text-[11px] text-[#5E6D66]">
               Per-house cumulative liters, live flow rate, short-window usage, and quota cutoffs
             </p>
           </div>
@@ -294,13 +294,13 @@ export const HomePage: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left column: Scheduled Valves + Primary WLC Hardware */}
         <div className="space-y-6 lg:col-span-7">
-          <section className="rounded-lg border border-[#E3E9E4] bg-white">
-            <div className="flex items-center justify-between border-b border-[#E3E9E4] px-4 py-3">
+          <section className="rounded-lg border border-[#D4E2CF] bg-white">
+            <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
               <div>
-                <h2 className="text-sm font-semibold text-[#26343A]">
+                <h2 className="gsv-heading">
                   Scheduled Valve Control ({activeScadaSystem.blockCode} Block)
                 </h2>
-                <p className="text-[11px] text-[#74817B]">
+                <p className="text-[11px] text-[#5E6D66]">
                   VLV-101, VLV-102, VLV-103 schedules &amp; combined WLC relay interlock
                 </p>
               </div>
@@ -349,13 +349,13 @@ export const HomePage: React.FC = () => {
             </div>
           </section>
 
-          <section className="rounded-lg border border-[#E3E9E4] bg-white">
-            <div className="flex items-center justify-between border-b border-[#E3E9E4] px-4 py-3">
+          <section className="rounded-lg border border-[#D4E2CF] bg-white">
+            <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
               <div>
-                <h2 className="text-sm font-semibold text-[#26343A]">
+                <h2 className="gsv-heading">
                   Controller &amp; Hardware Inventory
                 </h2>
-                <p className="text-[11px] text-[#74817B]">
+                <p className="text-[11px] text-[#5E6D66]">
                   ESP32 Central Testbed &amp; Apartment Dual-Tank Skids
                 </p>
               </div>
@@ -400,11 +400,11 @@ export const HomePage: React.FC = () => {
 
         {/* Right column: Real Alerts + Recent Activity */}
         <div className="space-y-6 lg:col-span-5">
-          <section className="rounded-lg border border-[#E3E9E4] bg-white">
-            <div className="flex items-center justify-between border-b border-[#E3E9E4] px-4 py-3">
+          <section className="rounded-lg border border-[#D4E2CF] bg-white">
+            <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
               <div className="flex items-center gap-2">
                 <Bell className="h-4 w-4 text-[#D1602D]" />
-                <h2 className="text-sm font-semibold text-[#26343A]">Active Alerts Preview</h2>
+                <h2 className="gsv-heading">Active Alerts Preview</h2>
               </div>
               <Link
                 to="/alerts"
@@ -445,10 +445,10 @@ export const HomePage: React.FC = () => {
             </div>
           </section>
 
-          <section className="rounded-lg border border-[#E3E9E4] bg-white">
-            <div className="border-b border-[#E3E9E4] px-4 py-3">
-              <h2 className="text-sm font-semibold text-[#26343A]">Recent Controller Activity</h2>
-              <p className="text-[11px] text-[#74817B]">Live operator &amp; WLC system log</p>
+          <section className="rounded-lg border border-[#D4E2CF] bg-white">
+            <div className="gsv-section-head rounded-t-[7px] px-4 py-3">
+              <h2 className="gsv-heading">Recent Controller Activity</h2>
+              <p className="text-[11px] text-[#5E6D66]">Live operator &amp; WLC system log</p>
             </div>
             <div className="divide-y divide-[#EEF2EE]">
               {activities.slice(0, 6).map((act) => (

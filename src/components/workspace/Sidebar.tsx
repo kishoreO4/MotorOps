@@ -111,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
         {/* Top brand + collapse control */}
         <div
-          className={`flex h-14 items-center border-b border-[#E3E9E4] px-3 ${
+          className={`flex min-h-[68px] items-center border-b border-[#C8DFBD] border-t-[3px] border-t-[#4E9B2A] bg-gradient-to-r from-white/90 via-[#F3F9EF] to-[#E6F2DF]/75 px-3.5 ${
             collapsed ? 'justify-center' : 'justify-between'
           }`}
         >
@@ -230,7 +230,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           {navGroups.map((group) => (
             <div key={group.title}>
               {!collapsed && (
-                <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[#74817B]">
+                <p className="mb-2 rounded-md border-l-[3px] border-l-[#4E9B2A] bg-gradient-to-r from-[#D9ECD2] via-[#E5F2DF] to-transparent px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[#234817]">
                   {group.title}
                 </p>
               )}

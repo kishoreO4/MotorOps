@@ -67,11 +67,13 @@ export const SettingsPage: React.FC = () => {
         {/* Active Settings Form */}
         <form
           onSubmit={handleSave}
-          className="rounded-lg border border-[#E3E9E4] bg-white p-5 lg:col-span-9"
+          className="rounded-lg border border-[#D4E2CF] bg-white p-5 lg:col-span-9"
         >
           {activeTab === 'General' && (
             <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-[#26343A]">General Workspace</h2>
+              <div className="gsv-section-head -mx-5 -mt-5 mb-4 rounded-t-[7px] px-5 py-3">
+                <h2 className="gsv-heading">General Workspace</h2>
+              </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-[#26343A]">
@@ -131,7 +133,9 @@ export const SettingsPage: React.FC = () => {
 
           {activeTab === 'Appearance' && (
             <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-[#26343A]">Appearance &amp; Motion</h2>
+              <div className="gsv-section-head -mx-5 -mt-5 mb-4 rounded-t-[7px] px-5 py-3">
+                <h2 className="gsv-heading">Appearance &amp; Motion</h2>
+              </div>
               <p className="text-xs text-[#74817B]">
                 MotorOps enforces the Electrical Enterprises light theme across all operational
                 views for daylight industrial readability.
@@ -177,9 +181,11 @@ export const SettingsPage: React.FC = () => {
 
           {activeTab === 'Equipment' && (
             <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-[#26343A]">
-                Equipment &amp; Interlock Guardrails
-              </h2>
+              <div className="gsv-section-head -mx-5 -mt-5 mb-4 rounded-t-[7px] px-5 py-3">
+                <h2 className="gsv-heading">
+                  Equipment &amp; Interlock Guardrails
+                </h2>
+              </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-[#26343A]">
@@ -239,7 +245,9 @@ export const SettingsPage: React.FC = () => {
 
           {activeTab === 'Notifications' && (
             <div className="space-y-3">
-              <h2 className="text-sm font-semibold text-[#26343A]">Notification Preferences</h2>
+              <div className="gsv-section-head -mx-5 -mt-5 mb-4 rounded-t-[7px] px-5 py-3">
+                <h2 className="gsv-heading">Notification Preferences</h2>
+              </div>
               {[
                 {
                   key: 'notifyCriticalAlarms' as const,
@@ -280,9 +288,11 @@ export const SettingsPage: React.FC = () => {
 
           {activeTab === 'Integrations' && (
             <div className="space-y-4">
-              <h2 className="text-sm font-semibold text-[#26343A]">
-                Software Backend, Mobile Endpoint &amp; Hardware Bridge
-              </h2>
+              <div className="gsv-section-head -mx-5 -mt-5 mb-4 rounded-t-[7px] px-5 py-3">
+                <h2 className="gsv-heading">
+                  Software Backend, Mobile Endpoint &amp; Hardware Bridge
+                </h2>
+              </div>
               <p className="text-xs text-[#74817B]">
                 In standalone desktop downloads or iOS/Android mobile builds, point this URL to your
                 cloud API (<span className="font-mono">https://...</span>) or local Wi-Fi server

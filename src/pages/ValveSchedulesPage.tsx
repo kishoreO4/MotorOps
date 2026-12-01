@@ -200,15 +200,15 @@ export const ValveSchedulesPage: React.FC = () => {
       </div>
 
       {/* Combined WLC + Cyclic + Pump Schedule Control */}
-      <section className="rounded-lg border border-[#E3E9E4] bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF2EE] pb-3">
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-5">
+        <div className="gsv-section-head -mx-5 -mt-5 flex flex-wrap items-center justify-between gap-3 rounded-t-[7px] px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Timer className="h-4 w-4 text-[#4E9B2A]" />
             <div>
-              <h2 className="text-sm font-semibold text-[#26343A]">
+              <h2 className="gsv-heading">
                 {activeScadaSystem.blockCode} Block · Combined WLC &amp; Pump Timing Engine
               </h2>
-              <p className="text-[11px] text-[#74817B]">
+              <p className="text-[11px] text-[#5E6D66]">
                 Active Control Status: {auto.lastAutoAction}
               </p>
             </div>

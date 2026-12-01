@@ -51,7 +51,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
   pageTitle = pageTitle ?? 'Workspace';
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-4 border-b border-[#DCE5DA] border-t-[3px] border-t-[#4E9B2A] bg-white px-4 pt-[env(safe-area-inset-top)] sm:px-6">
+    <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-4 border-b border-[#C8DFBD] border-t-[3px] border-t-[#4E9B2A] bg-gradient-to-r from-white via-[#FCFEFB] to-[#F3F8F1] px-4 pt-[env(safe-area-inset-top)] sm:px-6">
       {/* Left: mobile menu + breadcrumbs */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <button

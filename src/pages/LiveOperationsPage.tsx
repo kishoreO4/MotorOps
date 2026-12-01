@@ -471,11 +471,11 @@ export const LiveOperationsPage: React.FC = () => {
       />
 
       {/* Block Energy Monitoring Section */}
-      <section className="rounded-lg border border-[#E3E9E4] bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EEF2EE] pb-3">
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
+        <div className="gsv-section-head -mx-4 -mt-4 mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
           <div className="flex items-center gap-2">
             <Zap className="h-4 w-4 text-[#4E9B2A]" />
-            <h2 className="text-sm font-semibold text-[#1E2B30]">
+            <h2 className="gsv-heading">
               Energy — {activeScadaSystem.blockCode} Block
             </h2>
             <InfoTip
@@ -544,10 +544,10 @@ export const LiveOperationsPage: React.FC = () => {
       {/* Lower Row: Live Trend Chart + Automatic Control Logic & Sensor Health */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Live Trend Chart */}
-        <section className="rounded-lg border border-[#E3E9E4] bg-white p-4 lg:col-span-7">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-7">
+          <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-[#1E2B30]">
+              <h2 className="gsv-heading">
                 Live Tank Levels &amp; Power Trend
               </h2>
               <InfoTip
@@ -600,11 +600,11 @@ export const LiveOperationsPage: React.FC = () => {
         </section>
 
         {/* Automatic Motor Control + Combined Timing Modes & IRL Relay Sync */}
-        <section className="rounded-lg border border-[#E3E9E4] bg-white p-4 lg:col-span-5 space-y-3.5">
-          <div className="flex items-center justify-between border-b border-[#EEF2EE] pb-3">
+        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-5 space-y-3.5">
+          <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
             <div className="flex items-center gap-2">
               <Sliders className="h-4 w-4 text-[#4E9B2A]" />
-              <h2 className="text-sm font-semibold text-[#1E2B30]">
+              <h2 className="gsv-heading">
                 Timing &amp; IRL Relay
               </h2>
               <InfoTip
@@ -871,11 +871,11 @@ export const LiveOperationsPage: React.FC = () => {
       </div>
 
       {/* Valve Operations & Full Telemetry Snapshot Log */}
-      <section className="rounded-lg border border-[#E3E9E4] bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E9E4] px-4 py-3">
+      <section className="rounded-lg border border-[#D4E2CF] bg-white">
+        <div className="gsv-section-head flex flex-wrap items-center justify-between gap-3 rounded-t-[7px] px-4 py-3">
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-[#4E9B2A]" />
-            <h2 className="text-sm font-semibold text-[#1E2B30]">
+            <h2 className="gsv-heading">
               Valve Snapshot Log
             </h2>
             <InfoTip

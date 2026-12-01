@@ -217,13 +217,13 @@ export const AnalyticsPage: React.FC = () => {
       </div>
 
       {/* Live Measured Time-Series Chart */}
-      <section className="rounded-lg border border-[#E3E9E4] bg-white p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-5">
+        <div className="gsv-section-head -mx-5 -mt-5 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-semibold text-[#26343A]">
+            <h2 className="gsv-heading">
               {activeBlock.blockCode} Block — Live Measured Trend
             </h2>
-            <p className="text-[11px] text-[#74817B]">
+            <p className="text-[11px] text-[#5E6D66]">
               Appended directly from actual tick / ESP32 hardware telemetry packets (zero random noise)
             </p>
           </div>
@@ -244,13 +244,15 @@ export const AnalyticsPage: React.FC = () => {
 
       {/* Block-to-Block Water & Energy Comparison */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className="rounded-lg border border-[#E3E9E4] bg-white p-5 lg:col-span-6">
-          <h2 className="text-sm font-semibold text-[#26343A]">
-            Water Consumption Across 5 Blocks (Liters)
-          </h2>
-          <p className="mb-4 text-[11px] text-[#74817B]">
-            Actual sum of the 5 houses inside each block
-          </p>
+        <section className="rounded-lg border border-[#D4E2CF] bg-white p-5 lg:col-span-6">
+          <div className="gsv-section-head -mx-5 -mt-5 mb-4 rounded-t-[7px] px-5 py-3.5">
+            <h2 className="gsv-heading">
+              Water Consumption Across 5 Blocks (Liters)
+            </h2>
+            <p className="text-[11px] text-[#5E6D66]">
+              Actual sum of the 5 houses inside each block
+            </p>
+          </div>
           <div className="h-[240px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={blockComparisonData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
@@ -271,13 +273,15 @@ export const AnalyticsPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="rounded-lg border border-[#E3E9E4] bg-white p-5 lg:col-span-6">
-          <h2 className="text-sm font-semibold text-[#26343A]">
-            {activeBlock.blockCode} Block · House Consumption Breakdown
-          </h2>
-          <p className="mb-4 text-[11px] text-[#74817B]">
-            Comparing cumulative liters and short-window limit compliance per house
-          </p>
+        <section className="rounded-lg border border-[#D4E2CF] bg-white p-5 lg:col-span-6">
+          <div className="gsv-section-head -mx-5 -mt-5 mb-4 rounded-t-[7px] px-5 py-3.5">
+            <h2 className="gsv-heading">
+              {activeBlock.blockCode} Block · House Consumption Breakdown
+            </h2>
+            <p className="text-[11px] text-[#5E6D66]">
+              Comparing cumulative liters and short-window limit compliance per house
+            </p>
+          </div>
           <div className="space-y-3">
             {activeBlock.destinationTank.floorUsers.map((house) => {
               const barPct = Math.min(100, Math.round((house.dailyLiters / 1200) * 100));

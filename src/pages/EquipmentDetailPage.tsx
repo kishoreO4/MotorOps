@@ -84,9 +84,9 @@ export const EquipmentDetailPage: React.FC = () => {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Simulated Metrics */}
-        <section className="rounded-lg border border-[#E3E9E4] bg-white p-4 lg:col-span-7">
-          <div className="flex items-center justify-between border-b border-[#EEF2EE] pb-3">
-            <h2 className="text-sm font-semibold text-[#26343A]">Live Telemetry Snapshot</h2>
+        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-7">
+          <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
+            <h2 className="gsv-heading">Live Telemetry Snapshot</h2>
             <Badge tone="yellow">SIMULATED</Badge>
           </div>
 
@@ -106,11 +106,11 @@ export const EquipmentDetailPage: React.FC = () => {
         </section>
 
         {/* Nameplate Specifications */}
-        <section className="rounded-lg border border-[#E3E9E4] bg-white p-4 lg:col-span-5">
-          <h2 className="border-b border-[#EEF2EE] pb-3 text-sm font-semibold text-[#26343A]">
-            Asset Specifications
-          </h2>
-          <dl className="mt-3 space-y-2.5 text-xs">
+        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-5">
+          <div className="gsv-section-head -mx-4 -mt-4 mb-3 rounded-t-[7px] px-4 py-3">
+            <h2 className="gsv-heading">Asset Specifications</h2>
+          </div>
+          <dl className="space-y-2.5 text-xs">
             <div className="flex justify-between">
               <dt className="text-[#74817B]">Manufacturer</dt>
               <dd className="font-medium text-[#26343A]">{item.specs.manufacturer}</dd>
@@ -152,9 +152,9 @@ export const EquipmentDetailPage: React.FC = () => {
       </div>
 
       {/* Equipment Alarms */}
-      <section className="rounded-lg border border-[#E3E9E4] bg-white">
-        <div className="border-b border-[#E3E9E4] px-4 py-3">
-          <h2 className="text-sm font-semibold text-[#26343A]">Equipment Alarm History</h2>
+      <section className="rounded-lg border border-[#D4E2CF] bg-white">
+        <div className="gsv-section-head rounded-t-[7px] px-4 py-3">
+          <h2 className="gsv-heading">Equipment Alarm History</h2>
         </div>
         {relatedAlarms.length === 0 ? (
           <div className="px-4 py-6 text-xs text-[#74817B]">

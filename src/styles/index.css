@@ -49,6 +49,19 @@
   background: linear-gradient(180deg, #FFFFFF 0%, #F9FCF8 100%);
 }
 
+.gsv-section-head {
+  border-bottom: 1px solid #CFE2C8;
+  border-left: 4px solid #4E9B2A;
+  background: linear-gradient(90deg, #EAF5E4 0%, #F4FAF0 55%, #FFFFFF 100%);
+}
+
+.gsv-heading {
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #1B2A2F;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

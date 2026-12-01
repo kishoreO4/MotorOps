@@ -104,13 +104,13 @@ export const EnergyMonitoringPage: React.FC = () => {
       </div>
 
       {/* Block Energy Bar Chart */}
-      <section className="rounded-lg border border-[#E3E9E4] bg-white p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-5">
+        <div className="gsv-section-head -mx-5 -mt-5 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-semibold text-[#26343A]">
+            <h2 className="gsv-heading">
               Daily Energy Consumption by Apartment Block (kWh)
             </h2>
-            <p className="text-[11px] text-[#74817B]">
+            <p className="text-[11px] text-[#5E6D66]">
               Comparing Block North, South, East, West, and Central pump loads
             </p>
           </div>
@@ -147,9 +147,9 @@ export const EnergyMonitoringPage: React.FC = () => {
       </section>
 
       {/* Per-Block Detailed Electrical & Energy Table */}
-      <section className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
-        <div className="border-b border-[#E3E9E4] px-4 py-3">
-          <h2 className="text-sm font-semibold text-[#26343A]">
+      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white">
+        <div className="gsv-section-head px-4 py-3">
+          <h2 className="gsv-heading">
             Block-by-Block Electrical &amp; Energy Breakdown
           </h2>
         </div>
