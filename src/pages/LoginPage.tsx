@@ -1,10 +1,24 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Lock, Shield, User, UserPlus } from 'lucide-react';
+import { Lock, Play, Shield, User, UserPlus } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
 import { BrandMark } from '../components/workspace/BrandMark';
+
+interface LastUserHint {
+  username?: string;
+  userTier?: 'Admin' | 'User';
+}
+
+function readLastUser(): LastUserHint | null {
+  try {
+    const raw = window.localStorage.getItem('motorops_last_user');
+    return raw ? (JSON.parse(raw) as LastUserHint) : null;
+  } catch {
+    return null;
+  }
+}
 
 export const LoginPage: React.FC = () => {
   const { signInWithCredentials, registerAccount } = useApp();
@@ -14,6 +28,38 @@ export const LoginPage: React.FC = () => {
   const [accountType, setAccountType] = useState<'User' | 'Admin'>('User');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const lastUser = useMemo(() => readLastUser(), []);
+  const typedName = name.trim();
+  const activeGreetingName = typedName || lastUser?.username || '';
+
+  const loginTitle =
+    authTab === 'login'
+      ? activeGreetingName
+        ? `Welcome back, ${activeGreetingName}`
+        : 'Welcome back'
+      : typedName
+        ? `Welcome, ${typedName}`
+        : 'Create your account';
+
+  const loginSubtitle = useMemo(() => {
+    if (authTab === 'register') {
+      return accountType === 'Admin'
+        ? 'Setting up an Admin / Manager workspace account'
+        : 'Setting up a Normal User workspace account';
+    }
+    const lower = activeGreetingName.toLowerCase();
+    if (lower === 'manager' || (!typedName && lastUser?.userTier === 'Admin')) {
+      return 'Admin / Manager access · Apartment water & pump control';
+    }
+    if (lower === 'resident' || (!typedName && lastUser?.userTier === 'User')) {
+      return 'Operator access · Apartment water & pump control';
+    }
+    if (typedName) {
+      return `Signing in as ${typedName} · MotorOps workspace`;
+    }
+    return 'Apartment water level & pump control';
+  }, [accountType, activeGreetingName, authTab, lastUser?.userTier, typedName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,6 +77,18 @@ export const LoginPage: React.FC = () => {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    setError('');
+    setSubmitting(true);
+    try {
+      await signInWithCredentials('manager', 'admin123');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Demo login failed.');
     } finally {
       setSubmitting(false);
     }
@@ -90,12 +148,10 @@ export const LoginPage: React.FC = () => {
             </div>
 
             <div className="mt-4">
-              <h1 className="text-lg font-bold tracking-tight text-[#1E2B30]">
-                {authTab === 'login' ? 'Welcome back' : 'Create your account'}
+              <h1 className="text-lg font-extrabold tracking-tight text-[#142611]">
+                {loginTitle}
               </h1>
-              <p className="mt-0.5 text-xs text-[#66756F]">
-                Apartment water level &amp; pump control
-              </p>
+              <p className="mt-0.5 text-xs font-medium text-[#55685C]">{loginSubtitle}</p>
             </div>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
@@ -182,6 +238,18 @@ export const LoginPage: React.FC = () => {
                   : authTab === 'login'
                     ? 'Sign In'
                     : 'Create Account & Sign In'}
+              </Button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={submitting}
+                onClick={() => void handleDemoLogin()}
+                className="w-full"
+              >
+                <Play className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                Demo Login
               </Button>
             </form>
           </div>

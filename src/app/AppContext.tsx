@@ -43,6 +43,21 @@ export type ValveRole = 'suction' | 'discharge' | 'outlet';
 export type BackendConnectionStatus = 'connecting' | 'connected' | 'offline';
 
 const AUTH_STORAGE_KEY = 'motorops_gsv_auth_user';
+const LAST_USER_STORAGE_KEY = 'motorops_last_user';
+
+function saveLastUser(user: AuthUser) {
+  try {
+    window.localStorage.setItem(
+      LAST_USER_STORAGE_KEY,
+      JSON.stringify({
+        username: user.username,
+        userTier: resolveUserTier(user),
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function resolveUserTier(user: AuthUser | null): 'Admin' | 'User' {
   if (!user) return 'User';
@@ -526,6 +541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           userTier: resolveUserTier(res.user),
         };
         setCurrentUser(normalized);
+        saveLastUser(normalized);
         try {
           window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
         } catch {
@@ -576,6 +592,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         setBackendStatus('offline');
         setCurrentUser(offlineUser);
+        saveLastUser(offlineUser);
         try {
           window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(offlineUser));
         } catch {
@@ -604,6 +621,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           userTier: resolveUserTier(res.user),
         };
         setCurrentUser(normalized);
+        saveLastUser(normalized);
         try {
           window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
         } catch {
@@ -640,6 +658,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         setBackendStatus('offline');
         setCurrentUser(offlineUser);
+        saveLastUser(offlineUser);
         try {
           window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(offlineUser));
         } catch {
