@@ -4,7 +4,7 @@ import { useApp } from '../app/AppContext';
 import { getApiBaseUrl, setApiBaseUrlOverride } from '../services/apiClient';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 
 type SettingsSection = 'General' | 'Appearance' | 'Equipment' | 'Notifications' | 'Integrations';
 
@@ -30,19 +30,18 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
-
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E3E9E4] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">
-            Workspace Settings
-          </h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Prototype settings stored in your active browser session only.
-          </p>
-        </div>
-        <Badge tone="neutral">Frontend Prototype</Badge>
-      </div>
+      <PageHeader
+        eyebrow="Preferences"
+        title="Settings"
+        subtitle="Workspace defaults, guardrails, and backend endpoint."
+        infoTitle="Endpoint & Persistence"
+        infoText="General & threshold settings sync to the backend. Use Integrations to point mobile or remote clients to a custom LAN or HTTPS backend URL."
+        right={
+          <Badge tone={backendStatus === 'connected' ? 'green' : 'neutral'} dot>
+            {backendStatus === 'connected' ? 'Synced' : 'Local'}
+          </Badge>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Section Tabs */}

@@ -3,7 +3,7 @@ import { Clock, Cpu, Lock, ShieldCheck, Timer } from 'lucide-react';
 import { useApp, type ValveRole } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { TimingMode, ValveSchedulesConfig } from '../types/domain';
 
@@ -41,30 +41,27 @@ export const ValveSchedulesPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
       <HomeExtensionNav />
 
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E3E9E4] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">
-            Scheduled Valve Control &amp; WLC Timers
-          </h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Configure automatic open/close schedules for VLV-101, VLV-102, and VLV-103 plus combined
-            WLC pump timing rules. Settings persist to ESP32 EEPROM.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={eeprom?.status === 'SYNCED_EEPROM' ? 'green' : 'orange'} dot>
-            EEPROM v{eeprom?.configVersion ?? 1} ·{' '}
-            {eeprom?.status === 'SYNCED_EEPROM' ? 'Saved in Flash' : 'Queued for ESP32'}
-          </Badge>
-          <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>
-            <ShieldCheck className="mr-1 h-3 w-3" />
-            {userTier} Mode
-          </Badge>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Home · Schedules"
+        title="Scheduled Valves & WLC"
+        subtitle="Automatic valve open/close windows and pump timing modes."
+        infoTitle="ESP32 EEPROM & Role Rules"
+        infoText="Valve schedules (VLV-101, VLV-102, VLV-103) and pump timing settings automatically sync to ESP32 NVS Flash so they survive power cuts. Normal User changes to Admin settings trigger an override alert."
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={eeprom?.status === 'SYNCED_EEPROM' ? 'green' : 'orange'} dot>
+              EEPROM v{eeprom?.configVersion ?? 1} ·{' '}
+              {eeprom?.status === 'SYNCED_EEPROM' ? 'Saved' : 'Queued'}
+            </Badge>
+            <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>
+              <ShieldCheck className="mr-1 h-3 w-3" />
+              {userTier}
+            </Badge>
+          </div>
+        }
+      />
 
       {/* Block Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E3E9E4] bg-white p-3">

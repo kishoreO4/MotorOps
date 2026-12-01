@@ -3,7 +3,7 @@ import { Check, CheckCheck, Droplets, Search, ShieldAlert } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 import type { AlarmCategory, AlarmStatus } from '../types/domain';
 
 export const AlertsPage: React.FC = () => {
@@ -32,25 +32,21 @@ export const AlertsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
-
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E3E9E4] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">
-            Alerts &amp; Warnings
-          </h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Real event-only alerts: (1) excess house water consumption in a short period / quota
-            cutoff, and (2) normal user changes to settings configured by Admin / Manager.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-xs">
-          <Badge tone={activeCount > 0 ? 'orange' : 'green'} dot>
-            {activeCount} Active
-          </Badge>
-          <Badge tone="neutral">{ackCount} Acknowledged</Badge>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Monitoring"
+        title="Alerts & Warnings"
+        subtitle="Event-driven water burst & Admin override alerts."
+        infoTitle="Alert Generation Policy"
+        infoText="MotorOps generates zero fake alerts. Alerts trigger only when: (1) a house exceeds its short-period water burst limit / reaches cutoff, or (2) a Normal User changes an Admin/Manager setting."
+        right={
+          <div className="flex items-center gap-2 text-xs">
+            <Badge tone={activeCount > 0 ? 'orange' : 'green'} dot>
+              {activeCount} Active
+            </Badge>
+            <Badge tone="neutral">{ackCount} Acknowledged</Badge>
+          </div>
+        }
+      />
 
       {/* Filter Bar & Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E3E9E4] bg-white p-3">

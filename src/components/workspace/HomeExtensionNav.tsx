@@ -60,10 +60,6 @@ export const HomeExtensionNav: React.FC = () => {
       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DCE5DA] bg-white/95 px-2.5 py-2 shadow-[0_1px_2px_rgba(38,52,58,0.04)]"
     >
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[#74817B]">
-          Home
-        </span>
-        <span className="text-[#CFD8D1]">/</span>
         {tabs.map((tab) => {
           const Icon = tab.icon;
           return (
@@ -108,10 +104,6 @@ export const HomeExtensionNav: React.FC = () => {
           );
         })}
       </div>
-
-      <span className="hidden px-2 text-[11px] text-[#74817B] xl:inline">
-        WLC System Extensions · Blocks, Quotas &amp; Valve Schedules
-      </span>
     </div>
   );
 };

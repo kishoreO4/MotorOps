@@ -11,7 +11,7 @@ import {
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 export const WaterUsagePage: React.FC = () => {
@@ -57,26 +57,23 @@ export const WaterUsagePage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
       <HomeExtensionNav />
 
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E3E9E4] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">
-            House Water Usage, Short-Burst Limits &amp; Cutoffs
-          </h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Cumulative consumption across all 5 blocks (25 houses). Exceeding 120 L in a short window
-            issues a report, assigns a quota cap, and shuts off water once reached.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={cutoffCount > 0 ? 'red' : 'green'} dot>
-            {cutoffCount} House Cutoffs Active
-          </Badge>
-          <Badge tone="neutral">{userTier} Session</Badge>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Home · Quotas"
+        title="House Usage & Limits"
+        subtitle="Cumulative water usage across 5 blocks (25 houses)."
+        infoTitle="Short-Period Excess & Cutoff Rule"
+        infoText="If any house exceeds 120 L within a short monitoring burst, an Excess Usage Notice report is generated, a hard cap is assigned, and water supply cuts off (0 L/min) once reached."
+        right={
+          <div className="flex items-center gap-2">
+            <Badge tone={cutoffCount > 0 ? 'red' : 'green'} dot>
+              {cutoffCount} Cutoffs
+            </Badge>
+            <Badge tone="neutral">{userTier}</Badge>
+          </div>
+        }
+      />
 
       {/* Measured Water Summary KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

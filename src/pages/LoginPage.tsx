@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Lock, Shield, ShieldCheck, User, UserPlus, Zap } from 'lucide-react';
+import { Lock, Shield, User, UserPlus } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Button } from '../components/ui/Button';
+import { InfoTip } from '../components/ui/InfoTip';
 import { BrandMark } from '../components/workspace/BrandMark';
 
 export const LoginPage: React.FC = () => {
@@ -52,189 +53,181 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="gsv-bg-gradient flex min-h-[100dvh] flex-col justify-between px-4 py-8 text-[#26343A]">
-      <div className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center">
+    <div className="gsv-bg-gradient flex min-h-[100dvh] flex-col justify-between px-4 py-8 text-[#1E2B30]">
+      <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center">
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="rounded-xl border border-[#DCE5DA] bg-white p-6 shadow-sm"
+          className="overflow-hidden rounded-2xl border border-[#C8DFBD] bg-gradient-to-b from-white via-[#FCFDFB] to-[#F3F9F0] shadow-[0_12px_32px_rgba(38,52,58,0.09)]"
         >
-          {/* Uploaded Shield Logo Header */}
-          <div className="flex items-center justify-between border-b border-[#EEF2EE] pb-4">
+          {/* Highlighted Brand Header Bar */}
+          <div className="flex items-center justify-between border-b border-[#DCE9D6] bg-gradient-to-r from-[#EBF5E6] via-[#F4FAF0] to-white px-6 py-4">
             <BrandMark size="lg" />
-            <span className="rounded border border-[#C8DFBD] bg-[#EAF4E4] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#3C7B1F]">
-              JWT + SCRYPT
-            </span>
+            <InfoTip
+              align="right"
+              title="MotorOps Accounts"
+              content="Sign in with your account or create one. Demo credentials: resident / user123 (Normal User) or manager / admin123 (Admin)."
+            />
           </div>
 
-          {/* Sign In / Create Account Tabs */}
-          <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-lg border border-[#DCE3DD] bg-[#F6F8F6] p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab('login');
-                setError('');
-              }}
-              className={`rounded-md py-1.5 text-xs font-semibold transition-all ${
-                authTab === 'login'
-                  ? 'bg-white text-[#26343A] shadow-xs border border-[#C8DFBD]'
-                  : 'text-[#74817B] hover:text-[#26343A]'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab('register');
-                setError('');
-              }}
-              className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-xs font-semibold transition-all ${
-                authTab === 'register'
-                  ? 'bg-white text-[#26343A] shadow-xs border border-[#C8DFBD]'
-                  : 'text-[#74817B] hover:text-[#26343A]'
-              }`}
-            >
-              <UserPlus className="h-3.5 w-3.5 text-[#4E9B2A]" />
-              Create Account
-            </button>
-          </div>
+          <div className="p-6">
+            {/* Sign In / Create Account Tabs */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#D4E2CE] bg-[#F2F7F0] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('login');
+                  setError('');
+                }}
+                className={`rounded-md py-1.5 text-xs font-semibold transition-all ${
+                  authTab === 'login'
+                    ? 'bg-gradient-to-b from-white to-[#F7FBF5] text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
+                    : 'text-[#66756F] hover:text-[#1E2B30]'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('register');
+                  setError('');
+                }}
+                className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-xs font-semibold transition-all ${
+                  authTab === 'register'
+                    ? 'bg-gradient-to-b from-white to-[#F7FBF5] text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
+                    : 'text-[#66756F] hover:text-[#1E2B30]'
+                }`}
+              >
+                <UserPlus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                Create Account
+              </button>
+            </div>
 
-          <div className="mt-4">
-            <h1 className="text-base font-semibold text-[#26343A]">
-              {authTab === 'login' ? 'Sign in to MotorOps' : 'Create MotorOps Account'}
-            </h1>
-            <p className="mt-1 text-xs text-[#74817B]">
-              Manage apartment block water tanks, scheduled valves, house consumption limits, and
-              ESP32 pump controls.
-            </p>
-          </div>
+            <div className="mt-4">
+              <h1 className="text-lg font-bold tracking-tight text-[#1E2B30]">
+                {authTab === 'login' ? 'Welcome back' : 'Create your account'}
+              </h1>
+              <p className="mt-0.5 text-xs text-[#66756F]">
+                Apartment water level &amp; pump control
+              </p>
+            </div>
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
-            {authTab === 'register' && (
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+              {authTab === 'register' && (
+                <div>
+                  <span className="block text-xs font-medium text-[#1E2B30]">Account Role</span>
+                  <div className="mt-1 grid grid-cols-2 gap-2 rounded-lg border border-[#D4E2CE] bg-[#F2F7F0] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setAccountType('User')}
+                      className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
+                        accountType === 'User'
+                          ? 'bg-white text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
+                          : 'text-[#66756F] hover:text-[#1E2B30]'
+                      }`}
+                    >
+                      <User className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                      Normal User
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAccountType('Admin')}
+                      className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
+                        accountType === 'Admin'
+                          ? 'bg-white text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
+                          : 'text-[#66756F] hover:text-[#1E2B30]'
+                      }`}
+                    >
+                      <Shield className="h-3.5 w-3.5 text-[#D1602D]" />
+                      Admin / Manager
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div>
-                <span className="block text-xs font-medium text-[#26343A]">Account Role</span>
-                <div className="mt-1 grid grid-cols-2 gap-2 rounded-lg border border-[#DCE3DD] bg-[#F6F8F6] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setAccountType('User')}
-                    className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
-                      accountType === 'User'
-                        ? 'bg-white text-[#26343A] shadow-xs border border-[#C8DFBD]'
-                        : 'text-[#74817B] hover:text-[#26343A]'
-                    }`}
-                  >
-                    <User className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                    Normal User
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAccountType('Admin')}
-                    className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
-                      accountType === 'Admin'
-                        ? 'bg-white text-[#26343A] shadow-xs border border-[#C8DFBD]'
-                        : 'text-[#74817B] hover:text-[#26343A]'
-                    }`}
-                  >
-                    <Shield className="h-3.5 w-3.5 text-[#D1602D]" />
-                    Admin / Manager
-                  </button>
+                <label htmlFor="login-name" className="block text-xs font-medium text-[#1E2B30]">
+                  Username
+                </label>
+                <div className="relative mt-1">
+                  <User className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+                  <input
+                    id="login-name"
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Enter username"
+                    autoComplete="username"
+                    className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
+                  />
                 </div>
               </div>
-            )}
 
-            <div>
-              <label htmlFor="login-name" className="block text-xs font-medium text-[#26343A]">
-                Username
-              </label>
-              <div className="relative mt-1">
-                <User className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
-                <input
-                  id="login-name"
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={authTab === 'login' ? 'resident or manager' : 'Choose a username'}
-                  autoComplete="username"
-                  className="h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] pl-8 pr-3 text-xs text-[#26343A] placeholder:text-[#74817B] focus:border-[#4E9B2A] focus:outline-none"
-                />
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="block text-xs font-medium text-[#1E2B30]"
+                >
+                  Password
+                </label>
+                <div className="relative mt-1">
+                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+                  <input
+                    id="login-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password"
+                    autoComplete={authTab === 'login' ? 'current-password' : 'new-password'}
+                    className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
+                  />
+                </div>
               </div>
-            </div>
 
-            <div>
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-medium text-[#26343A]"
-              >
-                Password
-              </label>
-              <div className="relative mt-1">
-                <Lock className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
-                <input
-                  id="login-password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password (min 4 chars)"
-                  autoComplete={authTab === 'login' ? 'current-password' : 'new-password'}
-                  className="h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] pl-8 pr-3 text-xs text-[#26343A] placeholder:text-[#74817B] focus:border-[#4E9B2A] focus:outline-none"
-                />
-              </div>
-            </div>
+              {error && (
+                <div className="rounded-lg border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
+                  {error}
+                </div>
+              )}
 
-            {error && (
-              <div className="rounded-md border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
-                {error}
-              </div>
-            )}
-
-            <Button type="submit" variant="primary" className="w-full" disabled={submitting}>
-              {submitting
-                ? 'Authenticating…'
-                : authTab === 'login'
-                  ? 'Sign In'
-                  : 'Create Account & Sign In'}
-            </Button>
-
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void handleQuickDemo('User')}
-                className="w-full"
-              >
-                Demo: Normal User
+              <Button type="submit" variant="primary" className="w-full" disabled={submitting}>
+                {submitting
+                  ? 'Signing in…'
+                  : authTab === 'login'
+                    ? 'Sign In'
+                    : 'Create Account & Sign In'}
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void handleQuickDemo('Admin')}
-                className="w-full"
-              >
-                Demo: Admin
-              </Button>
-            </div>
-          </form>
 
-          <div className="mt-4 flex items-center justify-between rounded-md border border-[#FCEFE8] bg-[#FCEFE8]/60 px-3 py-2 text-[11px] text-[#8A3B1B]">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <Zap className="h-3.5 w-3.5 text-[#D1602D]" />
-              resident/user123 · manager/admin123
-            </span>
-            <span className="inline-flex items-center gap-1 font-mono text-[10px]">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#4E9B2A]" />
-              VERIFIED
-            </span>
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => void handleQuickDemo('User')}
+                  className="w-full"
+                >
+                  Demo: User
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => void handleQuickDemo('Admin')}
+                  className="w-full"
+                >
+                  Demo: Admin
+                </Button>
+              </div>
+            </form>
           </div>
         </motion.div>
       </div>
 
-      <p className="text-center text-[11px] text-[#74817B]">
+      <p className="text-center text-[11px] text-[#66756F]">
         MotorOps · GSV Electrical Enterprises
       </p>
     </div>

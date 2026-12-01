@@ -12,7 +12,7 @@ import {
 import { useApp } from '../app/AppContext';
 import { TelemetryChart } from '../components/charts/TelemetryChart';
 import { Badge } from '../components/ui/Badge';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 
 type MetricChoice = 'levels' | 'electrical' | 'flow';
 
@@ -109,27 +109,21 @@ export const AnalyticsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
-
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E3E9E4] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">
-            Water &amp; Energy Analytics
-          </h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            100% derived from live measured / deterministic values: tank volume calculations, pump
-            specific energy, and house consumption vs quota limits.
-          </p>
-        </div>
-        <Badge
-          tone={activeBlock.dataSource === 'LIVE_HARDWARE' ? 'green' : 'neutral'}
-          dot
-        >
-          {activeBlock.dataSource === 'LIVE_HARDWARE'
-            ? 'LIVE HARDWARE STREAM'
-            : 'DETERMINISTIC MEASURED LOG'}
-        </Badge>
-      </div>
+      <PageHeader
+        eyebrow="Telemetry"
+        title="Water & Energy Analytics"
+        subtitle="Measured block usage, storage reserves, and pumping efficiency."
+        infoTitle="How Analytics Are Computed"
+        infoText="Every chart and metric derives deterministically from tank volumes, motor electrical load (√3·V·I·PF), specific energy (kWh per 1,000 L), and active house meters."
+        right={
+          <Badge
+            tone={activeBlock.dataSource === 'LIVE_HARDWARE' ? 'green' : 'neutral'}
+            dot
+          >
+            {activeBlock.dataSource === 'LIVE_HARDWARE' ? 'LIVE HARDWARE' : 'MEASURED STREAM'}
+          </Badge>
+        }
+      />
 
       {/* Calculated Complex KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

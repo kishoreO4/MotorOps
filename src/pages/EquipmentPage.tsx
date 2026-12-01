@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Search } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { EquipmentStatus, EquipmentType } from '../types/domain';
 
@@ -38,22 +38,20 @@ export const EquipmentPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
       <HomeExtensionNav />
 
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">
-            Equipment Inventory
-          </h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Home workspace extension · Motors, centrifugal pumps, tank systems, and ESP32 field controllers registered in this workspace.
-          </p>
-        </div>
-        <span className="font-mono text-xs text-[#74817B]">
-          {filtered.length} of {equipment.length} assets
-        </span>
-      </div>
+      <PageHeader
+        eyebrow="Home · Assets"
+        title="Equipment & Nodes"
+        subtitle="Controllers, pumps, motors, and block tank systems."
+        infoTitle="Hardware Registry"
+        infoText="Central Block holds the primary ESP32 hardware testbed (CTRL-C-01). Click Inspect on any asset for live telemetry and electrical specs."
+        right={
+          <span className="font-mono text-xs font-medium text-[#55625C]">
+            {filtered.length} / {equipment.length} assets
+          </span>
+        }
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E3E9E4] bg-white p-3">

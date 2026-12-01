@@ -13,7 +13,7 @@ import {
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 function getGreeting(): string {
@@ -59,49 +59,37 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <DemoModeBanner />
       <HomeExtensionNav />
 
-      {/* Header & Primary Action */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E3E9E4] pb-5">
-        <div>
-          <p className="text-xs font-medium text-[#74817B]">
-            {selectedFacility.name} · {userTier} Access
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#26343A]">
-            {greeting}, {currentUser?.username ?? currentUser?.operatorId ?? 'User'}
-          </h1>
-          <p className="mt-1 text-sm text-[#74817B]">
-            Real-time deterministic monitoring active ({activeScadaSystem.supplyVoltageVolts} V ·{' '}
-            {activeScadaSystem.motorCurrentAmps.toFixed(1)} A ·{' '}
-            <span className="font-medium text-[#26343A]">
-              {activeScadaSystem.motorPowerKw.toFixed(2)} kW
-            </span>
-            ).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link to="/water-usage">
-            <Button variant="secondary">
-              <Droplets className="h-4 w-4 text-[#4E9B2A]" />
-              House Quotas
-            </Button>
-          </Link>
-          <Link to="/schedules">
-            <Button variant="secondary">
-              <Clock className="h-4 w-4 text-[#55625C]" />
-              Valve Schedules
-            </Button>
-          </Link>
-          <Link to="/operations">
-            <Button variant="primary">
-              <Activity className="h-4 w-4" />
-              Open Live SCADA
-            </Button>
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow={`${selectedFacility.name} · ${userTier}`}
+        title={`${greeting}, ${currentUser?.username ?? currentUser?.operatorId ?? 'User'}`}
+        subtitle={`Active Telemetry: ${activeScadaSystem.supplyVoltageVolts} V · ${activeScadaSystem.motorCurrentAmps.toFixed(1)} A · ${activeScadaSystem.motorPowerKw.toFixed(2)} kW`}
+        infoTitle="Complex Telemetry & Control Overview"
+        infoText="Tracks 5 apartment blocks (10 tanks, 25 houses). Data is computed deterministically or ingested live from Central Block's ESP32 hardware controller."
+        right={
+          <>
+            <Link to="/water-usage">
+              <Button variant="secondary" size="sm">
+                <Droplets className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                Quotas
+              </Button>
+            </Link>
+            <Link to="/schedules">
+              <Button variant="secondary" size="sm">
+                <Clock className="h-3.5 w-3.5 text-[#55625C]" />
+                Schedules
+              </Button>
+            </Link>
+            <Link to="/operations">
+              <Button variant="primary" size="sm">
+                <Activity className="h-3.5 w-3.5" />
+                Live SCADA
+              </Button>
+            </Link>
+          </>
+        }
+      />
 
       {/* 4 Measured Complex KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

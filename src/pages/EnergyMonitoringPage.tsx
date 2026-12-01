@@ -19,7 +19,7 @@ import {
 } from 'recharts';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 
 export const EnergyMonitoringPage: React.FC = () => {
   const { scadaSystems, setSelectedSystemId } = useApp();
@@ -41,22 +41,18 @@ export const EnergyMonitoringPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
-
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E3E9E4] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">
-            Energy Monitoring
-          </h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Real-time motor power, voltage/current load, and cumulative energy consumption across
-            all 5 apartment blocks (10 tanks).
-          </p>
-        </div>
-        <Badge tone="green" dot>
-          5 Blocks · {blocks.filter((b) => b.pumpState === 'RUNNING').length} Motors Energized
-        </Badge>
-      </div>
+      <PageHeader
+        eyebrow="Power & Billing"
+        title="Energy Monitoring"
+        subtitle="Real-time load & kWh across 5 blocks (10 tanks)."
+        infoTitle="Power & Cost Calculations"
+        infoText="Active Power = √3 × Voltage × Current × PF / 1000. Daily energy integrates runtime kWh continuously and estimates billing @ ₹8.50 / kWh."
+        right={
+          <Badge tone="green" dot>
+            {blocks.filter((b) => b.pumpState === 'RUNNING').length} / {blocks.length} Motors Running
+          </Badge>
+        }
+      />
 
       {/* Complex-wide Energy KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

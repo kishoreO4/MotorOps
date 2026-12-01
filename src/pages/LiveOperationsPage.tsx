@@ -25,8 +25,9 @@ import { TelemetryChart } from '../components/charts/TelemetryChart';
 import { WaterSystemDiagram } from '../components/tanks/WaterSystemDiagram';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { InfoTip } from '../components/ui/InfoTip';
 import { Modal } from '../components/ui/Modal';
+import { PageHeader } from '../components/ui/PageHeader';
 
 export const LiveOperationsPage: React.FC = () => {
   const {
@@ -144,18 +145,35 @@ export const LiveOperationsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
-
-      {/* 5-Block Apartment Selector Strip (10 Tanks Total · Central Block = HW Testbed) */}
-      <div className="rounded-lg border border-[#DCE5DA] bg-white p-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#26343A]">
-            <Building2 className="h-4 w-4 text-[#4E9B2A]" />
-            <span>Apartment House Sections (5 Blocks · 10 Large Tanks)</span>
+      <PageHeader
+        eyebrow={`${activeScadaSystem.blockCode} Block · Dual-Tank SCADA`}
+        title="Live Operations"
+        subtitle="Interactive valves, motor relay, tank levels, and ESP32 timing sync."
+        infoTitle="UI Valves ↔ IRL Relay & EEPROM"
+        infoText="Hover or click valves (VLV-101/102/103) and pump motor directly on the schematic. UI valves combine with WLC/Cyclic/Schedule timers to drive Central Block's IRL relay and save to ESP32 EEPROM."
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={activeScadaSystem.irlRelayState === 'ON' ? 'green' : 'neutral'} dot>
+              IRL Relay: {activeScadaSystem.irlRelayState}
+            </Badge>
+            <Badge tone={activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'green' : 'orange'}>
+              {activeScadaSystem.systemId === 'BLK-CENTRAL' ? 'HW Testbed' : `${activeScadaSystem.blockCode}`}
+            </Badge>
           </div>
-          <span className="rounded-md bg-[#FCEFE8] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#B04B20]">
-            Real Hardware Testbed: Block Central
-          </span>
+        }
+      />
+
+      {/* 5-Block Apartment Selector Strip */}
+      <div className="rounded-xl border border-[#DCE5DA] bg-gradient-to-b from-white to-[#F8FBF7] p-3.5 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#1E2B30]">
+            <Building2 className="h-4 w-4 text-[#4E9B2A]" />
+            <span>Apartment Blocks (5 Blocks · 10 Tanks)</span>
+            <InfoTip
+              title="Hardware Testbed Assignment"
+              content="Central Block (BLK-CENTRAL) is connected to the physical ESP32 hardware rig; other blocks run deterministic software telemetry."
+            />
+          </div>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
           {systemList.map((sys) => {
@@ -457,14 +475,13 @@ export const LiveOperationsPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EEF2EE] pb-3">
           <div className="flex items-center gap-2">
             <Zap className="h-4 w-4 text-[#4E9B2A]" />
-            <div>
-              <h2 className="text-sm font-semibold text-[#26343A]">
-                Energy Monitoring — Block {activeScadaSystem.blockCode}
-              </h2>
-              <p className="text-[11px] text-[#74817B]">
-                Live power quality, cumulative kWh consumption, and runtime tracking
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold text-[#1E2B30]">
+              Energy — {activeScadaSystem.blockCode} Block
+            </h2>
+            <InfoTip
+              title="Block Energy Tracking"
+              content="Live power factor, cumulative kWh consumption, and today's pump runtime."
+            />
           </div>
           <Link
             to="/energy"
@@ -529,13 +546,14 @@ export const LiveOperationsPage: React.FC = () => {
         {/* Live Trend Chart */}
         <section className="rounded-lg border border-[#E3E9E4] bg-white p-4 lg:col-span-7">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-[#26343A]">
-                Live Tank Levels &amp; Motor Power Trend (Simulated)
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-[#1E2B30]">
+                Live Tank Levels &amp; Power Trend
               </h2>
-              <p className="text-[11px] text-[#74817B]">
-                Real-time simulated water levels (%) and motor active power (kW)
-              </p>
+              <InfoTip
+                title="Live Telemetry Chart"
+                content="Plots Ground Tank (%), Roof Tank (%), and Motor Active Power (kW) on every tick."
+              />
             </div>
             <div className="flex flex-wrap items-center gap-3 text-[11px]">
               <span className="flex items-center gap-1.5 text-[#26343A]">
@@ -586,14 +604,13 @@ export const LiveOperationsPage: React.FC = () => {
           <div className="flex items-center justify-between border-b border-[#EEF2EE] pb-3">
             <div className="flex items-center gap-2">
               <Sliders className="h-4 w-4 text-[#4E9B2A]" />
-              <div>
-                <h2 className="text-sm font-semibold text-[#26343A]">
-                  Combined Timing &amp; IRL Relay Control
-                </h2>
-                <p className="text-[10.5px] text-[#74817B]">
-                  UI valves + seniors&apos; WLC, Cyclic &amp; Schedule timings → IRL Motor Relay
-                </p>
-              </div>
+              <h2 className="text-sm font-semibold text-[#1E2B30]">
+                Timing &amp; IRL Relay
+              </h2>
+              <InfoTip
+                title="Combined Timing Engine"
+                content="Combines UI valves (VLV-101/102/103) with WLC level cutoffs, Cyclic run/rest timers, or Daily Schedules to drive the ESP32 motor relay and EEPROM."
+              />
             </div>
             <Badge
               tone={activeScadaSystem.irlRelayState === 'ON' ? 'green' : 'red'}
@@ -858,15 +875,13 @@ export const LiveOperationsPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E9E4] px-4 py-3">
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-[#4E9B2A]" />
-            <div>
-              <h2 className="text-sm font-semibold text-[#26343A]">
-                Valve Operations &amp; Snapshot Log
-              </h2>
-              <p className="text-[11px] text-[#74817B]">
-                Captures tank levels, voltage, current, power, pump state, and all valve positions
-                at the exact moment a valve is opened or closed.
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold text-[#1E2B30]">
+              Valve Snapshot Log
+            </h2>
+            <InfoTip
+              title="Valve Event Snapshots"
+              content="Records tank levels, voltage, current, power, pump state, and all valve states at the exact moment a valve is toggled."
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

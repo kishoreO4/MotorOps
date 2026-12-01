@@ -25,9 +25,9 @@
   html,
   body {
     font-family: var(--font-sans);
-    background: linear-gradient(145deg, #F3F9EF 0%, #E7F3E1 50%, #DCECD5 100%);
+    background: linear-gradient(145deg, #EEF6EA 0%, #DFEFE0 48%, #CFE4CE 100%);
     background-attachment: fixed;
-    color: #26343A;
+    color: #1E2B30;
     min-height: 100%;
     min-height: 100dvh;
     overflow-x: clip;
@@ -42,7 +42,11 @@
 }
 
 .gsv-bg-gradient {
-  background: linear-gradient(145deg, #F3F9EF 0%, #E7F3E1 50%, #DCECD5 100%);
+  background: linear-gradient(145deg, #EEF6EA 0%, #DFEFE0 48%, #CFE4CE 100%);
+}
+
+.gsv-surface-gradient {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F9FCF8 100%);
 }
 
 .tabular-nums {

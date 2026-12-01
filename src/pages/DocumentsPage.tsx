@@ -3,8 +3,8 @@ import { FileText } from 'lucide-react';
 import { DEMO_DOCUMENTS } from '../data/demoData';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
 import { Modal } from '../components/ui/Modal';
+import { PageHeader } from '../components/ui/PageHeader';
 import type { DocumentItem } from '../types/domain';
 
 export const DocumentsPage: React.FC = () => {
@@ -21,29 +21,25 @@ export const DocumentsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
-
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">Documents</h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Engineering manuals, P&amp;ID references, wiring schedules, and SOPs (demo placeholders).
-          </p>
-        </div>
-
-        <select
-          aria-label="Filter documents by category"
-          value={category}
-          onChange={(e) => setCategory(e.target.value as 'ALL' | DocumentItem['category'])}
-          className="h-8 rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-        >
-          <option value="ALL">All Categories</option>
-          <option value="Wiring & P&ID">Wiring &amp; P&amp;ID</option>
-          <option value="SOP">SOP</option>
-          <option value="Technical Drawing">Technical Drawing</option>
-          <option value="Manual">Manual</option>
-        </select>
-      </div>
+      <PageHeader
+        eyebrow="Reference"
+        title="Documents & SOPs"
+        subtitle="Wiring diagrams, quota policy, and ESP32 guides."
+        right={
+          <select
+            aria-label="Filter documents by category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as 'ALL' | DocumentItem['category'])}
+            className="h-8 rounded-md border border-[#C8DFBD] bg-white px-2.5 text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          >
+            <option value="ALL">All Categories</option>
+            <option value="Wiring & P&ID">Wiring &amp; P&amp;ID</option>
+            <option value="SOP">SOP</option>
+            <option value="Technical Drawing">Technical Drawing</option>
+            <option value="Manual">Manual</option>
+          </select>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {filtered.map((doc) => (

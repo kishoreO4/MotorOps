@@ -3,7 +3,7 @@ import { Download, FileWarning } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
+import { PageHeader } from '../components/ui/PageHeader';
 import type { ReportItem } from '../types/domain';
 
 export const ReportsPage: React.FC = () => {
@@ -52,22 +52,18 @@ export const ReportsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
-
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E3E9E4] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#26343A]">
-            Water Quota Reports &amp; Balance Logs
-          </h1>
-          <p className="mt-1 text-xs text-[#74817B]">
-            Houses receive an automated notice report when short-period consumption exceeds 120 L,
-            along with live complex balance CSV exports.
-          </p>
-        </div>
-        <Badge tone={noticeReports.length > 0 ? 'orange' : 'green'} dot>
-          {noticeReports.length} Excess Usage Notices
-        </Badge>
-      </div>
+      <PageHeader
+        eyebrow="Records"
+        title="Quota Reports & Balance Logs"
+        subtitle="Violation notices & exportable CSV balances."
+        infoTitle="Automated Violation Reports"
+        infoText="When a house draws >120 L inside a short period, an Excess Usage Notice is created automatically here with burst volume and assigned cutoff cap."
+        right={
+          <Badge tone={noticeReports.length > 0 ? 'orange' : 'green'} dot>
+            {noticeReports.length} Excess Notices
+          </Badge>
+        }
+      />
 
       <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
         <table className="w-full border-collapse text-left text-xs">

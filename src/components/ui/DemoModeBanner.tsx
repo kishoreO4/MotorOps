@@ -1,6 +1,7 @@
 import React from 'react';
 import { Radio, Server } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
+import { InfoTip } from './InfoTip';
 
 interface DemoModeBannerProps {
   compact?: boolean;
@@ -9,54 +10,41 @@ interface DemoModeBannerProps {
 export const DemoModeBanner: React.FC<DemoModeBannerProps> = ({ compact = false }) => {
   const { backendStatus, hardwareConnected } = useApp();
 
-  if (hardwareConnected) {
-    if (compact) {
-      return (
-        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#C8DFBD] bg-[#EAF4E4] px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-[#3C7B1F]">
-          <Radio className="h-3 w-3 text-[#4E9B2A]" />
-          LIVE HARDWARE CONNECTED
-        </span>
-      );
-    }
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#C8DFBD] bg-[#EAF4E4] px-3.5 py-2 text-xs text-[#2B5A16]">
-        <div className="flex items-center gap-2">
-          <Radio className="h-3.5 w-3.5 shrink-0 text-[#4E9B2A]" />
-          <span className="font-mono text-[11px] font-semibold tracking-wide">
-            LIVE HARDWARE CONNECTED
-          </span>
-          <span>Receiving real-time electrical &amp; level telemetry from field controller.</span>
-        </div>
-      </div>
-    );
-  }
+  // Only render the compact Topbar indicator + clickable (i) info popover;
+  // full-width banners on every page are removed for a cleaner, uncluttered UI.
+  if (!compact) return null;
 
-  if (compact) {
+  if (hardwareConnected) {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#DDE4A8] bg-[#F5F8E1] px-2 py-0.5 font-mono text-[10px] font-medium tracking-wide text-[#5B6910]">
-        <Server className="h-3 w-3 text-[#4E9B2A]" />
-        {backendStatus === 'connected'
-          ? 'BACKEND LIVE · AWAITING HARDWARE'
-          : 'LOCAL FALLBACK · SIMULATED'}
-      </span>
+      <div className="inline-flex items-center gap-1.5">
+        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#C8DFBD] bg-gradient-to-r from-[#EAF4E4] to-[#F4FAF0] px-2.5 py-1 font-mono text-[10px] font-semibold tracking-wide text-[#3C7B1F]">
+          <Radio className="h-3 w-3 text-[#4E9B2A]" />
+          LIVE HARDWARE
+        </span>
+        <InfoTip
+          align="right"
+          title="Live ESP32 Hardware Connected"
+          content="Receiving live voltage, current, level, and EEPROM acknowledgement telemetry from Central Block hardware."
+        />
+      </div>
     );
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#DDE4A8] bg-[#F5F8E1]/90 px-3.5 py-2 text-xs text-[#4B570E]">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[11px] font-semibold tracking-wide">
-          <Server className="h-3.5 w-3.5 shrink-0 text-[#4E9B2A]" />
-          {backendStatus === 'connected'
-            ? 'BACKEND CONNECTED — SIMULATED HARDWARE STREAM'
-            : 'DEMO MODE — SIMULATED DATA'}
-        </span>
-        <span className="text-[#5C681B]">
-          {backendStatus === 'connected'
-            ? 'Frontend & Backend synced over WebSocket; ready for hardware telemetry at POST /api/hardware/telemetry.'
-            : 'Backend offline; running local frontend fallback simulation.'}
-        </span>
-      </div>
+    <div className="inline-flex items-center gap-1.5">
+      <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#D4E2CE] bg-gradient-to-r from-[#F4FAF0] to-white px-2.5 py-1 font-mono text-[10px] font-medium tracking-wide text-[#3C6825]">
+        <Server className="h-3 w-3 text-[#4E9B2A]" />
+        {backendStatus === 'connected' ? 'SYSTEM LIVE' : 'OFFLINE MODE'}
+      </span>
+      <InfoTip
+        align="right"
+        title={backendStatus === 'connected' ? 'Backend Synced (Simulated)' : 'Standalone Fallback'}
+        content={
+          backendStatus === 'connected'
+            ? 'Frontend & Backend synced over WebSocket. Ready for ESP32 packets at POST /api/hardware/telemetry.'
+            : 'Backend server unreachable; running local simulation fallback.'
+        }
+      />
     </div>
   );
 };
