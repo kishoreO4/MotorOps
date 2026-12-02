@@ -135,6 +135,7 @@ interface AppContextValue {
   pairWifiDevice: (params: {
     ssid: string;
     apPassword?: string;
+    authentication?: string;
     systemId?: string;
     houseId?: string;
     scope?: 'BLOCK' | 'HOUSE';
@@ -1178,6 +1179,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (params: {
       ssid: string;
       apPassword?: string;
+      authentication?: string;
       systemId?: string;
       houseId?: string;
       scope?: 'BLOCK' | 'HOUSE';
@@ -1192,7 +1194,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }>('/api/hardware/wifi-pair', {
         method: 'POST',
         body: JSON.stringify(params),
-        timeoutMs: 18000,
+        timeoutMs: 30000,
       });
       if (res.system) {
         setScadaSystems((prev) => ({ ...prev, [res.system!.systemId]: res.system! }));

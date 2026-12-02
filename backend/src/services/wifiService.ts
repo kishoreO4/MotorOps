@@ -53,9 +53,10 @@ export interface WifiDriver {
   ensureWifiEnabled(): Promise<{ enabled: boolean; message: string; openedSettings?: boolean }>;
   scanMotorOpsAps(): Promise<ScannedApDevice[]>;
   scanRouterNetworks?: () => Promise<RouterNetworkSummary[]>;
+  scanRouterNetworksFast?: () => Promise<RouterNetworkSummary[]>;
   resolveMdnsHost?: (mdnsHost: string) => Promise<string | null>;
-  connectToAp(ssid: string, password?: string): Promise<void>;
-  fetchApInfo(gatewayUrl?: string): Promise<EspApInfoResponse>;
+  connectToAp(ssid: string, password?: string, authentication?: string): Promise<void>;
+  fetchApInfo(gatewayUrl?: string, attempts?: number): Promise<EspApInfoResponse>;
   sendRouterCredentials(
     payload: {
       ssid: string;
@@ -98,7 +99,7 @@ function detectLanServerUrl(port: number): string {
   return candidates[0] ? `http://${candidates[0]}:${port}` : `http://localhost:${port}`;
 }
 
-function buildWlanProfileXml(ssid: string, password?: string): string {
+function buildWlanProfileXml(ssid: string, password?: string, authentication?: string): string {
   const escaped = escapeXml(ssid);
   const hexSsid = Buffer.from(ssid, 'utf8').toString('hex').toUpperCase();
   if (!password) {
@@ -125,6 +126,7 @@ function buildWlanProfileXml(ssid: string, password?: string): string {
 </WLANProfile>`;
   }
 
+  const authType = /wpa3/i.test(authentication ?? '') ? 'WPA3SAE' : 'WPA2PSK';
   return `<?xml version="1.0"?>
 <WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
   <name>${escaped}</name>
@@ -139,7 +141,7 @@ function buildWlanProfileXml(ssid: string, password?: string): string {
   <MSM>
     <security>
       <authEncryption>
-        <authentication>WPA2PSK</authentication>
+        <authentication>${authType}</authentication>
         <encryption>AES</encryption>
         <useOneX>false</useOneX>
       </authEncryption>
@@ -549,6 +551,18 @@ export class WindowsWifiDriver implements WifiDriver {
     }
   }
 
+  public async scanRouterNetworksFast(): Promise<RouterNetworkSummary[]> {
+    if (!this.isWin) return [];
+    try {
+      const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
+        timeout: 4000,
+      });
+      return parseRouterNetworks(stdout);
+    } catch {
+      return [];
+    }
+  }
+
   public async scanRouterNetworks(): Promise<RouterNetworkSummary[]> {
     if (!this.isWin) return [];
     const liveList = await this.scanLiveWinRtNetworks();
@@ -568,14 +582,7 @@ export class WindowsWifiDriver implements WifiDriver {
       return Array.from(bySsid.values()).sort((a, b) => b.signalPct - a.signalPct);
     }
 
-    try {
-      const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
-        timeout: 7000,
-      });
-      return parseRouterNetworks(stdout);
-    } catch {
-      return [];
-    }
+    return this.scanRouterNetworksFast();
   }
 
   public async resolveMdnsHost(mdnsHost: string): Promise<string | null> {
@@ -588,32 +595,50 @@ export class WindowsWifiDriver implements WifiDriver {
     }
   }
 
-  public async connectToAp(ssid: string, password?: string): Promise<void> {
+  public async connectToAp(ssid: string, password?: string, authentication?: string): Promise<void> {
     if (!this.isWin) {
       throw new Error('SoftAP switching is supported only on a Windows host.');
     }
     if (!ssid || ssid.length > 32) {
       throw new Error('Invalid Wi-Fi SSID.');
     }
+
+    const cur = await this.getWifiStatus(4000);
+    if (cur.connectedSsid === ssid) {
+      return;
+    }
+
     const xmlPath = path.join(os.tmpdir(), `motorops-ap-${Date.now()}.xml`);
     try {
-      fs.writeFileSync(xmlPath, buildWlanProfileXml(ssid, password), 'utf8');
-      await execFileAsync('netsh', ['wlan', 'add', 'profile', `filename=${xmlPath}`, 'user=current'], {
-        timeout: 6000,
-      });
+      if (password || /open/i.test(authentication ?? '') || !cur.connectedSsid) {
+        fs.writeFileSync(xmlPath, buildWlanProfileXml(ssid, password, authentication), 'utf8');
+        await execFileAsync('netsh', ['wlan', 'add', 'profile', `filename=${xmlPath}`, 'user=current'], {
+          timeout: 6000,
+        });
+      }
       await execFileAsync('netsh', ['wlan', 'connect', `name=${ssid}`, `ssid=${ssid}`], {
         timeout: 8000,
       });
+
+      // Wait briefly for Windows WLAN interface to confirm association
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        const st = await this.getWifiStatus(4000);
+        if (st.connectedSsid === ssid) {
+          return;
+        }
+      }
+      throw new Error(`Could not connect to "${ssid}". Check the Wi-Fi password and signal, then try again.`);
     } finally {
       fs.rmSync(xmlPath, { force: true });
     }
   }
 
-  public async fetchApInfo(gatewayUrl = DEFAULT_ESP_AP_GATEWAY): Promise<EspApInfoResponse> {
+  public async fetchApInfo(gatewayUrl = DEFAULT_ESP_AP_GATEWAY, attempts = 5): Promise<EspApInfoResponse> {
     let lastErr: unknown;
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1500);
+      const timer = setTimeout(() => controller.abort(), 1400);
       try {
         const res = await fetch(`${gatewayUrl}/info`, { signal: controller.signal });
         if (res.ok) {
@@ -625,7 +650,9 @@ export class WindowsWifiDriver implements WifiDriver {
       } finally {
         clearTimeout(timer);
       }
-      await new Promise((r) => setTimeout(r, 900));
+      if (attempt < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 700));
+      }
     }
     throw new Error(
       `Joined Wi-Fi AP, but could not reach controller at ${gatewayUrl}/info (${

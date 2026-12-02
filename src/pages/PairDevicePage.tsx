@@ -139,6 +139,9 @@ export const PairDevicePage: React.FC = () => {
   const [scanProgress, setScanProgress] = useState(0);
   const [scanSecondsLeft, setScanSecondsLeft] = useState(15);
   const [confirmPairAp, setConfirmPairAp] = useState<ScannedApDevice | null>(null);
+  const [devicePassword, setDevicePassword] = useState('');
+  const [showDevicePass, setShowDevicePass] = useState(false);
+  const [pairModalError, setPairModalError] = useState('');
   const [step, setStep] = useState<ProvisionStep>('discover');
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingSsid, setPairingSsid] = useState<string | null>(null);
@@ -294,30 +297,57 @@ export const PairDevicePage: React.FC = () => {
     await runDeviceScan();
   };
 
+  const openConfirmPair = (ap: ScannedApDevice) => {
+    setConfirmPairAp(ap);
+    setDevicePassword('');
+    setShowDevicePass(false);
+    setPairModalError('');
+  };
+
   const handleStartApPairing = async (ap: ScannedApDevice) => {
     if (userTier === 'User' && (!effectiveSystemId || !effectiveHouseId)) {
-      setError('Please connect your account to your Block & House above before pairing a device.');
+      setPairModalError('Please connect your account to your Block & House above before pairing a device.');
+      return;
+    }
+    const needsPassword =
+      !/^open$/i.test(ap.authentication) && wifiStatus?.connectedSsid !== ap.ssid;
+    if (needsPassword && !devicePassword.trim()) {
+      setPairModalError('Enter the Wi-Fi password to connect to this device.');
       return;
     }
     setPairingBusy(true);
     setPairingSsid(ap.ssid);
     setError('');
+    setPairModalError('');
     try {
       const res = await pairWifiDevice({
         ssid: ap.ssid,
+        apPassword: devicePassword || undefined,
+        authentication: ap.authentication,
         systemId: effectiveSystemId || undefined,
         houseId: targetScope === 'HOUSE' ? effectiveHouseId || undefined : undefined,
         scope: userTier === 'Admin' ? targetScope : 'HOUSE',
       });
       setConfirmPairAp(null);
+      setDevicePassword('');
+      const fallbackRouters: RouterNetworkSummary[] =
+        res.routerNetworks && res.routerNetworks.length > 0
+          ? res.routerNetworks
+          : scannedAps
+              .filter((item) => item.ssid !== res.apSsid)
+              .map((item) => ({
+                ssid: item.ssid,
+                signalPct: item.signalPct,
+                authentication: item.authentication,
+              }));
       setPairedInfo({
         apSsid: res.apSsid,
         previousSsid: res.previousSsid,
         lanServerUrl: res.lanServerUrl,
         device: res.device,
-        routerNetworks: res.routerNetworks ?? [],
+        routerNetworks: fallbackRouters,
       });
-      setRouterSsid(res.previousSsid ?? res.routerNetworks?.[0]?.ssid ?? '');
+      setRouterSsid(res.previousSsid ?? fallbackRouters[0]?.ssid ?? '');
       setServerUrl(res.lanServerUrl);
       setStep('configure_router');
       pushToast({
@@ -326,7 +356,8 @@ export const PairDevicePage: React.FC = () => {
         variant: 'success',
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : `Failed to pair with ${ap.ssid}.`);
+      const msg = err instanceof Error ? err.message : `Failed to pair with ${ap.ssid}.`;
+      setPairModalError(msg);
     } finally {
       setPairingBusy(false);
       setPairingSsid(null);
@@ -600,7 +631,7 @@ export const PairDevicePage: React.FC = () => {
                         initial={{ scale: 0, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         transition={{ type: 'spring', stiffness: 280, damping: 18 }}
-                        onClick={() => setConfirmPairAp(ap)}
+                        onClick={() => openConfirmPair(ap)}
                         style={{ left: `${leftPct}%`, top: `${topPct}%` }}
                         title={`Tap to pair ${ap.ssid}`}
                         className="group absolute z-20 -translate-x-1/2 -translate-y-1/2 focus:outline-none"
@@ -642,7 +673,7 @@ export const PairDevicePage: React.FC = () => {
                         <button
                           key={ap.ssid}
                           type="button"
-                          onClick={() => setConfirmPairAp(ap)}
+                          onClick={() => openConfirmPair(ap)}
                           className="flex items-center gap-3 rounded-lg border border-[#C8DFBD] bg-white px-3 py-2.5 text-left shadow-xs transition hover:border-[#4E9B2A]"
                         >
                           <DeviceLogoBadge ssid={ap.ssid} size="sm" />
@@ -824,7 +855,7 @@ export const PairDevicePage: React.FC = () => {
                         key={ap.ssid}
                         type="button"
                         disabled={pairingBusy}
-                        onClick={() => setConfirmPairAp(ap)}
+                        onClick={() => openConfirmPair(ap)}
                         className="group flex items-center gap-3 rounded-lg border border-[#D4E2CF] bg-white p-3 text-left shadow-xs transition hover:border-[#4E9B2A] hover:bg-[#F8FCF6]"
                       >
                         <DeviceLogoBadge
@@ -983,11 +1014,14 @@ export const PairDevicePage: React.FC = () => {
         </p>
       </Modal>
 
-      {/* Pair This Device Confirmation Modal (after clicking M device icon) */}
+      {/* Pair This Device Confirmation Modal */}
       <Modal
         open={Boolean(confirmPairAp)}
         onClose={() => {
-          if (!pairingBusy) setConfirmPairAp(null);
+          if (!pairingBusy) {
+            setConfirmPairAp(null);
+            setPairModalError('');
+          }
         }}
         title="Pair this device?"
         footer={
@@ -996,7 +1030,10 @@ export const PairDevicePage: React.FC = () => {
               variant="secondary"
               size="sm"
               disabled={pairingBusy}
-              onClick={() => setConfirmPairAp(null)}
+              onClick={() => {
+                setConfirmPairAp(null);
+                setPairModalError('');
+              }}
             >
               Cancel
             </Button>
@@ -1014,15 +1051,64 @@ export const PairDevicePage: React.FC = () => {
         }
       >
         {confirmPairAp && (
-          <div className="flex items-center gap-3 rounded-lg border border-[#D4E2CF] bg-[#F8FCF6] p-3">
-            <DeviceLogoBadge ssid={confirmPairAp.ssid} size="lg" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-[#1E2B30]">{confirmPairAp.ssid}</p>
-              <p className="mt-0.5 text-xs text-[#55625C]">
-                {confirmPairAp.signalPct}% signal
-              </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleStartApPairing(confirmPairAp);
+            }}
+            className="space-y-3"
+          >
+            <div className="flex items-center gap-3 rounded-lg border border-[#D4E2CF] bg-[#F8FCF6] p-3">
+              <DeviceLogoBadge ssid={confirmPairAp.ssid} size="lg" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold text-[#1E2B30]">{confirmPairAp.ssid}</p>
+                <p className="mt-0.5 text-xs text-[#55625C]">
+                  {confirmPairAp.signalPct}% signal · {confirmPairAp.authentication}
+                </p>
+              </div>
             </div>
-          </div>
+
+            {!/^open$/i.test(confirmPairAp.authentication) &&
+              wifiStatus?.connectedSsid !== confirmPairAp.ssid && (
+                <div>
+                  <label
+                    htmlFor="pair-device-password"
+                    className="block text-xs font-medium text-[#1E2B30]"
+                  >
+                    Wi-Fi Password
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      id="pair-device-password"
+                      type={showDevicePass ? 'text' : 'password'}
+                      autoFocus
+                      value={devicePassword}
+                      onChange={(e) => setDevicePassword(e.target.value)}
+                      placeholder={`Enter password for ${confirmPairAp.ssid}`}
+                      className="h-9 w-full rounded-md border border-[#DCE3DD] bg-white pl-3 pr-9 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowDevicePass((v) => !v)}
+                      aria-label={showDevicePass ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#74817B] hover:text-[#26343A]"
+                    >
+                      {showDevicePass ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+            {pairModalError && (
+              <div className="rounded-md border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
+                {pairModalError}
+              </div>
+            )}
+          </form>
         )}
       </Modal>
 
