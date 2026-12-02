@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -60,6 +60,7 @@ export const PairDevicePage: React.FC = () => {
     discoveredEsps,
     scannedAps,
     wifiStatus,
+    refreshWifiStatus,
     enableWifiRadio,
     scanWifiDevices,
     scanForEsps,
@@ -82,9 +83,11 @@ export const PairDevicePage: React.FC = () => {
   );
   const [targetHouseId, setTargetHouseId] = useState(currentUser?.assignedHouseId || '');
 
-  // Flow states: Permission confirm -> 10s Radar scanning -> M icon confirm -> AP Paired -> Router config -> Completed
+  // Flow states: Permission confirm (only if Wi-Fi off) -> 10s Radar scanning -> M icon confirm -> AP Paired -> Router config -> Completed
   const SCAN_DURATION_MS = 10000;
   const [wifiConfirmOpen, setWifiConfirmOpen] = useState(false);
+  const [checkingWifi, setCheckingWifi] = useState(false);
+  const [enablingWifi, setEnablingWifi] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [scanSecondsLeft, setScanSecondsLeft] = useState(10);
@@ -113,9 +116,29 @@ export const PairDevicePage: React.FC = () => {
   // Pin assignment & guide modal state
   const [searchParams, setSearchParams] = useSearchParams();
   const [routerPreviewOpen, setRouterPreviewOpen] = useState(false);
+  const [showGuideSignal, setShowGuideSignal] = useState(() => {
+    try {
+      return (
+        window.localStorage.getItem('motorops_router_setup_hint_dismissed') !== '1' &&
+        searchParams.get('example') !== 'router'
+      );
+    } catch {
+      return false;
+    }
+  });
   const [pinModalDevice, setPinModalDevice] = useState<DiscoveredEspDevice | null>(null);
   const [pinDraft, setPinDraft] = useState<PinAssignment[]>([]);
   const [savingPins, setSavingPins] = useState(false);
+
+  useEffect(() => {
+    void refreshWifiStatus();
+  }, [refreshWifiStatus]);
+
+  useEffect(() => {
+    const syncDismiss = () => setShowGuideSignal(false);
+    window.addEventListener('motorops:router-guide-opened', syncDismiss);
+    return () => window.removeEventListener('motorops:router-guide-opened', syncDismiss);
+  }, []);
 
   const showExampleFromUrl = searchParams.get('example') === 'router';
   const isRouterModalOpen = routerPreviewOpen || showExampleFromUrl;
@@ -126,6 +149,17 @@ export const PairDevicePage: React.FC = () => {
     }
   };
 
+  const openRouterGuide = () => {
+    setShowGuideSignal(false);
+    try {
+      window.localStorage.setItem('motorops_router_setup_hint_dismissed', '1');
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new Event('motorops:router-guide-opened'));
+    setRouterPreviewOpen(true);
+  };
+
   const effectiveSystemId =
     userTier === 'Admin'
       ? targetSystemId || blocks[0]?.systemId || ''
@@ -134,21 +168,7 @@ export const PairDevicePage: React.FC = () => {
     userTier === 'Admin' ? targetHouseId : currentUser?.assignedHouseId || '';
   const selectedBlock = scadaSystems[effectiveSystemId];
 
-  const handleConfirmAndScan = async () => {
-    setError('');
-    try {
-      const radioRes = await enableWifiRadio();
-      setWifiConfirmOpen(false);
-      if (!radioRes.enabled) {
-        setError(radioRes.message);
-        return;
-      }
-    } catch (err) {
-      setWifiConfirmOpen(false);
-      setError(err instanceof Error ? err.message : 'Could not enable Wi-Fi on this device.');
-      return;
-    }
-
+  const runDeviceScan = async () => {
     setScanning(true);
     setScanProgress(0);
     setScanSecondsLeft(10);
@@ -190,6 +210,43 @@ export const PairDevicePage: React.FC = () => {
       setScanProgress(100);
       setScanning(false);
     }
+  };
+
+  const handleScanClick = async () => {
+    setError('');
+    setCheckingWifi(true);
+    try {
+      const liveStatus = await refreshWifiStatus();
+      if (liveStatus?.radioOn) {
+        setCheckingWifi(false);
+        await runDeviceScan();
+        return;
+      }
+    } finally {
+      setCheckingWifi(false);
+    }
+    setWifiConfirmOpen(true);
+  };
+
+  const handleConfirmAndScan = async () => {
+    setError('');
+    setEnablingWifi(true);
+    try {
+      const radioRes = await enableWifiRadio();
+      setWifiConfirmOpen(false);
+      if (!radioRes.enabled) {
+        setError(radioRes.message);
+        return;
+      }
+    } catch (err) {
+      setWifiConfirmOpen(false);
+      setError(err instanceof Error ? err.message : 'Could not enable Wi-Fi on this device.');
+      return;
+    } finally {
+      setEnablingWifi(false);
+    }
+
+    await runDeviceScan();
   };
 
   const handleStartApPairing = async (ap: ScannedApDevice) => {
@@ -316,19 +373,32 @@ export const PairDevicePage: React.FC = () => {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => setRouterPreviewOpen(true)}
+              onClick={openRouterGuide}
+              className={
+                showGuideSignal
+                  ? 'animate-guide-highlight relative bg-[#FFFDF8] text-[#1E2B30]'
+                  : undefined
+              }
             >
+              {showGuideSignal && (
+                <span className="relative flex h-2.5 w-2.5 items-center justify-center">
+                  <span className="animate-guide-ping absolute inline-flex h-full w-full rounded-full bg-[#D1602D]" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-[#D1602D]" />
+                </span>
+              )}
               <Router className="h-3.5 w-3.5 text-[#3C7B1F]" />
               Router Setup Guide
             </Button>
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => setWifiConfirmOpen(true)}
-              disabled={scanning || pairingBusy}
+              onClick={() => void handleScanClick()}
+              disabled={checkingWifi || scanning || pairingBusy}
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#3C7B1F] ${scanning ? 'animate-spin' : ''}`} />
-              {scanning ? 'Scanning Wi-Fi…' : 'Scan Devices'}
+              <RefreshCw
+                className={`h-3.5 w-3.5 text-[#3C7B1F] ${checkingWifi || scanning ? 'animate-spin' : ''}`}
+              />
+              {checkingWifi ? 'Checking Wi-Fi…' : scanning ? 'Scanning Wi-Fi…' : 'Scan Devices'}
             </Button>
             <Badge tone="neutral">
               <ShieldCheck className="mr-1 h-3 w-3" />
@@ -832,25 +902,37 @@ export const PairDevicePage: React.FC = () => {
         </section>
       </div>
 
-      {/* Permission Modal to Turn On Device Wi-Fi & Scan */}
+      {/* Permission Modal (only shown when laptop/device Wi-Fi is OFF) */}
       <Modal
         open={wifiConfirmOpen}
-        onClose={() => setWifiConfirmOpen(false)}
-        title="Turn On Wi-Fi?"
+        onClose={() => {
+          if (!enablingWifi) setWifiConfirmOpen(false);
+        }}
+        title="Turn on Wi-Fi to scan?"
         footer={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setWifiConfirmOpen(false)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={enablingWifi}
+              onClick={() => setWifiConfirmOpen(false)}
+            >
               Cancel
             </Button>
-            <Button variant="primary" size="sm" onClick={() => void handleConfirmAndScan()}>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={enablingWifi}
+              onClick={() => void handleConfirmAndScan()}
+            >
               <Wifi className="h-3.5 w-3.5" />
-              Allow Wi-Fi
+              {enablingWifi ? 'Turning On Wi-Fi…' : 'Turn On Wi-Fi & Scan'}
             </Button>
           </>
         }
       >
         <p className="text-xs leading-relaxed text-[#55625C]">
-          Allow MotorOps to turn on your device Wi-Fi (if off) and scan for nearby controllers.
+          Your device Wi-Fi is currently off. Turn it on to scan for nearby controllers.
         </p>
       </Modal>
 
@@ -943,10 +1025,9 @@ export const PairDevicePage: React.FC = () => {
               </li>
               <li>
                 <span className="font-semibold text-[#1E2B30]">2. Scan &amp; pair:</span>{' '}
-                Click <strong className="text-[#1E2B30]">Scan Devices</strong>, click{' '}
-                <strong className="text-[#1E2B30]">Allow Wi-Fi</strong>, tap the{' '}
-                <strong className="text-[#1E2B30]">M</strong> icon for your device, and click{' '}
-                <strong className="text-[#1E2B30]">Pair</strong>.
+                Click <strong className="text-[#1E2B30]">Scan Devices</strong> (turn Wi-Fi on if
+                prompted), tap the <strong className="text-[#1E2B30]">M</strong> icon for your
+                device, and click <strong className="text-[#1E2B30]">Pair</strong>.
               </li>
               <li>
                 <span className="font-semibold text-[#1E2B30]">3. Enter Wi-Fi details:</span>{' '}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Activity, Bell, Cpu, Home, Router, Settings, X } from 'lucide-react';
@@ -41,6 +41,12 @@ export const AppShell: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const onGuideOpened = () => setShowRouterHint(false);
+    window.addEventListener('motorops:router-guide-opened', onGuideOpened);
+    return () => window.removeEventListener('motorops:router-guide-opened', onGuideOpened);
+  }, []);
+
   return (
     <div className="gsv-bg-gradient flex min-h-[100dvh] w-full overflow-x-clip text-[#26343A]">
       <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
@@ -53,23 +59,27 @@ export const AppShell: React.FC = () => {
             {showRouterHint && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#A9CD9C] bg-white/95 px-3 py-1.5 text-xs shadow-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-[#5CA630] bg-gradient-to-r from-[#F4FBEF] via-white to-[#FFF9EE] px-3 py-2 text-xs shadow-sm"
               >
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="relative flex h-3 w-3 shrink-0 items-center justify-center">
+                    <span className="animate-guide-ping absolute inline-flex h-full w-full rounded-full bg-[#4E9B2A]" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-[#2D6E15]" />
+                  </span>
                   <Router className="h-4 w-4 shrink-0 text-[#2D6E15]" />
                   <p className="text-[#1E2B30]">
-                    Setting up hardware Wi-Fi for the first time? Open the{' '}
+                    First time setting up? Start with the{' '}
                     <button
                       type="button"
                       onClick={() => {
                         dismissRouterHint();
+                        window.dispatchEvent(new Event('motorops:router-guide-opened'));
                         navigate('/pair-device?example=router');
                       }}
-                      className="cursor-pointer font-semibold text-[#2D6E15] underline underline-offset-2 hover:text-[#21570E]"
+                      className="animate-guide-highlight ml-1 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#4E9B2A] bg-[#EAF4E4] px-2.5 py-0.5 font-semibold text-[#21570E] shadow-xs transition hover:bg-[#D9EED0]"
                     >
                       Router Setup Guide
                     </button>
-                    .
                   </p>
                 </div>
                 <button
