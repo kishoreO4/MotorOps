@@ -41,6 +41,19 @@
   }
 }
 
+/* Strip native select arrows cleanly so <Select> text & custom chevron stay dead-center */
+select.gsv-select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+  display: block;
+}
+
+select.gsv-select::picker-icon {
+  display: none;
+}
+
 .gsv-bg-gradient {
   background: linear-gradient(145deg, #E1F2D8 0%, #CAE6BE 48%, #B0D8A3 100%);
 }

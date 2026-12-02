@@ -3,6 +3,7 @@ import { Building2, Home, Plus } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 
 interface AddBlockModalProps {
   open: boolean;
@@ -55,7 +56,7 @@ const AddBlockForm: React.FC<{ onClose: () => void; onCreated?: (systemId: strin
           Block Name
         </label>
         <div className="relative mt-1">
-          <Building2 className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+          <Building2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
           <input
             id="block-name"
             type="text"
@@ -196,11 +197,13 @@ const AddHouseForm: React.FC<{ onClose: () => void; defaultSystemId?: string }> 
         <label htmlFor="house-block" className="block text-xs font-medium text-[#1E2B30]">
           Target Block
         </label>
-        <select
+        <Select
           id="house-block"
+          size="md"
+          wrapperClassName="mt-1 w-full"
           value={targetBlockId}
           onChange={(e) => setTargetBlockId(e.target.value)}
-          className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-white px-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+          className="font-normal"
         >
           {blocks.length === 0 ? (
             <option value="">No blocks configured</option>
@@ -211,7 +214,7 @@ const AddHouseForm: React.FC<{ onClose: () => void; defaultSystemId?: string }> 
               </option>
             ))
           )}
-        </select>
+        </Select>
       </div>
 
       <div>
@@ -219,7 +222,7 @@ const AddHouseForm: React.FC<{ onClose: () => void; defaultSystemId?: string }> 
           House / Unit Name
         </label>
         <div className="relative mt-1">
-          <Home className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+          <Home className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
           <input
             id="house-name"
             type="text"

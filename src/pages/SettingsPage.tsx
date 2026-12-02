@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ChevronDown, Globe, RotateCcw, Save } from 'lucide-react';
+import { Globe, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { getApiBaseUrl, setApiBaseUrlOverride } from '../services/apiClient';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Select } from '../components/ui/Select';
 
 type SettingsSection = 'General' | 'Appearance' | 'Equipment' | 'Notifications' | 'Integrations';
 
@@ -92,26 +93,25 @@ export const SettingsPage: React.FC = () => {
                   <label className="block text-xs font-medium text-[#26343A]">
                     Default Facility
                   </label>
-                  <div className="relative mt-1">
-                    <select
-                      value={draft.defaultFacilityId}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, defaultFacilityId: e.target.value }))
-                      }
-                      className="h-9 w-full appearance-none rounded-md border border-[#DCE3DD] bg-white pl-3 pr-8 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                    >
-                      {facilities.length === 0 ? (
-                        <option value="">No blocks configured yet</option>
-                      ) : (
-                        facilities.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-[#74817B]" />
-                  </div>
+                  <Select
+                    size="md"
+                    wrapperClassName="mt-1 w-full"
+                    value={draft.defaultFacilityId}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, defaultFacilityId: e.target.value }))
+                    }
+                    className="font-normal"
+                  >
+                    {facilities.length === 0 ? (
+                      <option value="">No blocks configured yet</option>
+                    ) : (
+                      facilities.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))
+                    )}
+                  </Select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#26343A]">

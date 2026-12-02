@@ -14,6 +14,7 @@ import { TelemetryChart } from '../components/charts/TelemetryChart';
 import { Badge } from '../components/ui/Badge';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Select } from '../components/ui/Select';
 
 type MetricChoice = 'levels' | 'electrical' | 'flow';
 
@@ -221,29 +222,28 @@ export const AnalyticsPage: React.FC = () => {
       {/* Selector Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E3E9E4] bg-white p-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <select
+          <Select
             aria-label="Select apartment block"
             value={activeBlock.systemId}
             onChange={(e) => setBlockId(e.target.value)}
-            className="h-8 rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs font-medium text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
           >
             {blocks.map((blk) => (
               <option key={blk.systemId} value={blk.systemId}>
                 {blk.blockCode} Block ({blk.sourceTank.tag} / {blk.destinationTank.tag})
               </option>
             ))}
-          </select>
+          </Select>
 
-          <select
+          <Select
             aria-label="Select metric"
             value={metric}
             onChange={(e) => setMetric(e.target.value as MetricChoice)}
-            className="h-8 rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+            className="font-normal"
           >
             <option value="levels">Tank Levels (%)</option>
             <option value="electrical">Motor Voltage, Current &amp; Power (V / A / kW)</option>
             <option value="flow">Pump Inflow vs House Draw (L/min)</option>
-          </select>
+          </Select>
         </div>
 
         <span className="font-mono text-[11px] text-[#74817B]">

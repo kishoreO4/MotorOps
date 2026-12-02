@@ -4,6 +4,7 @@ import { ArrowRight, Search } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Select } from '../components/ui/Select';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { EquipmentStatus, EquipmentType } from '../types/domain';
 
@@ -56,7 +57,7 @@ export const EquipmentPage: React.FC = () => {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E3E9E4] bg-white p-3">
         <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
           <input
             type="text"
             value={query}
@@ -66,31 +67,29 @@ export const EquipmentPage: React.FC = () => {
           />
         </div>
 
-        <select
+        <Select
           aria-label="Filter by equipment type"
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value as 'ALL' | EquipmentType)}
-          className="h-8 rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
         >
           <option value="ALL">All Types</option>
           <option value="Tank System">Tank System</option>
           <option value="Motor">Motor</option>
           <option value="Pump">Pump</option>
           <option value="Controller">Controller</option>
-        </select>
+        </Select>
 
-        <select
+        <Select
           aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'ALL' | EquipmentStatus)}
-          className="h-8 rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
         >
           <option value="ALL">All Statuses</option>
           <option value="Operational">Operational</option>
           <option value="Standby">Standby</option>
           <option value="Warning">Warning</option>
           <option value="Offline">Offline</option>
-        </select>
+        </Select>
       </div>
 
       {/* Registered Equipment Card Setup */}

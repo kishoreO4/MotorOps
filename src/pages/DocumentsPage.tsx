@@ -5,6 +5,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Select } from '../components/ui/Select';
 import type { DocumentItem } from '../types/domain';
 
 export const DocumentsPage: React.FC = () => {
@@ -26,18 +27,18 @@ export const DocumentsPage: React.FC = () => {
         title="Documents & SOPs"
         subtitle="Wiring diagrams, quota policy, and ESP32 guides."
         right={
-          <select
+          <Select
             aria-label="Filter documents by category"
             value={category}
             onChange={(e) => setCategory(e.target.value as 'ALL' | DocumentItem['category'])}
-            className="h-8 rounded-md border border-[#C8DFBD] bg-white px-2.5 text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+            className="border-white/40 text-[#1E2B30]"
           >
             <option value="ALL">All Categories</option>
             <option value="Wiring & P&ID">Wiring &amp; P&amp;ID</option>
             <option value="SOP">SOP</option>
             <option value="Technical Drawing">Technical Drawing</option>
             <option value="Manual">Manual</option>
-          </select>
+          </Select>
         }
       />
 

@@ -5,6 +5,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Select } from '../components/ui/Select';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { ProjectStatus } from '../types/domain';
 
@@ -74,7 +75,7 @@ export const ProjectsPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E3E9E4] bg-white p-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
             <input
               type="text"
               value={query}
@@ -83,18 +84,18 @@ export const ProjectsPage: React.FC = () => {
               className="h-8 w-56 rounded-md border border-[#DCE3DD] bg-[#FAFBF9] pl-8 pr-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
             />
           </div>
-          <select
+          <Select
             aria-label="Filter projects by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ProjectStatus)}
-            className="h-8 rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+            className="font-normal"
           >
             <option value="ALL">All Statuses</option>
             <option value="Active">Active</option>
             <option value="Commissioning">Commissioning</option>
             <option value="Planning">Planning</option>
             <option value="Completed">Completed</option>
-          </select>
+          </Select>
         </div>
 
         <div className="inline-flex rounded-md border border-[#E3E9E4] bg-[#F6F8F6] p-0.5">
@@ -232,16 +233,18 @@ export const ProjectsPage: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs font-medium text-[#26343A]">Status</label>
-              <select
+              <Select
+                size="sm"
+                wrapperClassName="mt-1 w-full"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as ProjectStatus)}
-                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs focus:border-[#4E9B2A] focus:outline-none"
+                className="font-normal"
               >
                 <option value="Planning">Planning</option>
                 <option value="Commissioning">Commissioning</option>
                 <option value="Active">Active</option>
                 <option value="Completed">Completed</option>
-              </select>
+              </Select>
             </div>
           </div>
           <div>
@@ -257,17 +260,19 @@ export const ProjectsPage: React.FC = () => {
             <label className="block text-xs font-medium text-[#26343A]">
               Primary Equipment Tag
             </label>
-            <select
+            <Select
+              size="sm"
+              wrapperClassName="mt-1 w-full"
               value={selectedEq[0]}
               onChange={(e) => setSelectedEq([e.target.value])}
-              className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs focus:border-[#4E9B2A] focus:outline-none"
+              className="font-normal"
             >
               {equipment.map((eq) => (
                 <option key={eq.id} value={eq.id}>
                   {eq.id} — {eq.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           <div>
             <label className="block text-xs font-medium text-[#26343A]">Summary</label>

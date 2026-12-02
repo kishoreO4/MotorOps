@@ -4,6 +4,7 @@ import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Select } from '../components/ui/Select';
 import type { AlarmCategory, AlarmStatus } from '../types/domain';
 
 export const AlertsPage: React.FC = () => {
@@ -69,7 +70,7 @@ export const AlertsPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
             <input
               type="text"
               value={query}
@@ -79,16 +80,15 @@ export const AlertsPage: React.FC = () => {
             />
           </div>
 
-          <select
+          <Select
             aria-label="Filter by alert rule"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value as 'ALL' | AlarmCategory)}
-            className="h-8 rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
           >
             <option value="ALL">All Rule Categories</option>
             <option value="EXCESS_WATER_USAGE">Excess Short-Period Water Usage</option>
             <option value="ADMIN_SETTING_OVERRIDE">Normal User Changed Admin Setting</option>
-          </select>
+          </Select>
         </div>
       </div>
 

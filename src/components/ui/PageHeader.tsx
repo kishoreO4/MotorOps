@@ -39,7 +39,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         </div>
 
         {right && (
-          <div className="flex flex-wrap items-center gap-2 [&_button]:shadow-sm [&_a]:no-underline">
+          <div className="flex flex-wrap items-center gap-2 [&_a]:no-underline [&_button]:shadow-sm [&_select]:shadow-sm">
             {right}
           </div>
         )}

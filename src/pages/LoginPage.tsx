@@ -192,7 +192,7 @@ export const LoginPage: React.FC = () => {
                   Username
                 </label>
                 <div className="relative mt-1">
-                  <User className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+                  <User className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
                   <input
                     id="login-name"
                     type="text"
@@ -213,7 +213,7 @@ export const LoginPage: React.FC = () => {
                   Password
                 </label>
                 <div className="relative mt-1">
-                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#74817B]" />
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
                   <input
                     id="login-password"
                     type="password"
