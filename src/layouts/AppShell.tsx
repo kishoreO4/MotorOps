@@ -8,7 +8,7 @@ import { CommandPalette } from '../components/workspace/CommandPalette';
 import { ToastContainer } from '../components/ui/ToastContainer';
 import { useApp } from '../app/AppContext';
 
-const ROUTER_HINT_STORAGE_KEY = 'motorops_router_setup_hint_dismissed';
+const ROUTER_HINT_STORAGE_KEY = 'motorops_router_guide_seen_v1';
 
 const MOBILE_TABS = [
   { to: '/', label: 'Home', icon: Home },

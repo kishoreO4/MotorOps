@@ -119,7 +119,7 @@ export const PairDevicePage: React.FC = () => {
   const [showGuideSignal, setShowGuideSignal] = useState(() => {
     try {
       return (
-        window.localStorage.getItem('motorops_router_setup_hint_dismissed') !== '1' &&
+        window.localStorage.getItem('motorops_router_guide_seen_v1') !== '1' &&
         searchParams.get('example') !== 'router'
       );
     } catch {
@@ -152,7 +152,7 @@ export const PairDevicePage: React.FC = () => {
   const openRouterGuide = () => {
     setShowGuideSignal(false);
     try {
-      window.localStorage.setItem('motorops_router_setup_hint_dismissed', '1');
+      window.localStorage.setItem('motorops_router_guide_seen_v1', '1');
     } catch {
       // ignore storage errors
     }
