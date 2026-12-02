@@ -11,6 +11,7 @@ node_modules
 dist
 backend/dist
 backend/data/store.json
+backups
 .env
 backend/.env
 *.local
