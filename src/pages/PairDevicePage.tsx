@@ -184,18 +184,15 @@ export const PairDevicePage: React.FC = () => {
 
     try {
       let latestRes = await scanWifiDevices();
-      const midPoll1 = window.setTimeout(() => {
-        void scanWifiDevices().catch(() => undefined);
-      }, 3300);
-      const midPoll2 = window.setTimeout(() => {
-        void scanWifiDevices().catch(() => undefined);
-      }, 6600);
-
-      await new Promise((resolve) => window.setTimeout(resolve, SCAN_DURATION_MS));
-      window.clearTimeout(midPoll1);
-      window.clearTimeout(midPoll2);
-
-      latestRes = await scanWifiDevices();
+      const remaining = SCAN_DURATION_MS - (Date.now() - startedAt);
+      if (remaining > 4500) {
+        await new Promise((resolve) => window.setTimeout(resolve, remaining - 4200));
+        latestRes = await scanWifiDevices().catch(() => latestRes);
+      }
+      const leftover = SCAN_DURATION_MS - (Date.now() - startedAt);
+      if (leftover > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, leftover));
+      }
       if (latestRes.apDevices.length === 0 && latestRes.pairedDevices.length === 0) {
         pushToast({
           title: 'No Devices Found',

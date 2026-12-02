@@ -153,6 +153,46 @@ function buildWlanProfileXml(ssid: string, password?: string): string {
 </WLANProfile>`;
 }
 
+function buildScannedApEntry(
+  raw: {
+    ssid: string;
+    signalPct: number;
+    authentication: string;
+    channel?: number;
+    bssid?: string;
+  },
+  filterByPrefix: boolean
+): ScannedApDevice | null {
+  const ssid = raw.ssid.trim();
+  if (!ssid) return null;
+  const isAssignedPrefix = ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase());
+  if (filterByPrefix && !isAssignedPrefix) return null;
+
+  const rawSuffix = isAssignedPrefix
+    ? ssid.slice(MOTOROPS_AP_PREFIX.length).replace(/^[-_\s]+/, '')
+    : ssid.replace(/[^A-Za-z0-9]/g, '').slice(-4);
+  const suffix = rawSuffix.trim().toUpperCase() || 'NODE';
+  return {
+    ssid,
+    pairingCode: `GSV-${suffix}`,
+    signalPct: raw.signalPct,
+    authentication: raw.authentication || 'Open',
+    channel: raw.channel,
+    bssid: raw.bssid,
+  };
+}
+
+function finalizeScannedAps(list: ScannedApDevice[]): ScannedApDevice[] {
+  const bySsid = new Map<string, ScannedApDevice>();
+  for (const ap of list) {
+    const prev = bySsid.get(ap.ssid);
+    if (!prev || ap.signalPct > prev.signalPct) {
+      bySsid.set(ap.ssid, ap);
+    }
+  }
+  return Array.from(bySsid.values()).sort((a, b) => b.signalPct - a.signalPct);
+}
+
 export function parseNetshNetworks(
   raw: string,
   filterByPrefix = FILTER_BY_DEVICE_PREFIX_ONLY
@@ -163,21 +203,17 @@ export function parseNetshNetworks(
 
   const commit = () => {
     if (!cur?.ssid) return;
-    const isAssignedPrefix = cur.ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase());
-    if (filterByPrefix && !isAssignedPrefix) return;
-
-    const rawSuffix = isAssignedPrefix
-      ? cur.ssid.slice(MOTOROPS_AP_PREFIX.length).replace(/^[-_\s]+/, '')
-      : cur.ssid.replace(/[^A-Za-z0-9]/g, '').slice(-4);
-    const suffix = rawSuffix.trim().toUpperCase() || 'NODE';
-    found.push({
-      ssid: cur.ssid,
-      pairingCode: `GSV-${suffix}`,
-      signalPct: cur.signalPct ?? 0,
-      authentication: cur.authentication ?? 'Open',
-      channel: cur.channel,
-      bssid: cur.bssid,
-    });
+    const entry = buildScannedApEntry(
+      {
+        ssid: cur.ssid,
+        signalPct: cur.signalPct ?? 0,
+        authentication: cur.authentication ?? 'Open',
+        channel: cur.channel,
+        bssid: cur.bssid,
+      },
+      filterByPrefix
+    );
+    if (entry) found.push(entry);
   };
 
   for (const line of lines) {
@@ -199,15 +235,7 @@ export function parseNetshNetworks(
   }
   commit();
 
-  // Deduplicate by SSID keeping highest signal
-  const bySsid = new Map<string, ScannedApDevice>();
-  for (const ap of found) {
-    const prev = bySsid.get(ap.ssid);
-    if (!prev || ap.signalPct > prev.signalPct) {
-      bySsid.set(ap.ssid, ap);
-    }
-  }
-  return Array.from(bySsid.values()).sort((a, b) => b.signalPct - a.signalPct);
+  return finalizeScannedAps(found);
 }
 
 export function parseRouterNetworks(raw: string): RouterNetworkSummary[] {
@@ -415,8 +443,85 @@ export class WindowsWifiDriver implements WifiDriver {
     };
   }
 
+  private async scanLiveWinRtNetworks(): Promise<
+    Array<{
+      ssid: string;
+      bssid?: string;
+      signalPct: number;
+      authentication: string;
+      channel?: number;
+    }> | null
+  > {
+    if (!this.isWin) return null;
+    try {
+      const psScript =
+        'Add-Type -AssemblyName System.Runtime.WindowsRuntime; ' +
+        "$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; " +
+        "$asTaskAction = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]; " +
+        'function AwaitOp($t, $r) { $m = $asTaskGeneric.MakeGenericMethod($r); $nt = $m.Invoke($null, @($t)); $nt.Wait(-1) | Out-Null; $nt.Result }; ' +
+        'function AwaitAct($t) { $nt = $asTaskAction.Invoke($null, @($t)); $nt.Wait(-1) | Out-Null }; ' +
+        '[Windows.Devices.WiFi.WiFiAdapter, Windows.Devices.WiFi, ContentType=WindowsRuntime] | Out-Null; ' +
+        '$adapters = AwaitOp ([Windows.Devices.WiFi.WiFiAdapter]::FindAllAdaptersAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.WiFi.WiFiAdapter]]); ' +
+        '$a = $adapters | Select-Object -First 1; ' +
+        'if ($a) { AwaitAct ($a.ScanAsync()); ' +
+        '$a.NetworkReport.AvailableNetworks | ForEach-Object { [pscustomobject]@{ ssid=$_.Ssid; bssid=$_.Bssid; rssi=$_.NetworkRssiInDecibelMilliwatts; freqKhz=$_.ChannelCenterFrequencyInKilohertz; auth=$_.SecuritySettings.NetworkAuthenticationType.ToString() } } | ConvertTo-Json -Compress }';
+      const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {
+        timeout: 11000,
+      });
+      const trimmed = stdout.trim();
+      if (!trimmed) return [];
+      const parsedRaw = JSON.parse(trimmed) as
+        | Array<{ ssid?: string; bssid?: string; rssi?: number; freqKhz?: number; auth?: string }>
+        | { ssid?: string; bssid?: string; rssi?: number; freqKhz?: number; auth?: string };
+      const items = Array.isArray(parsedRaw) ? parsedRaw : [parsedRaw];
+      return items
+        .filter((item) => Boolean(item?.ssid && item.ssid.trim()))
+        .map((item) => {
+          const rssi = typeof item.rssi === 'number' ? item.rssi : -80;
+          const signalPct = Math.min(100, Math.max(0, Math.round(2 * (rssi + 100))));
+          const khz = typeof item.freqKhz === 'number' ? item.freqKhz : 0;
+          let channel: number | undefined;
+          if (khz === 2484000) channel = 14;
+          else if (khz >= 2412000 && khz <= 2472000) channel = Math.round((khz - 2407000) / 5000);
+          else if (khz >= 5000000 && khz <= 5900000) channel = Math.round((khz - 5000000) / 5000);
+
+          const rawAuth = (item.auth ?? '').toLowerCase();
+          const authentication =
+            rawAuth === 'open80211' || rawAuth === 'none'
+              ? 'Open'
+              : rawAuth.includes('wpa3')
+                ? 'WPA3-Personal'
+                : 'WPA2-Personal';
+
+          return {
+            ssid: item.ssid!.trim(),
+            bssid: item.bssid,
+            signalPct,
+            authentication,
+            channel,
+          };
+        });
+    } catch {
+      return null;
+    }
+  }
+
   public async scanMotorOpsAps(): Promise<ScannedApDevice[]> {
     if (!this.isWin) return [];
+    const liveList = await this.scanLiveWinRtNetworks();
+    if (liveList !== null) {
+      if (liveList.length === 0) {
+        const status = await this.getWifiStatus(4000);
+        if (!status.radioOn) {
+          throw new Error('WIFI_OFF: Device Wi-Fi is turned off.');
+        }
+      }
+      const mapped = liveList
+        .map((raw) => buildScannedApEntry(raw, FILTER_BY_DEVICE_PREFIX_ONLY))
+        .filter((x): x is ScannedApDevice => x !== null);
+      return finalizeScannedAps(mapped);
+    }
+
     try {
       const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
         timeout: 7000,
@@ -433,6 +538,23 @@ export class WindowsWifiDriver implements WifiDriver {
 
   public async scanRouterNetworks(): Promise<RouterNetworkSummary[]> {
     if (!this.isWin) return [];
+    const liveList = await this.scanLiveWinRtNetworks();
+    if (liveList !== null) {
+      const bySsid = new Map<string, RouterNetworkSummary>();
+      for (const raw of liveList) {
+        if (raw.ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase())) continue;
+        const prev = bySsid.get(raw.ssid);
+        if (!prev || raw.signalPct > prev.signalPct) {
+          bySsid.set(raw.ssid, {
+            ssid: raw.ssid,
+            signalPct: raw.signalPct,
+            authentication: raw.authentication,
+          });
+        }
+      }
+      return Array.from(bySsid.values()).sort((a, b) => b.signalPct - a.signalPct);
+    }
+
     try {
       const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
         timeout: 7000,
