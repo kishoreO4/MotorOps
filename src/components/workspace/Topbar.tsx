@@ -14,7 +14,6 @@ const ROUTE_TITLES: Record<string, string> = {
   '/analytics': 'Analytics',
   '/alerts': 'Alerts & Warnings',
   '/reports': 'Reports',
-  '/documents': 'Documents',
   '/settings': 'Settings',
 };
 

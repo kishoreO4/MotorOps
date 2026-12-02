@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { hashPassword, verifyPassword } from '../services/authService.js';
+import { createDefaultDatabase, JsonMotorOpsRepository } from '../db/jsonRepository.js';
+import type { MotorOpsRepository } from '../db/repository.js';
 import type {
   ActivityItem,
   AlarmCategory,
@@ -13,9 +13,13 @@ import type {
   FlowDirection,
   FloorUserConnection,
   HardwareCommand,
+  HardwareProtectionConfig,
+  HardwareSystemStatus,
   HardwareTelemetryPacket,
+  HardwareTelemetryState,
   NotificationItem,
   OperatingMode,
+  PersistedDatabase,
   ProjectItem,
   PumpRunState,
   ReportItem,
@@ -28,30 +32,8 @@ import type {
   ValveState,
 } from '../types.js';
 
-export interface PersistedDatabase {
-  schemaVersion: number;
-  authSecret: string;
-  users: StoredUserRecord[];
-  scadaSystems: Record<string, ScadaSystemSnapshot>;
-  valveLogs: ValveEventLogEntry[];
-  alarms: AlarmItem[];
-  reports: ReportItem[];
-  projects: ProjectItem[];
-  activities: ActivityItem[];
-  notifications: NotificationItem[];
-  settings: AppSettings;
-  trendHistory: TelemetryTrendPoint[];
-  blockTrends: Record<string, TelemetryTrendPoint[]>;
-}
-
-const SCHEMA_VERSION = 5;
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const STORE_PATH = path.join(DATA_DIR, 'store.json');
-
-let seqCounter = 100;
 function nextId(prefix: string): string {
-  seqCounter += 1;
-  return `${prefix}-${Date.now()}-${seqCounter}`;
+  return `${prefix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 }
 
 function defaultValveSchedules(): ValveSchedulesConfig {
@@ -75,6 +57,29 @@ function defaultValveSchedules(): ValveSchedulesConfig {
       label: 'VLV-103 · House Supply',
     },
   };
+}
+
+export function defaultProtectionConfig(): HardwareProtectionConfig {
+  return {
+    voltageUpper: 250.0,
+    voltageLower: 180.0,
+    currentUpper: 15.0,
+    currentLower: 0.0,
+    noInputVoltageV: 41.0,
+    iCal: 8.2,
+    vRefHigh: 3.4895,
+    vRefLow: 3.65,
+  };
+}
+
+/** Match firmware `calculateWaterLevelPercent` from calibration_code.ino. */
+export function calculateWaterLevelPercent(curM: number, level1: number, level2: number): number {
+  const dEmpty = Math.max(level1, level2);
+  const dFull = Math.min(level1, level2);
+  const totalSpan = dEmpty - dFull;
+  if (totalSpan <= 0.01) return 0;
+  const pct = ((dEmpty - curM) / totalSpan) * 100;
+  return Math.round(Math.max(0, Math.min(100, pct)) * 10) / 10;
 }
 
 export function createEmptyBlockSystem(params: {
@@ -168,92 +173,33 @@ export function createEmptyBlockSystem(params: {
       scheduleOffTime: '22:00',
       combineWlcWithTimers: true,
       valveSchedules: defaultValveSchedules(),
-      adminManagedKeys: ['operatingMode', 'timingMode', 'thresholds', 'valveSchedules'],
+      wlcSubMode: 'ULTRASONIC',
+      floatStartLevelM: 0.3,
+      floatEndLevelM: 1.2,
+      ultraStartLevelM: 0.3,
+      ultraEndLevelM: 1.2,
+      wlcRelays: [true, true, true],
+      cyclicOnTimesSec: [2, 2, 2],
+      cyclicOffTimesSec: [2, 2, 2],
+      cyclicEnabled: [true, true, true],
+      seqDurationsSec: [5, 5, 5],
+      seqMotorOrder: [0, 1, 2],
+      programSlots: [],
+      adminManagedKeys: ['operatingMode', 'timingMode', 'thresholds', 'valveSchedules', 'protection'],
       lastAdminEditor: 'System',
       lastAdminEditAt: 'Configured',
       lastAutoAction: 'Awaiting live water-level telemetry',
     },
+    hardware: {
+      status: 'NORMAL',
+      tripFlags: { vHigh: false, vLow: false, iHigh: false, iLow: false },
+      motorRelays: { motor1On: false, motor2On: false, motor3On: false },
+      wlcSubMode: 'ULTRASONIC',
+      protection: defaultProtectionConfig(),
+    },
     dataSource: 'CONFIGURED',
     isDemo: false,
   };
-}
-
-function defaultData(): PersistedDatabase {
-  return {
-    schemaVersion: SCHEMA_VERSION,
-    authSecret: process.env.JWT_SECRET?.trim() || crypto.randomBytes(32).toString('hex'),
-    users: [
-      {
-        id: 'USR-1',
-        username: 'resident',
-        operatorId: 'Resident User',
-        passwordHash: hashPassword('user123'),
-        role: 'Plant Operator',
-        userTier: 'User',
-        facilityAccess: 'MotorOps Workspace',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'USR-2',
-        username: 'manager',
-        operatorId: 'Complex Manager',
-        passwordHash: hashPassword('admin123'),
-        role: 'SCADA Administrator',
-        userTier: 'Admin',
-        facilityAccess: 'MotorOps Workspace',
-        createdAt: new Date().toISOString(),
-      },
-    ],
-    scadaSystems: {},
-    valveLogs: [],
-    alarms: [],
-    reports: [],
-    projects: [],
-    activities: [],
-    notifications: [],
-    settings: {
-      organizationName: 'GSV Electrical Enterprises',
-      defaultFacilityId: '',
-      telemetryIntervalSec: 2,
-      reducedMotionOverride: false,
-      compactTables: false,
-      tankLowWarningPct: 20,
-      tankHighWarningPct: 85,
-      confirmValveToggle: false,
-      notifyCriticalAlarms: true,
-      notifyModeChanges: true,
-      notifyOfflineControllers: true,
-    },
-    trendHistory: [],
-    blockTrends: {},
-  };
-}
-
-function loadDatabase(): PersistedDatabase {
-  try {
-    if (!fs.existsSync(STORE_PATH)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      const initial = defaultData();
-      fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
-      return initial;
-    }
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<PersistedDatabase>;
-    if (
-      parsed.schemaVersion !== SCHEMA_VERSION ||
-      !parsed.authSecret ||
-      !Array.isArray(parsed.users) ||
-      !parsed.scadaSystems ||
-      !parsed.blockTrends
-    ) {
-      const reset = defaultData();
-      fs.writeFileSync(STORE_PATH, JSON.stringify(reset, null, 2), 'utf8');
-      return reset;
-    }
-    return parsed as PersistedDatabase;
-  } catch {
-    return defaultData();
-  }
 }
 
 function isNowInScheduleWindow(onTime: string, offTime: string): boolean {
@@ -277,20 +223,33 @@ export class StateStore {
   public db: PersistedDatabase;
   public lastHardwareSeenAt: Record<string, number> = {};
   public pendingCommands: HardwareCommand[] = [];
-  private hardwareTimeoutMs: number;
+  private readonly hardwareTimeoutMs: number;
+  private readonly repo: MotorOpsRepository;
 
-  constructor(hardwareTimeoutMs = 15000) {
-    this.db = loadDatabase();
+  constructor(repo?: MotorOpsRepository, hardwareTimeoutMs = 15000) {
+    this.repo = repo ?? new JsonMotorOpsRepository();
+    this.db = createDefaultDatabase();
     this.hardwareTimeoutMs = hardwareTimeoutMs;
   }
 
+  public async init(): Promise<void> {
+    await this.repo.init();
+    this.db = await this.repo.getSnapshot();
+  }
+
+  public async close(): Promise<void> {
+    await this.repo.saveSnapshot(this.db);
+    await this.repo.close();
+  }
+
   public persist(): void {
-    try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(STORE_PATH, JSON.stringify(this.db, null, 2), 'utf8');
-    } catch (err) {
+    void this.repo.saveSnapshot(this.db).catch((err) => {
       console.error('[StateStore] Persist failed:', err);
-    }
+    });
+  }
+
+  public async flush(): Promise<void> {
+    await this.repo.saveSnapshot(this.db);
   }
 
   public getJwtSecret(): string {
@@ -328,6 +287,7 @@ export class StateStore {
     }
 
     const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
+    const nowIso = new Date().toISOString();
     const record: StoredUserRecord = {
       id: nextId('USR'),
       username: cleanUsername,
@@ -335,9 +295,9 @@ export class StateStore {
       passwordHash: hashPassword(params.password),
       role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
       userTier: tier,
-      facilityAccess: 'Apartment Complex · 5 Blocks',
-      createdAt: new Date().toISOString(),
-      lastLoginAt: new Date().toISOString(),
+      facilityAccess: 'MotorOps Workspace',
+      createdAt: nowIso,
+      lastLoginAt: nowIso,
     };
     this.db.users.push(record);
     this.addActivity(record.operatorId, 'Registered new account', `${tier} Access`, 'system');
@@ -374,19 +334,19 @@ export class StateStore {
     action: string,
     target: string,
     category: ActivityItem['category']
-  ): void {
+  ): ActivityItem {
     const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    this.db.activities = [
-      {
-        id: nextId('ACT'),
-        timestamp,
-        actor,
-        action,
-        target,
-        category,
-      },
-      ...this.db.activities.slice(0, 19),
-    ];
+    const entry: ActivityItem = {
+      id: nextId('ACT'),
+      createdAt: new Date().toISOString(),
+      timestamp,
+      actor,
+      action,
+      target,
+      category,
+    };
+    this.db.activities = [entry, ...this.db.activities.slice(0, 49)];
+    return entry;
   }
 
   public pushStrictAlarm(params: {
@@ -397,7 +357,9 @@ export class StateStore {
     description: string;
     notifTitle: string;
     notifDetail: string;
+    isSimulated?: boolean;
   }): AlarmItem {
+    const nowIso = new Date().toISOString();
     const nowLabel = new Date().toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
@@ -406,6 +368,7 @@ export class StateStore {
     const shortTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const alarm: AlarmItem = {
       id: nextId('ALM'),
+      createdAt: nowIso,
       category: params.category,
       severity: params.severity,
       equipmentId: params.equipmentId,
@@ -413,22 +376,98 @@ export class StateStore {
       description: params.description,
       timestamp: nowLabel,
       status: 'Active',
-      isSimulated: true,
+      isSimulated: params.isSimulated ?? false,
     };
-    this.db.alarms = [alarm, ...this.db.alarms.slice(0, 49)];
+    this.db.alarms = [alarm, ...this.db.alarms.slice(0, 99)];
     this.db.notifications = [
       {
         id: nextId('NOTIF'),
+        createdAt: nowIso,
         title: params.notifTitle,
         detail: params.notifDetail,
         timestamp: shortTime,
         read: false,
         severity: params.severity === 'Critical' ? 'critical' : 'warning',
       },
-      ...this.db.notifications.slice(0, 29),
+      ...this.db.notifications.slice(0, 49),
     ];
     this.addActivity('Alert Engine', params.notifTitle, params.equipmentName, 'alarm');
     return alarm;
+  }
+
+  public acknowledgeAlarm(id: string, operatorId: string): AlarmItem | null {
+    const alarm = this.db.alarms.find((a) => a.id === id);
+    if (!alarm) return null;
+    alarm.status = 'Acknowledged';
+    alarm.acknowledgedBy = operatorId;
+    this.addActivity(operatorId, 'Acknowledged alarm', id, 'alarm');
+    this.persist();
+    return alarm;
+  }
+
+  public resolveAlarm(id: string, operatorId: string): AlarmItem | null {
+    const alarm = this.db.alarms.find((a) => a.id === id);
+    if (!alarm) return null;
+    alarm.status = 'Resolved';
+    alarm.acknowledgedBy = alarm.acknowledgedBy ?? operatorId;
+    this.addActivity(operatorId, 'Resolved alarm', id, 'alarm');
+    this.persist();
+    return alarm;
+  }
+
+  public createProject(
+    body: Omit<ProjectItem, 'id' | 'lastUpdated' | 'createdAt'>,
+    operatorId: string
+  ): ProjectItem {
+    const next: ProjectItem = {
+      name: body.name,
+      location: body.location,
+      status: body.status,
+      associatedEquipment: body.associatedEquipment ?? [],
+      owner: body.owner,
+      summary: body.summary,
+      id: nextId('PRJ'),
+      createdAt: new Date().toISOString(),
+      lastUpdated: 'Just now',
+    };
+    this.db.projects = [next, ...this.db.projects];
+    this.addActivity(operatorId, 'Created project', next.name, 'project');
+    this.persist();
+    return next;
+  }
+
+  public markAllNotificationsRead(): NotificationItem[] {
+    this.db.notifications = this.db.notifications.map((n) => ({ ...n, read: true }));
+    this.persist();
+    return this.db.notifications;
+  }
+
+  public updateSettings(patch: Partial<AppSettings>): AppSettings {
+    this.db.settings = { ...this.db.settings, ...patch };
+    this.persist();
+    return this.db.settings;
+  }
+
+  public clearValveLogs(): void {
+    this.db.valveLogs = [];
+    this.persist();
+  }
+
+  public listValveLogs(limit = 100): ValveEventLogEntry[] {
+    return limit > 0 ? this.db.valveLogs.slice(0, limit) : this.db.valveLogs;
+  }
+
+  public listAlarms(limit = 50): AlarmItem[] {
+    return limit > 0 ? this.db.alarms.slice(0, limit) : this.db.alarms;
+  }
+
+  public listReports(limit = 50): ReportItem[] {
+    return limit > 0 ? this.db.reports.slice(0, limit) : this.db.reports;
+  }
+
+  public getTelemetrySeries(systemId: string, limit = 50): TelemetryTrendPoint[] {
+    const series = this.db.blockTrends[systemId] ?? [];
+    return limit > 0 ? series.slice(-limit) : series;
   }
 
   private checkAdminOverride(
@@ -451,7 +490,6 @@ export class StateStore {
       return;
     }
 
-    // Rule 2: Normal user changed a setting managed/configured by Admin/Manager
     if (managed.includes(settingKey) || managed.length > 0) {
       const adminActor = sys.autoControl.lastAdminEditor ?? 'Admin / Manager';
       this.pushStrictAlarm({
@@ -502,6 +540,7 @@ export class StateStore {
   public getEspConfigBundle(systemId: string): Record<string, unknown> | null {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return null;
+    const protection = sys.hardware?.protection ?? defaultProtectionConfig();
     return {
       systemId: sys.systemId,
       configVersion: sys.eepromSync?.configVersion ?? 1,
@@ -523,6 +562,20 @@ export class StateStore {
       scheduleOffTime: sys.autoControl.scheduleOffTime,
       combineWlcWithTimers: sys.autoControl.combineWlcWithTimers,
       valveSchedules: sys.autoControl.valveSchedules,
+      // Firmware hardware parameters from calibration_code.ino / prejesh.ino
+      wlcSubMode: sys.autoControl.wlcSubMode ?? sys.hardware?.wlcSubMode ?? 'ULTRASONIC',
+      floatStartLevelM: sys.autoControl.floatStartLevelM ?? 0.3,
+      floatEndLevelM: sys.autoControl.floatEndLevelM ?? 1.2,
+      ultraStartLevelM: sys.autoControl.ultraStartLevelM ?? 0.3,
+      ultraEndLevelM: sys.autoControl.ultraEndLevelM ?? 1.2,
+      wlcRelays: sys.autoControl.wlcRelays ?? [true, true, true],
+      cyclicOnTimesSec: sys.autoControl.cyclicOnTimesSec ?? [2, 2, 2],
+      cyclicOffTimesSec: sys.autoControl.cyclicOffTimesSec ?? [2, 2, 2],
+      cyclicEnabled: sys.autoControl.cyclicEnabled ?? [true, true, true],
+      seqDurationsSec: sys.autoControl.seqDurationsSec ?? [5, 5, 5],
+      seqMotorOrder: sys.autoControl.seqMotorOrder ?? [0, 1, 2],
+      programSlots: sys.autoControl.programSlots ?? [],
+      protection,
     };
   }
 
@@ -553,10 +606,11 @@ export class StateStore {
       nextReportId = nextId('RPT-EXC');
       const report: ReportItem = {
         id: nextReportId,
+        createdAt: new Date().toISOString(),
         title: `Excess Short-Period Water Notice — ${house.userName}`,
         type: 'Excess Usage Notice',
         date: todayDate,
-        equipmentScope: `${sys.blockCode} Block · ${house.userName} (${house.floorLabel})`,
+        equipmentScope: `${sys.blockCode} Block · ${house.userName}${house.floorLabel ? ` (${house.floorLabel})` : ''}`,
         status: 'Action Required',
         fileSize: 'Live Report',
         blockId: sys.systemId,
@@ -569,9 +623,9 @@ export class StateStore {
           totalConsumedLiters: nextDaily,
           assignedLimitLiters: nextLimit,
         },
-        isDemo: true,
+        isDemo: false,
       };
-      this.db.reports = [report, ...this.db.reports.slice(0, 49)];
+      this.db.reports = [report, ...this.db.reports.slice(0, 99)];
       this.pushStrictAlarm({
         category: 'EXCESS_WATER_USAGE',
         severity: 'Warning',
@@ -621,11 +675,12 @@ export class StateStore {
     if (cleanName.length < 1) {
       return { error: 'Block name is required.', status: 400 };
     }
-    const slug = cleanName
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 16) || 'BLOCK';
+    const slug =
+      cleanName
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 16) || 'BLOCK';
     let systemId = `BLK-${slug}`;
     let counter = 2;
     while (this.db.scadaSystems[systemId]) {
@@ -722,8 +777,6 @@ export class StateStore {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return null;
     const target = sys.destinationTank.floorUsers.find((h) => h.id === houseId);
-    if (!target) return null;
-
     const updated: ScadaSystemSnapshot = {
       ...sys,
       destinationTank: {
@@ -732,7 +785,9 @@ export class StateStore {
       },
     };
     this.db.scadaSystems[systemId] = updated;
-    this.addActivity(operatorId, 'Removed house', `${sys.blockCode} · ${target.userName}`, 'system');
+    if (target) {
+      this.addActivity(operatorId, 'Removed house', `${sys.blockCode} · ${target.userName}`, 'system');
+    }
     this.persist();
     return updated;
   }
@@ -742,7 +797,6 @@ export class StateStore {
       if (this.isHardwareLive(sysId)) {
         prev.dataSource = 'LIVE_HARDWARE';
         prev.isDemo = false;
-        prev.controllerHealth = 'Live Hardware Connected';
         continue;
       }
 
@@ -750,7 +804,6 @@ export class StateStore {
       prev.isDemo = false;
       prev.controllerHealth = 'Awaiting Hardware Telemetry';
 
-      // Evaluate Scheduled Valve Control (VLV-101, VLV-102, VLV-103) without inventing fake readings
       let nextSuction = prev.suctionValveState;
       let nextDischarge = prev.dischargeValveState;
       let nextOutlet = prev.outletValveState;
@@ -809,7 +862,12 @@ export class StateStore {
       if (house.id !== houseId && house.unitLabel !== houseId) return house;
       const nextDaily = Number((house.dailyLiters + burstLiters).toFixed(1));
       const nextShortWin = Number((house.shortWindowLiters + burstLiters).toFixed(1));
-      return this.evaluateHouseQuota(sys, { ...house, drawingWater: true, flowRateLpm: 14.0 }, nextDaily, nextShortWin);
+      return this.evaluateHouseQuota(
+        sys,
+        { ...house, drawingWater: true, flowRateLpm: 14.0 },
+        nextDaily,
+        nextShortWin
+      );
     });
 
     const updated: ScadaSystemSnapshot = {
@@ -838,9 +896,9 @@ export class StateStore {
         ...house,
         assignedLimitLiters: null,
         cutoffActive: false,
-        shortWindowLiters: 8,
-        drawingWater: true,
-        flowRateLpm: 6.5,
+        shortWindowLiters: 0,
+        drawingWater: false,
+        flowRateLpm: 0,
         lastResetAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
     });
@@ -872,6 +930,7 @@ export class StateStore {
 
     this.checkAdminOverride(sys, 'valveControl', `Valve ${valveTag} (${valveLabel})`, operatorId, userTier);
 
+    const nowIso = new Date().toISOString();
     const nowTime = new Date().toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
@@ -892,6 +951,7 @@ export class StateStore {
 
     const logEntry: ValveEventLogEntry = {
       id: nextId('VLOG'),
+      recordedAt: nowIso,
       timestamp: nowTime,
       operatorId,
       systemId,
@@ -1087,7 +1147,48 @@ export class StateStore {
     const command = this.queueHardwareCommand(
       systemId,
       'AUTO_CONFIG',
-      updated.autoControl as unknown as Record<string, unknown>
+      this.getEspConfigBundle(systemId) ?? (updated.autoControl as unknown as Record<string, unknown>)
+    );
+    this.persist();
+    return { system: updated, command };
+  }
+
+  public updateProtectionConfig(
+    systemId: string,
+    patch: Partial<HardwareProtectionConfig>,
+    operatorId: string,
+    userTier?: 'Admin' | 'User'
+  ): { system: ScadaSystemSnapshot; command: HardwareCommand } | null {
+    const sys = this.db.scadaSystems[systemId];
+    if (!sys) return null;
+
+    this.checkAdminOverride(sys, 'protection', 'Hardware V/I Protection & Calibration', operatorId, userTier);
+
+    const prevHw: HardwareTelemetryState = sys.hardware ?? {
+      status: 'NORMAL',
+      tripFlags: { vHigh: false, vLow: false, iHigh: false, iLow: false },
+      motorRelays: { motor1On: false, motor2On: false, motor3On: false },
+      wlcSubMode: sys.autoControl.wlcSubMode ?? 'ULTRASONIC',
+      protection: defaultProtectionConfig(),
+    };
+    const nextProtection: HardwareProtectionConfig = {
+      ...prevHw.protection,
+      ...patch,
+    };
+
+    const updated: ScadaSystemSnapshot = {
+      ...sys,
+      hardware: {
+        ...prevHw,
+        protection: nextProtection,
+      },
+    };
+    this.db.scadaSystems[systemId] = updated;
+    this.addActivity(operatorId, 'Updated V/I protection limits', `${sys.blockCode} Block`, 'operation');
+    const command = this.queueHardwareCommand(
+      systemId,
+      'PROTECTION_CONFIG',
+      nextProtection as unknown as Record<string, unknown>
     );
     this.persist();
     return { system: updated, command };
@@ -1123,6 +1224,18 @@ export class StateStore {
       isDemo: false,
       sourceTank: { ...sys.sourceTank, levelPercent: 0 },
       destinationTank: { ...sys.destinationTank, levelPercent: 0 },
+      hardware: {
+        ...(sys.hardware ?? {
+          tripFlags: { vHigh: false, vLow: false, iHigh: false, iLow: false },
+          motorRelays: { motor1On: false, motor2On: false, motor3On: false },
+          wlcSubMode: 'ULTRASONIC',
+          protection: defaultProtectionConfig(),
+        }),
+        status: 'NORMAL',
+        tripFlags: { vHigh: false, vLow: false, iHigh: false, iLow: false },
+        tripReason: undefined,
+        motorRelays: { motor1On: false, motor2On: false, motor3On: false },
+      },
     };
     this.db.scadaSystems[systemId] = updated;
     this.persist();
@@ -1136,6 +1249,7 @@ export class StateStore {
 
     const prevSeenAt = this.lastHardwareSeenAt[sysId];
     const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     this.lastHardwareSeenAt[sysId] = nowMs;
     const elapsedSec = prevSeenAt ? Math.min(30, Math.max(0.5, (nowMs - prevSeenAt) / 1000)) : 2;
     const nowLabel = new Date().toLocaleTimeString([], {
@@ -1154,12 +1268,54 @@ export class StateStore {
           ? Number((pkt.powerW / 1000).toFixed(2))
           : computePowerKw(voltage, current, pf);
 
-    const nextPumpState: PumpRunState =
-      typeof pkt.motorRunning === 'boolean'
-        ? pkt.motorRunning
-          ? 'RUNNING'
-          : 'STOPPED'
-        : prev.pumpState;
+    const prevHw = prev.hardware ?? {
+      status: 'NORMAL' as HardwareSystemStatus,
+      tripFlags: { vHigh: false, vLow: false, iHigh: false, iLow: false },
+      motorRelays: { motor1On: false, motor2On: false, motor3On: false },
+      wlcSubMode: prev.autoControl.wlcSubMode ?? 'ULTRASONIC',
+      protection: defaultProtectionConfig(),
+    };
+    const protection = prevHw.protection ?? defaultProtectionConfig();
+
+    const vHigh = pkt.vHigh ?? voltage > protection.voltageUpper;
+    const vLow = pkt.vLow ?? (voltage >= protection.noInputVoltageV && voltage < protection.voltageLower);
+    const iHigh = pkt.iHigh ?? current > protection.currentUpper;
+    const iLow =
+      pkt.iLow ??
+      (protection.currentLower > 0 && voltage >= protection.noInputVoltageV && current < protection.currentLower);
+
+    let hwStatus: HardwareSystemStatus =
+      pkt.hardwareState ??
+      (voltage < protection.noInputVoltageV
+        ? 'NO_INPUT'
+        : vHigh || vLow || iHigh || iLow
+          ? 'TRIP'
+          : 'NORMAL');
+
+    const tripReasons: string[] = [];
+    if (vHigh) tripReasons.push(`High Voltage (${voltage}V > ${protection.voltageUpper}V)`);
+    if (vLow) tripReasons.push(`Low Voltage (${voltage}V < ${protection.voltageLower}V)`);
+    if (iHigh) tripReasons.push(`High Current (${current}A > ${protection.currentUpper}A)`);
+    if (iLow) tripReasons.push(`Low Current (${current}A < ${protection.currentLower}A)`);
+    const tripReason = tripReasons.length > 0 ? tripReasons.join(', ') : undefined;
+
+    if (hwStatus === 'TRIP' && prevHw.status !== 'TRIP') {
+      this.pushStrictAlarm({
+        category: 'HARDWARE_PROTECTION_TRIP',
+        severity: 'Critical',
+        equipmentId: pkt.deviceId || prev.controllerTag,
+        equipmentName: `${prev.blockCode} Block · Hardware Protection`,
+        description: `Controller tripped relays OFF: ${tripReason ?? `V=${voltage}V, I=${current}A`}.`,
+        notifTitle: `Hardware Trip (${prev.blockCode})`,
+        notifDetail: tripReason ?? `${voltage}V / ${current}A outside safe limits.`,
+      });
+    }
+
+    const motor1On = pkt.motor1On ?? pkt.motorRunning ?? prevHw.motorRelays.motor1On;
+    const motor2On = pkt.motor2On ?? prevHw.motorRelays.motor2On;
+    const motor3On = pkt.motor3On ?? prevHw.motorRelays.motor3On;
+    const anyRelayOn = hwStatus === 'NORMAL' && (pkt.motorRunning ?? (motor1On || motor2On || motor3On));
+    const nextPumpState: PumpRunState = anyRelayOn ? 'RUNNING' : 'STOPPED';
 
     const nextEepromSync = {
       ...(prev.eepromSync ?? { configVersion: 1, status: 'AWAITING_HARDWARE' as const }),
@@ -1177,10 +1333,65 @@ export class StateStore {
       }
     }
 
+    const ultraM =
+      typeof pkt.ultrasonicDistanceM === 'number'
+        ? pkt.ultrasonicDistanceM
+        : typeof pkt.ultrasonicDistanceCm === 'number' && pkt.ultrasonicDistanceCm > 0
+          ? pkt.ultrasonicDistanceCm / 100
+          : undefined;
+    const computedDestFromUltra =
+      typeof ultraM === 'number'
+        ? calculateWaterLevelPercent(
+            ultraM,
+            pkt.ultraStartLevelM ?? prev.autoControl.ultraStartLevelM ?? 0.3,
+            pkt.ultraEndLevelM ?? prev.autoControl.ultraEndLevelM ?? 1.2
+          )
+        : undefined;
+
+    let nextFloorUsers = prev.destinationTank.floorUsers;
+    if (Array.isArray(pkt.houseFlows) && pkt.houseFlows.length > 0) {
+      nextFloorUsers = prev.destinationTank.floorUsers.map((house) => {
+        const match = pkt.houseFlows!.find(
+          (hf) =>
+            (hf.houseId && hf.houseId === house.id) ||
+            (hf.unitLabel && hf.unitLabel.toLowerCase() === house.unitLabel.toLowerCase())
+        );
+        if (!match) return house;
+        const delta =
+          typeof match.deltaLiters === 'number'
+            ? match.deltaLiters
+            : (Math.max(0, match.flowRateLpm) * elapsedSec) / 60;
+        const nextDaily =
+          typeof match.dailyLiters === 'number'
+            ? Number(match.dailyLiters.toFixed(1))
+            : Number((house.dailyLiters + delta).toFixed(1));
+        const nextShort = Number((house.shortWindowLiters + delta).toFixed(1));
+        return this.evaluateHouseQuota(
+          prev,
+          {
+            ...house,
+            drawingWater: match.flowRateLpm > 0.1 && !house.cutoffActive,
+            flowRateLpm: house.cutoffActive ? 0 : Number(match.flowRateLpm.toFixed(2)),
+          },
+          nextDaily,
+          nextShort
+        );
+      });
+    }
+
+    const nextSuction = pkt.suctionValve ?? prev.suctionValveState;
+    const nextDischarge = pkt.dischargeValve ?? prev.dischargeValveState;
+    const nextOutlet = pkt.outletValve ?? prev.outletValveState;
+
     const updated: ScadaSystemSnapshot = {
       ...prev,
       controllerTag: pkt.deviceId || prev.controllerTag,
-      controllerHealth: `Live Hardware (${pkt.deviceId})`,
+      controllerHealth:
+        hwStatus === 'TRIP'
+          ? `TRIP: ${tripReason ?? 'Fault'} (${pkt.deviceId})`
+          : hwStatus === 'NO_INPUT'
+            ? `No Input Voltage (${pkt.deviceId})`
+            : `Live Hardware (${pkt.deviceId})`,
       dataSource: 'LIVE_HARDWARE',
       isDemo: false,
       supplyVoltageVolts: voltage,
@@ -1210,16 +1421,33 @@ export class StateStore {
       pumpState: nextPumpState,
       motorState: nextPumpState === 'RUNNING' ? 'ENERGIZED' : 'IDLE',
       irlRelayState:
-        nextPumpState === 'RUNNING' &&
-        (pkt.suctionValve ?? prev.suctionValveState) === 'OPEN' &&
-        (pkt.dischargeValve ?? prev.dischargeValveState) === 'OPEN'
+        nextPumpState === 'RUNNING' && nextSuction === 'OPEN' && nextDischarge === 'OPEN'
           ? 'ON'
           : 'OFF',
       eepromSync: nextEepromSync,
-      suctionValveState: pkt.suctionValve ?? prev.suctionValveState,
-      dischargeValveState: pkt.dischargeValve ?? prev.dischargeValveState,
-      outletValveState: pkt.outletValve ?? prev.outletValveState,
+      suctionValveState: nextSuction,
+      dischargeValveState: nextDischarge,
+      outletValveState: nextOutlet,
       operatingMode: pkt.operatingMode ?? prev.operatingMode,
+      autoControl: {
+        ...prev.autoControl,
+        timingMode: pkt.timingMode ?? prev.autoControl.timingMode,
+        wlcSubMode: pkt.wlcSubMode ?? prev.autoControl.wlcSubMode,
+      },
+      hardware: {
+        status: hwStatus,
+        tripFlags: { vHigh, vLow, iHigh, iLow },
+        tripReason,
+        motorRelays: { motor1On, motor2On, motor3On },
+        wlcSubMode: pkt.wlcSubMode ?? prevHw.wlcSubMode,
+        ultrasonicDistanceCm:
+          typeof pkt.ultrasonicDistanceCm === 'number'
+            ? Number(pkt.ultrasonicDistanceCm.toFixed(1))
+            : prevHw.ultrasonicDistanceCm,
+        rtcOk: pkt.rtcOk ?? prevHw.rtcOk,
+        protection,
+        lastHeartbeatAt: nowIso,
+      },
       lastUpdated: nowLabel,
       sourceTank: {
         ...prev.sourceTank,
@@ -1233,7 +1461,8 @@ export class StateStore {
         levelPercent:
           typeof pkt.destLevelPct === 'number'
             ? Number(pkt.destLevelPct.toFixed(1))
-            : prev.destinationTank.levelPercent,
+            : (computedDestFromUltra ?? prev.destinationTank.levelPercent),
+        floorUsers: nextFloorUsers,
       },
     };
 
@@ -1243,6 +1472,7 @@ export class StateStore {
       0
     );
     const point: TelemetryTrendPoint = {
+      recordedAt: nowIso,
       time: nowLabel,
       sourceLevel: updated.sourceTank.levelPercent,
       destinationLevel: updated.destinationTank.levelPercent,
@@ -1253,7 +1483,7 @@ export class StateStore {
       consumptionLpm: Number(totalHouseFlow.toFixed(1)),
     };
     const existing = this.db.blockTrends[sysId] ?? [];
-    this.db.blockTrends[sysId] = [...existing.slice(-23), point];
+    this.db.blockTrends[sysId] = [...existing.slice(-239), point];
     this.db.trendHistory = this.db.blockTrends[sysId].slice(-15);
     this.persist();
     return updated;

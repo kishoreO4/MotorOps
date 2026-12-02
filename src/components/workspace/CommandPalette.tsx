@@ -14,7 +14,6 @@ const PAGE_ENTRIES = [
   { label: 'Alerts & Warnings', to: '/alerts' },
   { label: 'Analytics — Water & Energy Efficiency', to: '/analytics' },
   { label: 'Reports & Violation Notices', to: '/reports' },
-  { label: 'Documents', to: '/documents' },
   { label: 'Settings', to: '/settings' },
 ];
 

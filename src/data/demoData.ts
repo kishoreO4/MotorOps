@@ -2,7 +2,6 @@ import type {
   ActivityItem,
   AlarmItem,
   AppSettings,
-  DocumentItem,
   EquipmentItem,
   NotificationItem,
   ProjectItem,
@@ -29,42 +28,6 @@ export const DEMO_PROJECTS: ProjectItem[] = [];
 export const INITIAL_REPORTS: ReportItem[] = [];
 
 export const DEMO_REPORTS: ReportItem[] = [];
-
-export const DEMO_DOCUMENTS: DocumentItem[] = [
-  {
-    id: 'DOC-101',
-    title: 'Dual-Tank WLC Transfer & House Distribution P&ID',
-    category: 'Wiring & P&ID',
-    equipmentRef: 'Complex Architecture',
-    revision: 'Rev 3.0',
-    updatedAt: '2026-12-01',
-    fileType: 'SVG / SCADA Ref',
-    summary:
-      'Schematic covering Sump tank, VLV-101 Suction, Pump/Motor IRL Relay, VLV-102 Transfer, Roof tank, VLV-103 Outlet, and configured house connections.',
-  },
-  {
-    id: 'DOC-102',
-    title: 'SOP: Short-Period Water Burst Quota & Cutoff Policy',
-    category: 'SOP',
-    equipmentRef: 'House Meters',
-    revision: 'Rev 1.0',
-    updatedAt: '2026-12-01',
-    fileType: 'Policy Spec',
-    summary:
-      'Houses exceeding the short monitoring window threshold receive an automated notice report, get assigned a strict limit, and cut off to 0 L/min once reached.',
-  },
-  {
-    id: 'DOC-103',
-    title: 'ESP32 WLC Firmware & EEPROM Persistence Guide',
-    category: 'Manual',
-    equipmentRef: 'ESP32 Node',
-    revision: 'Rev 2.0',
-    updatedAt: '2026-12-01',
-    fileType: 'Arduino / NVS',
-    summary:
-      'Active-LOW relay GPIO 26 mapping, WLC + Cyclic + Daily Schedule + Valve Schedule EEPROM persistence across power loss.',
-  },
-];
 
 export const INITIAL_ACTIVITIES: ActivityItem[] = [];
 

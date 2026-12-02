@@ -4,7 +4,7 @@ export type EquipmentStatus = 'Operational' | 'Standby' | 'Warning' | 'Offline';
 
 export type OperatingMode = 'AUTO' | 'MANUAL';
 
-export type TimingMode = 'WLC' | 'CYCLIC' | 'SCHEDULE' | 'MANUAL';
+export type TimingMode = 'WLC' | 'CYCLIC' | 'SEQUENTIAL' | 'SCHEDULE' | 'MANUAL';
 
 export type FlowDirection = 'FORWARD' | 'REVERSE';
 
@@ -16,7 +16,14 @@ export type AlarmSeverity = 'Critical' | 'Warning' | 'Info';
 
 export type AlarmStatus = 'Active' | 'Acknowledged' | 'Resolved';
 
-export type AlarmCategory = 'EXCESS_WATER_USAGE' | 'ADMIN_SETTING_OVERRIDE';
+export type AlarmCategory =
+  | 'EXCESS_WATER_USAGE'
+  | 'ADMIN_SETTING_OVERRIDE'
+  | 'HARDWARE_PROTECTION_TRIP';
+
+export type HardwareSystemStatus = 'NORMAL' | 'NO_INPUT' | 'TRIP';
+
+export type WlcSubMode = 'FLOAT' | 'ULTRASONIC';
 
 export type ProjectStatus = 'Active' | 'Commissioning' | 'Planning' | 'Completed';
 
@@ -118,6 +125,46 @@ export interface ValveSchedulesConfig {
   outlet: ValveScheduleRule;
 }
 
+export interface ProgramSlot {
+  daysMask: number;
+  onTime: string;
+  offTime: string;
+  relays: [boolean, boolean, boolean];
+  active: boolean;
+}
+
+export interface HardwareProtectionConfig {
+  voltageUpper: number;
+  voltageLower: number;
+  currentUpper: number;
+  currentLower: number;
+  noInputVoltageV: number;
+  iCal: number;
+  vRefHigh?: number;
+  vRefLow?: number;
+}
+
+export interface HardwareTelemetryState {
+  status: HardwareSystemStatus;
+  tripFlags: {
+    vHigh: boolean;
+    vLow: boolean;
+    iHigh: boolean;
+    iLow: boolean;
+  };
+  tripReason?: string;
+  motorRelays: {
+    motor1On: boolean;
+    motor2On: boolean;
+    motor3On: boolean;
+  };
+  wlcSubMode: WlcSubMode;
+  ultrasonicDistanceCm?: number;
+  rtcOk?: boolean;
+  protection: HardwareProtectionConfig;
+  lastHeartbeatAt?: string;
+}
+
 export interface AutoControlConfig {
   destLowStartPct: number;
   destHighStopPct: number;
@@ -131,6 +178,18 @@ export interface AutoControlConfig {
   scheduleOffTime: string;
   combineWlcWithTimers: boolean;
   valveSchedules?: ValveSchedulesConfig;
+  wlcSubMode?: WlcSubMode;
+  floatStartLevelM?: number;
+  floatEndLevelM?: number;
+  ultraStartLevelM?: number;
+  ultraEndLevelM?: number;
+  wlcRelays?: [boolean, boolean, boolean];
+  cyclicOnTimesSec?: [number, number, number];
+  cyclicOffTimesSec?: [number, number, number];
+  cyclicEnabled?: [boolean, boolean, boolean];
+  seqDurationsSec?: [number, number, number];
+  seqMotorOrder?: [number, number, number];
+  programSlots?: ProgramSlot[];
   adminManagedKeys?: string[];
   lastAdminEditor?: string;
   lastAdminEditAt?: string;
@@ -170,6 +229,7 @@ export interface ScadaSystemSnapshot {
   sourceTank: TankState;
   destinationTank: TankState;
   autoControl: AutoControlConfig;
+  hardware?: HardwareTelemetryState;
   dataSource?: 'CONFIGURED' | 'LIVE_HARDWARE';
   isDemo: boolean;
 }
@@ -232,17 +292,6 @@ export interface ReportItem {
   summary?: string;
   metricsSnapshot?: Record<string, string | number>;
   isDemo: boolean;
-}
-
-export interface DocumentItem {
-  id: string;
-  title: string;
-  category: 'Manual' | 'Technical Drawing' | 'SOP' | 'Wiring & P&ID';
-  equipmentRef: string;
-  revision: string;
-  updatedAt: string;
-  fileType: string;
-  summary: string;
 }
 
 export interface ActivityItem {

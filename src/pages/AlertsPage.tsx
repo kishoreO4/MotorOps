@@ -87,6 +87,7 @@ export const AlertsPage: React.FC = () => {
           >
             <option value="ALL">All Rule Categories</option>
             <option value="EXCESS_WATER_USAGE">Excess Short-Period Water Usage</option>
+            <option value="HARDWARE_PROTECTION_TRIP">Hardware Protection Trip</option>
             <option value="ADMIN_SETTING_OVERRIDE">Normal User Changed Admin Setting</option>
           </Select>
         </div>

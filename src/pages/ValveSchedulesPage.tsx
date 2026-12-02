@@ -226,11 +226,12 @@ export const ValveSchedulesPage: React.FC = () => {
             <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#74817B]">
               Timing Mode
             </p>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
               {(
                 [
                   { id: 'WLC', label: 'WLC Auto' },
                   { id: 'CYCLIC', label: 'Cyclic' },
+                  { id: 'SEQUENTIAL', label: 'Sequential' },
                   { id: 'SCHEDULE', label: 'Schedule' },
                   { id: 'MANUAL', label: 'Manual' },
                 ] as { id: TimingMode; label: string }[]

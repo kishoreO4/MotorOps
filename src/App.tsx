@@ -16,7 +16,6 @@ import { EnergyMonitoringPage } from './pages/EnergyMonitoringPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { ReportsPage } from './pages/ReportsPage';
-import { DocumentsPage } from './pages/DocumentsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const AppRoutes: React.FC = () => {
@@ -45,7 +44,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/documents" element={<DocumentsPage />} />
+        <Route path="/documents" element={<Navigate to="/reports" replace />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

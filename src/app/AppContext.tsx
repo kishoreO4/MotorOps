@@ -26,6 +26,7 @@ import type {
   AutoControlConfig,
   EquipmentItem,
   FlowDirection,
+  HardwareProtectionConfig,
   NotificationItem,
   OperatingMode,
   ProjectItem,
@@ -128,6 +129,7 @@ interface AppContextValue {
   setOperatingMode: (systemId: string, nextMode: OperatingMode) => void;
   setFlowDirection: (systemId: string, nextDirection: FlowDirection) => void;
   updateAutoControl: (systemId: string, patch: Partial<AutoControlConfig>) => void;
+  updateProtectionConfig: (systemId: string, patch: Partial<HardwareProtectionConfig>) => void;
   resetDemoLevels: (systemId: string) => void;
   triggerHouseBurst: (systemId: string, houseId: string, burstLiters?: number) => void;
   resetHouseLimit: (systemId: string, houseId: string) => void;
@@ -947,6 +949,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
   );
 
+  const updateProtectionConfig = useCallback(
+    (systemId: string, patch: Partial<HardwareProtectionConfig>) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot }>(`/api/systems/${systemId}/protection`, {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        })
+          .then(({ system }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+            pushToast({
+              title: 'Hardware Protection Updated',
+              description: 'Voltage & current trip thresholds queued for ESP32 EEPROM.',
+              variant: 'success',
+            });
+          })
+          .catch((err) => {
+            pushToast({
+              title: 'Protection Update Failed',
+              description: err instanceof Error ? err.message : 'Admin access required.',
+              variant: 'error',
+            });
+          });
+      }
+    },
+    [backendStatus, pushToast]
+  );
+
   const triggerHouseBurst = useCallback(
     (systemId: string, houseId: string, burstLiters = 130) => {
       if (backendStatus === 'connected') {
@@ -1333,6 +1362,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createProject = useCallback(
     (project: Omit<ProjectItem, 'id' | 'lastUpdated'>) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ project: ProjectItem }>('/api/projects', {
+          method: 'POST',
+          body: JSON.stringify(project),
+        })
+          .then(({ project: created }) => {
+            setProjects((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
+          })
+          .catch(() => {});
+        return;
+      }
       const next: ProjectItem = {
         ...project,
         id: nextSeqId('PRJ'),
@@ -1340,12 +1380,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       setProjects((prev) => [next, ...prev]);
     },
-    []
+    [backendStatus]
   );
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
+    if (backendStatus === 'connected') {
+      void apiRequest('/api/notifications/read-all', { method: 'POST' }).catch(() => {});
+    }
+  }, [backendStatus]);
 
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
@@ -1498,6 +1541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOperatingMode,
     setFlowDirection,
     updateAutoControl,
+    updateProtectionConfig,
     resetDemoLevels,
     triggerHouseBurst,
     resetHouseLimit,

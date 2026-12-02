@@ -12,7 +12,6 @@ import {
   Droplets,
   FileBarChart2,
   Home,
-  BookOpen,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -89,10 +88,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       ],
     },
     {
-      title: 'Documentation',
+      title: 'System & Reports',
       items: [
         { to: '/reports', label: 'Reports', icon: FileBarChart2 },
-        { to: '/documents', label: 'Documents', icon: BookOpen },
         { to: '/settings', label: 'Settings', icon: Settings },
       ],
     },

@@ -42,6 +42,8 @@ export const LiveOperationsPage: React.FC = () => {
     setOperatingMode,
     setFlowDirection,
     updateAutoControl,
+    updateProtectionConfig,
+    userTier,
     resetDemoLevels,
     valveLogs,
     clearValveLogs,
@@ -661,12 +663,13 @@ export const LiveOperationsPage: React.FC = () => {
             </Badge>
           </div>
 
-          {/* Timing Mode Selector (WLC / CYCLIC / SCHEDULE / MANUAL) */}
-          <div className="grid grid-cols-4 gap-1.5 rounded-md border border-[#E3E9E4] bg-[#F6F8F6] p-1">
+          {/* Timing Mode Selector (WLC / CYCLIC / SEQUENTIAL / SCHEDULE / MANUAL) */}
+          <div className="grid grid-cols-3 gap-1.5 rounded-md border border-[#E3E9E4] bg-[#F6F8F6] p-1 sm:grid-cols-5">
             {(
               [
                 { id: 'WLC', label: 'WLC Auto' },
                 { id: 'CYCLIC', label: 'Cyclic' },
+                { id: 'SEQUENTIAL', label: 'Sequential' },
                 { id: 'SCHEDULE', label: 'Schedule' },
                 { id: 'MANUAL', label: 'Manual' },
               ] as const
@@ -686,9 +689,11 @@ export const LiveOperationsPage: React.FC = () => {
                           ? `WLC Auto monitoring active (${activeScadaSystem.autoControl.destLowStartPct}%–${activeScadaSystem.autoControl.destHighStopPct}%)`
                           : m.id === 'CYCLIC'
                             ? `Cyclic timer engaged (${activeScadaSystem.autoControl.cyclicRunSec}s Run / ${activeScadaSystem.autoControl.cyclicRestSec}s Rest)`
-                            : m.id === 'SCHEDULE'
-                              ? `Daily schedule monitoring (${activeScadaSystem.autoControl.scheduleOnTime}–${activeScadaSystem.autoControl.scheduleOffTime})`
-                              : 'Manual operator control enabled',
+                            : m.id === 'SEQUENTIAL'
+                              ? 'Sequential 3-relay rotation engaged'
+                              : m.id === 'SCHEDULE'
+                                ? `Daily schedule monitoring (${activeScadaSystem.autoControl.scheduleOnTime}–${activeScadaSystem.autoControl.scheduleOffTime})`
+                                : 'Manual operator control enabled',
                     })
                   }
                   className={`rounded px-2 py-1.5 text-[11px] font-semibold transition-colors ${
@@ -874,6 +879,79 @@ export const LiveOperationsPage: React.FC = () => {
                 <Clock className="h-3 w-3" />
                 Scheduled Valves →
               </Link>
+            </div>
+
+            {/* Hardware V/I Trip Limits & 3-Relay State */}
+            <div className="rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-[#26343A]">
+                  Hardware Protection &amp; Relays
+                </span>
+                <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                  <Badge
+                    tone={
+                      activeScadaSystem.hardware?.status === 'TRIP'
+                        ? 'red'
+                        : activeScadaSystem.hardware?.status === 'NO_INPUT'
+                          ? 'orange'
+                          : 'green'
+                    }
+                  >
+                    {activeScadaSystem.hardware?.status ?? 'NORMAL'}
+                  </Badge>
+                  <span className="text-[#55625C]">
+                    M1:{activeScadaSystem.hardware?.motorRelays.motor1On ? 'ON' : 'OFF'} · M2:
+                    {activeScadaSystem.hardware?.motorRelays.motor2On ? 'ON' : 'OFF'} · M3:
+                    {activeScadaSystem.hardware?.motorRelays.motor3On ? 'ON' : 'OFF'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>V Low (V)</span>
+                  <input
+                    type="number"
+                    disabled={userTier !== 'Admin'}
+                    value={activeScadaSystem.hardware?.protection.voltageLower ?? 180}
+                    onChange={(e) =>
+                      updateProtectionConfig(activeScadaSystem.systemId, {
+                        voltageLower: Number(e.target.value) || 180,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
+                  />
+                </label>
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>V High (V)</span>
+                  <input
+                    type="number"
+                    disabled={userTier !== 'Admin'}
+                    value={activeScadaSystem.hardware?.protection.voltageUpper ?? 250}
+                    onChange={(e) =>
+                      updateProtectionConfig(activeScadaSystem.systemId, {
+                        voltageUpper: Number(e.target.value) || 250,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
+                  />
+                </label>
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>I Max (A)</span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    disabled={userTier !== 'Admin'}
+                    value={activeScadaSystem.hardware?.protection.currentUpper ?? 15}
+                    onChange={(e) =>
+                      updateProtectionConfig(activeScadaSystem.systemId, {
+                        currentUpper: Number(e.target.value) || 15,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
+                  />
+                </label>
+              </div>
             </div>
           </div>
         </section>

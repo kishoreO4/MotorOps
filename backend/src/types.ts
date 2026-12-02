@@ -1,15 +1,20 @@
 export type EquipmentType = 'Motor' | 'Pump' | 'Tank System' | 'Controller';
 export type EquipmentStatus = 'Operational' | 'Standby' | 'Warning' | 'Offline';
 export type OperatingMode = 'AUTO' | 'MANUAL';
-export type TimingMode = 'WLC' | 'CYCLIC' | 'SCHEDULE' | 'MANUAL';
+export type TimingMode = 'WLC' | 'CYCLIC' | 'SEQUENTIAL' | 'SCHEDULE' | 'MANUAL';
 export type FlowDirection = 'FORWARD' | 'REVERSE';
 export type ValveState = 'OPEN' | 'BLOCKED';
 export type PumpRunState = 'RUNNING' | 'STOPPED';
 export type AlarmSeverity = 'Critical' | 'Warning' | 'Info';
 export type AlarmStatus = 'Active' | 'Acknowledged' | 'Resolved';
-export type AlarmCategory = 'EXCESS_WATER_USAGE' | 'ADMIN_SETTING_OVERRIDE';
+export type AlarmCategory =
+  | 'EXCESS_WATER_USAGE'
+  | 'ADMIN_SETTING_OVERRIDE'
+  | 'HARDWARE_PROTECTION_TRIP';
 export type ProjectStatus = 'Active' | 'Commissioning' | 'Planning' | 'Completed';
 export type ValveRole = 'suction' | 'discharge' | 'outlet';
+export type HardwareSystemStatus = 'NORMAL' | 'NO_INPUT' | 'TRIP';
+export type WlcSubMode = 'FLOAT' | 'ULTRASONIC';
 
 export interface AuthUser {
   id?: string;
@@ -86,6 +91,46 @@ export interface ValveSchedulesConfig {
   outlet: ValveScheduleRule;
 }
 
+export interface ProgramSlot {
+  daysMask: number;
+  onTime: string;
+  offTime: string;
+  relays: [boolean, boolean, boolean];
+  active: boolean;
+}
+
+export interface HardwareProtectionConfig {
+  voltageUpper: number;
+  voltageLower: number;
+  currentUpper: number;
+  currentLower: number;
+  noInputVoltageV: number;
+  iCal: number;
+  vRefHigh?: number;
+  vRefLow?: number;
+}
+
+export interface HardwareTelemetryState {
+  status: HardwareSystemStatus;
+  tripFlags: {
+    vHigh: boolean;
+    vLow: boolean;
+    iHigh: boolean;
+    iLow: boolean;
+  };
+  tripReason?: string;
+  motorRelays: {
+    motor1On: boolean;
+    motor2On: boolean;
+    motor3On: boolean;
+  };
+  wlcSubMode: WlcSubMode;
+  ultrasonicDistanceCm?: number;
+  rtcOk?: boolean;
+  protection: HardwareProtectionConfig;
+  lastHeartbeatAt?: string;
+}
+
 export interface AutoControlConfig {
   destLowStartPct: number;
   destHighStopPct: number;
@@ -99,6 +144,18 @@ export interface AutoControlConfig {
   scheduleOffTime: string;
   combineWlcWithTimers: boolean;
   valveSchedules?: ValveSchedulesConfig;
+  wlcSubMode?: WlcSubMode;
+  floatStartLevelM?: number;
+  floatEndLevelM?: number;
+  ultraStartLevelM?: number;
+  ultraEndLevelM?: number;
+  wlcRelays?: [boolean, boolean, boolean];
+  cyclicOnTimesSec?: [number, number, number];
+  cyclicOffTimesSec?: [number, number, number];
+  cyclicEnabled?: [boolean, boolean, boolean];
+  seqDurationsSec?: [number, number, number];
+  seqMotorOrder?: [number, number, number];
+  programSlots?: ProgramSlot[];
   adminManagedKeys?: string[];
   lastAdminEditor?: string;
   lastAdminEditAt?: string;
@@ -138,12 +195,14 @@ export interface ScadaSystemSnapshot {
   sourceTank: TankState;
   destinationTank: TankState;
   autoControl: AutoControlConfig;
+  hardware?: HardwareTelemetryState;
   dataSource: 'CONFIGURED' | 'LIVE_HARDWARE';
   isDemo: boolean;
 }
 
 export interface ValveEventLogEntry {
   id: string;
+  recordedAt?: string;
   timestamp: string;
   operatorId: string;
   systemId: string;
@@ -168,6 +227,7 @@ export interface ValveEventLogEntry {
 }
 
 export interface TelemetryTrendPoint {
+  recordedAt?: string;
   time: string;
   sourceLevel: number;
   destinationLevel: number;
@@ -180,6 +240,7 @@ export interface TelemetryTrendPoint {
 
 export interface AlarmItem {
   id: string;
+  createdAt?: string;
   category?: AlarmCategory;
   severity: AlarmSeverity;
   equipmentId: string;
@@ -193,6 +254,7 @@ export interface AlarmItem {
 
 export interface ReportItem {
   id: string;
+  createdAt?: string;
   title: string;
   type: 'Excess Usage Notice' | 'Operations Summary' | 'Pump Runtime' | 'Energy Log';
   date: string;
@@ -203,11 +265,12 @@ export interface ReportItem {
   houseId?: string;
   summary?: string;
   metricsSnapshot?: Record<string, string | number>;
-  isDemo: true;
+  isDemo: boolean;
 }
 
 export interface ProjectItem {
   id: string;
+  createdAt?: string;
   name: string;
   location: string;
   status: ProjectStatus;
@@ -219,6 +282,7 @@ export interface ProjectItem {
 
 export interface ActivityItem {
   id: string;
+  createdAt?: string;
   timestamp: string;
   actor: string;
   action: string;
@@ -228,6 +292,7 @@ export interface ActivityItem {
 
 export interface NotificationItem {
   id: string;
+  createdAt?: string;
   title: string;
   detail: string;
   timestamp: string;
@@ -249,6 +314,14 @@ export interface AppSettings {
   notifyOfflineControllers: boolean;
 }
 
+export interface HardwareHouseFlowSample {
+  houseId?: string;
+  unitLabel?: string;
+  flowRateLpm: number;
+  deltaLiters?: number;
+  dailyLiters?: number;
+}
+
 export interface HardwareTelemetryPacket {
   systemId?: string;
   deviceId: string;
@@ -259,11 +332,27 @@ export interface HardwareTelemetryPacket {
   powerFactor?: number;
   sourceLevelPct?: number;
   destLevelPct?: number;
+  ultrasonicDistanceCm?: number;
+  ultrasonicDistanceM?: number;
+  ultraStartLevelM?: number;
+  ultraEndLevelM?: number;
   motorRunning?: boolean;
+  motor1On?: boolean;
+  motor2On?: boolean;
+  motor3On?: boolean;
   suctionValve?: ValveState;
   dischargeValve?: ValveState;
   outletValve?: ValveState;
   operatingMode?: OperatingMode;
+  timingMode?: TimingMode;
+  hardwareState?: HardwareSystemStatus;
+  vHigh?: boolean;
+  vLow?: boolean;
+  iHigh?: boolean;
+  iLow?: boolean;
+  rtcOk?: boolean;
+  wlcSubMode?: WlcSubMode;
+  houseFlows?: HardwareHouseFlowSample[];
   eepromSaved?: boolean;
   ackConfigVersion?: number;
   bootRestored?: boolean;
@@ -273,6 +362,29 @@ export interface HardwareCommand {
   id: string;
   systemId: string;
   createdAt: string;
-  kind: 'PUMP' | 'VALVE' | 'MODE' | 'DIRECTION' | 'AUTO_CONFIG';
+  kind:
+    | 'PUMP'
+    | 'VALVE'
+    | 'MODE'
+    | 'DIRECTION'
+    | 'AUTO_CONFIG'
+    | 'PROTECTION_CONFIG'
+    | 'CALIBRATION';
   payload: Record<string, unknown>;
+}
+
+export interface PersistedDatabase {
+  schemaVersion: number;
+  authSecret: string;
+  users: StoredUserRecord[];
+  scadaSystems: Record<string, ScadaSystemSnapshot>;
+  valveLogs: ValveEventLogEntry[];
+  alarms: AlarmItem[];
+  reports: ReportItem[];
+  projects: ProjectItem[];
+  activities: ActivityItem[];
+  notifications: NotificationItem[];
+  settings: AppSettings;
+  trendHistory: TelemetryTrendPoint[];
+  blockTrends: Record<string, TelemetryTrendPoint[]>;
 }
