@@ -85,7 +85,19 @@ function normalizeDatabase(raw: Partial<PersistedDatabase>): { db: PersistedData
     return { db: defaults, migrated: true };
   }
 
-  const migrated = raw.schemaVersion !== CURRENT_SCHEMA_VERSION;
+  let cleanedLegacyEsp = false;
+  const rawActivities = Array.isArray(raw.activities) ? raw.activities : [];
+  const activities = rawActivities.map((act) => {
+    const cleanAction = act.action.replace(/Paired private ESP(?:\s*\([^)]+\))?/gi, 'Paired personal controller').replace(/\bESP(?:32|8266)?\b/gi, 'controller');
+    const cleanTarget = act.target.replace(/\bWIFI-[A-Z0-9]+\b/g, 'Controller').replace(/\bESP(?:32|8266)?\b/gi, 'Controller');
+    if (cleanAction !== act.action || cleanTarget !== act.target) {
+      cleanedLegacyEsp = true;
+      return { ...act, action: cleanAction, target: cleanTarget };
+    }
+    return act;
+  });
+
+  const migrated = raw.schemaVersion !== CURRENT_SCHEMA_VERSION || cleanedLegacyEsp;
   const db: PersistedDatabase = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     authSecret: raw.authSecret || defaults.authSecret,
@@ -95,7 +107,7 @@ function normalizeDatabase(raw: Partial<PersistedDatabase>): { db: PersistedData
     alarms: Array.isArray(raw.alarms) ? raw.alarms : [],
     reports: Array.isArray(raw.reports) ? raw.reports : [],
     projects: Array.isArray(raw.projects) ? raw.projects : [],
-    activities: Array.isArray(raw.activities) ? raw.activities : [],
+    activities,
     notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
     settings: { ...defaults.settings, ...(raw.settings ?? {}) },
     discoveredEsps: Array.isArray(raw.discoveredEsps) ? raw.discoveredEsps : [],
