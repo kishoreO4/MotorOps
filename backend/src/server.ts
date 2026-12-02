@@ -14,6 +14,7 @@ import {
 } from './services/supabaseSync.js';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
 import {
+  FILTER_BY_DEVICE_PREFIX_ONLY,
   MOTOROPS_AP_PREFIX,
   WindowsWifiDriver,
   type WifiDriver,
@@ -847,7 +848,14 @@ export function createMotorOpsServer(
         scope?: 'BLOCK' | 'HOUSE';
       };
       const ssid = body.ssid?.trim() ?? '';
-      if (!ssid || !ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase())) {
+      if (!ssid) {
+        res.status(400).json({ error: 'Wi-Fi device SSID is required.' });
+        return;
+      }
+      if (
+        FILTER_BY_DEVICE_PREFIX_ONLY &&
+        !ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase())
+      ) {
         res.status(400).json({
           error: `Only ${MOTOROPS_AP_PREFIX}* hardware access points can be paired here.`,
         });

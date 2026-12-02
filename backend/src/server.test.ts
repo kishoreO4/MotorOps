@@ -40,7 +40,7 @@ SSID 1 : GSV_Electrical_Enterprises
     BSSID 1 : aa:bb:cc:dd:ee:01
          Signal : 89%
          Channel : 157
-SSID 2 : MotorOps-4F9A
+SSID 2 : KVIP-VARMAN
     Authentication : Open
     BSSID 1 : aa:bb:cc:dd:ee:02
          Signal : 94%
@@ -53,12 +53,12 @@ SSID 2 : MotorOps-4F9A
     async fetchApInfo() {
       return {
         brand: 'MotorOps',
-        deviceId: 'ESP8266-4F9A',
-        pairingCode: 'GSV-4F9A',
+        deviceId: 'ESP8266-VARMAN',
+        pairingCode: 'GSV-NODE',
         macAddress: '5C:CF:7F:12:4F:9A',
-        mdnsHost: 'motorops-4f9a.local',
+        mdnsHost: 'kvip-varman.local',
         firmwareVersion: '1.0.0',
-        apSsid: 'MotorOps-4F9A',
+        apSsid: 'KVIP-VARMAN',
       };
     },
     async sendRouterCredentials(payload) {
@@ -406,32 +406,35 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     assert.equal(hijack.status, 403);
   });
 
-  it('filters MotorOps-* APs, pairs via SoftAP, feeds router Wi-Fi, and reconnects laptop', async () => {
+  it('shows all nearby Wi-Fi devices while prefix filter is paused, still supports KVIP-VARMAN filter & SoftAP provisioning', async () => {
     const scanRes = await fetch(`${baseUrl}/api/hardware/wifi-scan`, {
       headers: { Authorization: `Bearer ${userToken}` },
     });
     assert.equal(scanRes.status, 200);
     const scanBody = (await scanRes.json()) as {
+      apPrefix: string;
       apDevices: Array<{ ssid: string; pairingCode: string }>;
       wifiStatus: { connectedSsid?: string };
     };
-    assert.equal(scanBody.apDevices.length, 1);
-    assert.equal(scanBody.apDevices[0].ssid, 'MotorOps-4F9A');
+    assert.equal(scanBody.apPrefix, 'KVIP-VARMAN');
+    assert.equal(scanBody.apDevices.length, 2);
+    assert.equal(scanBody.apDevices[0].ssid, 'KVIP-VARMAN');
+    assert.equal(scanBody.apDevices[1].ssid, 'GSV_Electrical_Enterprises');
     assert.equal(scanBody.wifiStatus.connectedSsid, 'GSV_Electrical_Enterprises');
 
-    // Non-MotorOps SSID cannot be paired
-    const badPair = await fetch(`${baseUrl}/api/hardware/wifi-pair`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
-      body: JSON.stringify({ ssid: 'Neighbor-Router' }),
-    });
-    assert.equal(badPair.status, 400);
+    // Verify prefix-only parser still isolates KVIP-VARMAN when re-enabled
+    const strictOnly = parseNetshNetworks(
+      'SSID 1 : Neighbor-Router\n  Signal : 70%\nSSID 2 : KVIP-VARMAN\n  Signal : 94%\n',
+      true
+    );
+    assert.equal(strictOnly.length, 1);
+    assert.equal(strictOnly[0].ssid, 'KVIP-VARMAN');
 
-    // Pair with MotorOps-4F9A SoftAP
+    // Pair with KVIP-VARMAN SoftAP
     const pairRes = await fetch(`${baseUrl}/api/hardware/wifi-pair`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
-      body: JSON.stringify({ ssid: 'MotorOps-4F9A' }),
+      body: JSON.stringify({ ssid: 'KVIP-VARMAN' }),
     });
     assert.equal(pairRes.status, 200);
     const pairBody = (await pairRes.json()) as {
@@ -439,9 +442,9 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       previousSsid?: string;
       device: { pairingCode: string };
     };
-    assert.equal(pairBody.apSsid, 'MotorOps-4F9A');
+    assert.equal(pairBody.apSsid, 'KVIP-VARMAN');
     assert.equal(pairBody.previousSsid, 'GSV_Electrical_Enterprises');
-    assert.equal(pairBody.device.pairingCode, 'GSV-4F9A');
+    assert.equal(pairBody.device.pairingCode, 'GSV-NODE');
 
     // Feed router Wi-Fi credentials into ESP8266 and verify laptop reconnects
     const provRes = await fetch(`${baseUrl}/api/hardware/provision-ap`, {
@@ -456,11 +459,11 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const provBody = (await provRes.json()) as { reconnectedSsid: string; serverUrl: string };
     assert.equal(provBody.reconnectedSsid, 'GSV_Electrical_Enterprises');
     assert.equal(mockWifi.provisionedPayloads[0].ssid, 'GSV_Electrical_Enterprises');
-    assert.equal(mockWifi.provisionedPayloads[0].pairingCode, 'GSV-4F9A');
+    assert.equal(mockWifi.provisionedPayloads[0].pairingCode, 'GSV-NODE');
     assert.equal(mockWifi.reconnectedTo.at(-1), 'GSV_Electrical_Enterprises');
 
     // Choose paired ESP by pairingCode/MAC and assign pin functions
-    const pinsRes = await fetch(`${baseUrl}/api/hardware/devices/GSV-4F9A/pins`, {
+    const pinsRes = await fetch(`${baseUrl}/api/hardware/devices/GSV-NODE/pins`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
       body: JSON.stringify({
@@ -475,7 +478,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       device: { macAddress?: string; mdnsHost?: string; pinAssignments?: Array<{ pin: string; role: string }> };
     };
     assert.equal(pinsBody.device.macAddress, '5C:CF:7F:12:4F:9A');
-    assert.equal(pinsBody.device.mdnsHost, 'motorops-4f9a.local');
+    assert.equal(pinsBody.device.mdnsHost, 'kvip-varman.local');
     assert.equal(pinsBody.device.pinAssignments?.length, 2);
   });
 });

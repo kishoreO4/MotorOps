@@ -1050,7 +1050,7 @@ export const PairDevicePage: React.FC = () => {
           <div className="space-y-2 rounded-lg border border-[#E5EDE2] bg-[#FAFBF9] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-[#1E2B30]">Example Configuration</span>
-              <span className="font-mono text-[10.5px] text-[#74817B]">GSV-4F9A · motorops-4f9a.local</span>
+              <span className="font-mono text-[10.5px] text-[#74817B]">KVIP-VARMAN · kvip-varman.local</span>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>

@@ -7,7 +7,10 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-export const MOTOROPS_AP_PREFIX = 'MotorOps-';
+export const MOTOROPS_AP_PREFIX = 'KVIP-VARMAN';
+// Paused name-only filtering so all available Wi-Fi devices appear during scanning/testing;
+// flip back to `true` when restricting discovery strictly to `KVIP-VARMAN*` controllers.
+export const FILTER_BY_DEVICE_PREFIX_ONLY = false;
 export const DEFAULT_ESP_AP_GATEWAY = 'http://192.168.4.1';
 
 export interface WifiInterfaceStatus {
@@ -150,15 +153,23 @@ function buildWlanProfileXml(ssid: string, password?: string): string {
 </WLANProfile>`;
 }
 
-export function parseNetshNetworks(raw: string): ScannedApDevice[] {
+export function parseNetshNetworks(
+  raw: string,
+  filterByPrefix = FILTER_BY_DEVICE_PREFIX_ONLY
+): ScannedApDevice[] {
   const lines = raw.split(/\r?\n/);
   const found: ScannedApDevice[] = [];
   let cur: Partial<ScannedApDevice> | null = null;
 
   const commit = () => {
     if (!cur?.ssid) return;
-    if (!cur.ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase())) return;
-    const suffix = cur.ssid.slice(MOTOROPS_AP_PREFIX.length).trim().toUpperCase() || 'NODE';
+    const isAssignedPrefix = cur.ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase());
+    if (filterByPrefix && !isAssignedPrefix) return;
+
+    const rawSuffix = isAssignedPrefix
+      ? cur.ssid.slice(MOTOROPS_AP_PREFIX.length).replace(/^[-_\s]+/, '')
+      : cur.ssid.replace(/[^A-Za-z0-9]/g, '').slice(-4);
+    const suffix = rawSuffix.trim().toUpperCase() || 'NODE';
     found.push({
       ssid: cur.ssid,
       pairingCode: `GSV-${suffix}`,
