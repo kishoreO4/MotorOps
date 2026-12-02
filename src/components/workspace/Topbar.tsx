@@ -9,6 +9,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/water-usage': 'Water Usage & Limits',
   '/schedules': 'Scheduled Valves & WLC',
   '/equipment': 'Equipment & Nodes',
+  '/pair-device': 'Add / Pair Device',
   '/operations': 'Live Operations',
   '/energy': 'Energy Monitoring',
   '/analytics': 'Analytics',

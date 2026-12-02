@@ -18,7 +18,7 @@ import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 import { AddBlockModal, AddHouseModal } from '../components/workspace/BlockHouseModals';
-import { EspPairingModal, ResidentSetupCard } from '../components/workspace/EspPairingModal';
+import { ResidentSetupCard } from '../components/workspace/EspPairingModal';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 function getGreeting(): string {
@@ -45,7 +45,6 @@ export const HomePage: React.FC = () => {
   const usageBlock = (usageBlockId && scadaSystems[usageBlockId]) || activeScadaSystem;
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const [addHouseOpen, setAddHouseOpen] = useState(false);
-  const [espPairOpen, setEspPairOpen] = useState(false);
 
   const totalTanks = blocks.length * 2;
   const totalHouses = blocks.reduce((sum, b) => sum + b.destinationTank.floorUsers.length, 0);
@@ -78,10 +77,6 @@ export const HomePage: React.FC = () => {
         infoText="Tracks configured apartment blocks, dual-tank levels, houses, and ESP32 hardware telemetry. Everything starts at zero until blocks/houses are added and hardware streams readings."
         right={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setEspPairOpen(true)}>
-              <Cpu className="h-3.5 w-3.5 text-[#4E9B2A]" />
-              Pair ESP
-            </Button>
             {userTier === 'Admin' && (
               <Button variant="secondary" size="sm" onClick={() => setAddBlockOpen(true)}>
                 <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
@@ -603,7 +598,6 @@ export const HomePage: React.FC = () => {
         onClose={() => setAddHouseOpen(false)}
         defaultSystemId={usageBlock?.systemId}
       />
-      <EspPairingModal open={espPairOpen} onClose={() => setEspPairOpen(false)} />
     </div>
   );
 };

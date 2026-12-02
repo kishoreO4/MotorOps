@@ -17,6 +17,7 @@ import {
   PanelLeftOpen,
   Plus,
   Settings,
+  Wifi,
   Zap,
   Check,
 } from 'lucide-react';
@@ -76,6 +77,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             { to: '/equipment', label: 'Equipment & Nodes', icon: Cpu },
           ],
         },
+        { to: '/pair-device', label: 'Add / Pair Device', icon: Wifi },
       ],
     },
     {

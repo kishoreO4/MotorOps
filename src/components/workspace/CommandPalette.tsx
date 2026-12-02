@@ -11,6 +11,7 @@ const PAGE_ENTRIES = [
   { label: 'Live Operations — Dual-Tank SCADA', to: '/operations' },
   { label: 'Energy Monitoring — Voltage, Power & kWh', to: '/energy' },
   { label: 'Equipment Inventory & Nodes', to: '/equipment' },
+  { label: 'Add / Pair Device', to: '/pair-device' },
   { label: 'Alerts & Warnings', to: '/alerts' },
   { label: 'Analytics — Water & Energy Efficiency', to: '/analytics' },
   { label: 'Reports & Violation Notices', to: '/reports' },

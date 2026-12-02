@@ -1073,7 +1073,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return [res.device, ...others];
       });
       pushToast({
-        title: `ESP Paired (${res.device.pairingCode})`,
+        title: `Device Paired (${res.device.pairingCode})`,
         description: `Connected ${res.device.deviceId} privately.`,
         variant: 'success',
       });

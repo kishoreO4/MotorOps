@@ -277,7 +277,7 @@ export const ResidentSetupCard: React.FC = () => {
           <div>
             <p className="text-sm font-bold text-[#1E2B30]">Connect Your Block &amp; House</p>
             <p className="text-xs text-[#55625C]">
-              Select your apartment block and unit to access private water controls, ESP pairing,
+              Select your apartment block and unit to access private water controls, device pairing,
               and your block&apos;s motor &amp; tank activity log.
             </p>
           </div>

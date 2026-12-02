@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
-  Cpu,
   Droplets,
   FileWarning,
   Plus,
@@ -18,7 +17,7 @@ import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 import { AddHouseModal } from '../components/workspace/BlockHouseModals';
-import { EspPairingModal, ResidentSetupCard } from '../components/workspace/EspPairingModal';
+import { ResidentSetupCard } from '../components/workspace/EspPairingModal';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 export const WaterUsagePage: React.FC = () => {
@@ -34,7 +33,6 @@ export const WaterUsagePage: React.FC = () => {
   const blocks = Object.values(scadaSystems);
   const [blockFilter, setBlockFilter] = useState<string>('ALL');
   const [addHouseOpen, setAddHouseOpen] = useState(false);
-  const [espPairOpen, setEspPairOpen] = useState(false);
 
   const rows = useMemo(() => {
     const out: {
@@ -85,10 +83,6 @@ export const WaterUsagePage: React.FC = () => {
         infoText="If any house exceeds 120 L within a short monitoring burst, an Excess Usage Notice report is generated, a hard cap is assigned, and water supply cuts off (0 L/min) once reached."
         right={
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setEspPairOpen(true)}>
-              <Cpu className="h-3.5 w-3.5 text-[#4E9B2A]" />
-              Pair ESP
-            </Button>
             {userTier === 'Admin' && blocks.length > 0 && (
               <Button size="sm" variant="primary" onClick={() => setAddHouseOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
@@ -273,7 +267,7 @@ export const WaterUsagePage: React.FC = () => {
                           <p className="truncate font-mono text-[10.5px] text-[#74817B]">
                             {blockName} · {house.unitLabel}
                             {house.floorLabel ? ` · ${house.floorLabel}` : ''}
-                            {isMyHouse && house.espDeviceCode ? ` · ESP ${house.espDeviceCode}` : ''}
+                            {isMyHouse && house.espDeviceCode ? ` · Device ${house.espDeviceCode}` : ''}
                           </p>
                         </div>
                         {house.cutoffActive ? (
@@ -423,7 +417,6 @@ export const WaterUsagePage: React.FC = () => {
         onClose={() => setAddHouseOpen(false)}
         defaultSystemId={blockFilter !== 'ALL' ? blockFilter : blocks[0]?.systemId}
       />
-      <EspPairingModal open={espPairOpen} onClose={() => setEspPairOpen(false)} />
     </div>
   );
 };

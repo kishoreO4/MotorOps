@@ -1,12 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Cpu, Search } from 'lucide-react';
+import { ArrowRight, Search } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
-import { EspPairingModal } from '../components/workspace/EspPairingModal';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { EquipmentStatus, EquipmentType } from '../types/domain';
 
@@ -17,7 +15,6 @@ export const EquipmentPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | EquipmentType>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | EquipmentStatus>('ALL');
-  const [espPairOpen, setEspPairOpen] = useState(false);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -51,15 +48,9 @@ export const EquipmentPage: React.FC = () => {
         infoTitle="Hardware Registry"
         infoText="Central Block holds the primary ESP32 hardware testbed (CTRL-C-01). Click Inspect on any asset for live telemetry and electrical specs."
         right={
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setEspPairOpen(true)}>
-              <Cpu className="h-3.5 w-3.5 text-[#4E9B2A]" />
-              Pair ESP
-            </Button>
-            <span className="font-mono text-xs font-medium text-white/90">
-              {filtered.length} / {equipment.length} assets
-            </span>
-          </div>
+          <span className="font-mono text-xs font-medium text-white/90">
+            {filtered.length} / {equipment.length} assets
+          </span>
         }
       />
 
@@ -155,7 +146,6 @@ export const EquipmentPage: React.FC = () => {
           )}
         </div>
       </section>
-      <EspPairingModal open={espPairOpen} onClose={() => setEspPairOpen(false)} />
     </div>
   );
 };
