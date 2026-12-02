@@ -108,6 +108,7 @@ export const PairDevicePage: React.FC = () => {
 
   // Manual code pairing fallback & Pin assignment modal
   const [manualCode, setManualCode] = useState('');
+  const [routerPreviewOpen, setRouterPreviewOpen] = useState(false);
   const [pinModalDevice, setPinModalDevice] = useState<DiscoveredEspDevice | null>(null);
   const [pinDraft, setPinDraft] = useState<PinAssignment[]>([]);
   const [savingPins, setSavingPins] = useState(false);
@@ -126,7 +127,11 @@ export const PairDevicePage: React.FC = () => {
     setError('');
     setStep('discover');
     try {
-      const res = await scanWifiDevices();
+      // Allow a full ~3.5s multi-beacon Wi-Fi scan window so the radar animation and OS scan complete smoothly
+      const [res] = await Promise.all([
+        scanWifiDevices(),
+        new Promise((resolve) => window.setTimeout(resolve, 3500)),
+      ]);
       if (res.apDevices.length === 0 && res.pairedDevices.length === 0) {
         pushToast({
           title: 'Scan Finished',
@@ -262,6 +267,14 @@ export const PairDevicePage: React.FC = () => {
         infoText="Scan nearby controller hotspots (MotorOps-*), pair directly, configure your router Wi-Fi credentials so the device joins in STA mode with mDNS (.local), and assign GPIO pin functions."
         right={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setRouterPreviewOpen(true)}
+            >
+              <Router className="h-3.5 w-3.5 text-[#3C7B1F]" />
+              Router Setup Example
+            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -740,6 +753,84 @@ export const PairDevicePage: React.FC = () => {
           showing <strong className="text-[#1E2B30]">only</strong> devices whose hotspot starts with{' '}
           <span className="font-mono font-semibold text-[#2D6E15]">MotorOps-</span>.
         </p>
+      </Modal>
+
+      {/* Example Preview Modal: How Router Configuration Works Per User */}
+      <Modal
+        open={routerPreviewOpen}
+        onClose={() => setRouterPreviewOpen(false)}
+        title="Example: Step 2 · Configure Router Wi-Fi"
+        subtitle="Not fixed to one router — each user selects or enters their own home or complex Wi-Fi."
+        footer={
+          <Button variant="primary" size="sm" onClick={() => setRouterPreviewOpen(false)}>
+            Got It
+          </Button>
+        }
+      >
+        <div className="space-y-3.5 text-xs">
+          <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
+                <CheckCircle2 className="h-4 w-4" />
+                Connected to MotorOps-4F9A (AP Mode)
+              </span>
+              <Badge tone="green">GSV-4F9A</Badge>
+            </div>
+            <p className="mt-1 font-mono text-[11px] text-[#55625C]">
+              MAC 5C:CF:7F:12:4F:9A · mDNS motorops-4f9a.local
+            </p>
+          </div>
+
+          <div className="space-y-2.5 rounded-lg border border-[#E5EDE2] bg-[#FAFBF9] p-3">
+            <div>
+              <span className="block font-medium text-[#1E2B30]">
+                1. Detected Wi-Fi Routers (Dynamic per User)
+              </span>
+              <Select size="md" wrapperClassName="mt-1 w-full" value="user-wifi" onChange={() => {}}>
+                <option value="user-wifi">User&apos;s Current Wi-Fi (e.g. Home_Fiber_5G · 92%)</option>
+                <option value="other-wifi">Any Other Nearby Router (e.g. BlockB_WiFi · 78%)</option>
+              </Select>
+            </div>
+
+            <div>
+              <span className="block font-medium text-[#1E2B30]">2. Router Wi-Fi Name (SSID)</span>
+              <input
+                readOnly
+                value="User's Chosen Wi-Fi SSID (Auto-filled or typed)"
+                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#55625C]"
+              />
+            </div>
+
+            <div>
+              <span className="block font-medium text-[#1E2B30]">3. Router Wi-Fi Password</span>
+              <input
+                readOnly
+                type="password"
+                value="••••••••••••"
+                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#55625C]"
+              />
+            </div>
+
+            <div>
+              <span className="block font-medium text-[#1E2B30]">
+                4. MotorOps Server URL (Auto-detected LAN IP)
+              </span>
+              <input
+                readOnly
+                value={wifiStatus?.lanServerUrl || 'http://192.168.1.50:4000'}
+                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 font-mono text-xs text-[#55625C]"
+              />
+            </div>
+          </div>
+
+          <p className="rounded border border-[#DCE5DA] bg-white p-2.5 text-[11px] leading-relaxed text-[#55625C]">
+            When you click <strong className="text-[#1E2B30]">Save &amp; Connect Router</strong>,
+            MotorOps writes those credentials into the ESP8266&apos;s EEPROM, reboots the controller
+            into <strong className="text-[#1E2B30]">STA mode</strong> on that user&apos;s router
+            with <span className="font-mono">motorops-xxxx.local</span> mDNS, and reconnects your
+            laptop back to Wi-Fi automatically.
+          </p>
+        </div>
       </Modal>
 
       {/* GPIO Pin & Port Function Assignment Modal */}
