@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   Cpu,
@@ -107,11 +108,21 @@ export const PairDevicePage: React.FC = () => {
   const [error, setError] = useState('');
 
   // Manual code pairing fallback & Pin assignment modal
+  const [searchParams, setSearchParams] = useSearchParams();
   const [manualCode, setManualCode] = useState('');
   const [routerPreviewOpen, setRouterPreviewOpen] = useState(false);
   const [pinModalDevice, setPinModalDevice] = useState<DiscoveredEspDevice | null>(null);
   const [pinDraft, setPinDraft] = useState<PinAssignment[]>([]);
   const [savingPins, setSavingPins] = useState(false);
+
+  const showExampleFromUrl = searchParams.get('example') === 'router';
+  const isRouterModalOpen = routerPreviewOpen || showExampleFromUrl;
+  const closeRouterPreview = () => {
+    setRouterPreviewOpen(false);
+    if (showExampleFromUrl) {
+      setSearchParams({}, { replace: true });
+    }
+  };
 
   const effectiveSystemId =
     userTier === 'Admin'
@@ -259,12 +270,12 @@ export const PairDevicePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       <PageHeader
         eyebrow="Workspace · Devices"
         title="Add / Pair Device"
-        infoTitle="SoftAP Pairing & Router Provisioning"
-        infoText="Scan nearby controller hotspots (MotorOps-*), pair directly, configure your router Wi-Fi credentials so the device joins in STA mode with mDNS (.local), and assign GPIO pin functions."
+        infoTitle="Device Pairing & Router Setup"
+        infoText="Scan nearby MotorOps hardware hotspots, pair directly, feed your router Wi-Fi credentials into device EEPROM, and assign GPIO pin functions."
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -300,32 +311,33 @@ export const PairDevicePage: React.FC = () => {
         </div>
       )}
 
-      {/* Main Wizard Row */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: AP Scan / Router Provisioning Step */}
+      {/* Main Panels */}
+      <div className="grid grid-cols-1 gap-3.5 sm:gap-5 lg:grid-cols-12">
+        {/* Left: AP Scan / Router Provisioning */}
         <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-6">
-          <div className="gsv-section-head flex items-center justify-between gap-2 px-4 py-3">
-            <div className="flex items-center gap-2">
+          <div className="gsv-section-head flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3">
+            <div className="flex items-center gap-2 min-w-0">
               {step === 'configure_router' ? (
-                <Router className="h-4 w-4 text-[#2D6E15]" />
+                <Router className="h-4 w-4 shrink-0 text-[#2D6E15]" />
               ) : (
-                <Wifi className="h-4 w-4 text-[#2D6E15]" />
+                <Wifi className="h-4 w-4 shrink-0 text-[#2D6E15]" />
               )}
-              <h2 className="gsv-heading">
+              <h2 className="gsv-heading truncate">
                 {step === 'configure_router'
-                  ? 'Step 2 · Configure Router Wi-Fi'
+                  ? 'Configure Router Wi-Fi'
                   : step === 'completed'
-                    ? 'Device Provisioned'
-                    : 'Step 1 · Scan Hardware Hotspot (AP Mode)'}
+                    ? 'Device Connected'
+                    : 'Scan & Connect Hardware'}
               </h2>
             </div>
             <InfoTip
-              title="How AP Provisioning Works"
+              align="right"
+              title="How Hotspot Pairing Works"
               content="Unconfigured hardware broadcasts a MotorOps-* Wi-Fi hotspot. Pair with it first, then feed your home/office router SSID & password into device EEPROM."
             />
           </div>
 
-          <div className="p-4 space-y-4">
+          <div className="p-3 sm:p-4 space-y-3.5 sm:space-y-4">
             {/* Admin Target Block / House Assignment */}
             {userTier === 'Admin' && step === 'discover' && (
               <div className="grid grid-cols-1 gap-2.5 rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-3 sm:grid-cols-2">
@@ -757,22 +769,22 @@ export const PairDevicePage: React.FC = () => {
 
       {/* Example Preview Modal: How Router Configuration Works Per User */}
       <Modal
-        open={routerPreviewOpen}
-        onClose={() => setRouterPreviewOpen(false)}
-        title="Example: Step 2 · Configure Router Wi-Fi"
+        open={isRouterModalOpen}
+        onClose={closeRouterPreview}
+        title="Router Setup Example"
         subtitle="Not fixed to one router — each user selects or enters their own home or complex Wi-Fi."
         footer={
-          <Button variant="primary" size="sm" onClick={() => setRouterPreviewOpen(false)}>
+          <Button variant="primary" size="sm" onClick={closeRouterPreview}>
             Got It
           </Button>
         }
       >
-        <div className="space-y-3.5 text-xs">
+        <div className="space-y-3 text-xs">
           <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
                 <CheckCircle2 className="h-4 w-4" />
-                Connected to MotorOps-4F9A (AP Mode)
+                Connected to MotorOps-4F9A
               </span>
               <Badge tone="green">GSV-4F9A</Badge>
             </div>
@@ -784,7 +796,7 @@ export const PairDevicePage: React.FC = () => {
           <div className="space-y-2.5 rounded-lg border border-[#E5EDE2] bg-[#FAFBF9] p-3">
             <div>
               <span className="block font-medium text-[#1E2B30]">
-                1. Detected Wi-Fi Routers (Dynamic per User)
+                Detected Wi-Fi Routers (Dynamic per User)
               </span>
               <Select size="md" wrapperClassName="mt-1 w-full" value="user-wifi" onChange={() => {}}>
                 <option value="user-wifi">User&apos;s Current Wi-Fi (e.g. Home_Fiber_5G · 92%)</option>
@@ -793,7 +805,7 @@ export const PairDevicePage: React.FC = () => {
             </div>
 
             <div>
-              <span className="block font-medium text-[#1E2B30]">2. Router Wi-Fi Name (SSID)</span>
+              <span className="block font-medium text-[#1E2B30]">Router Wi-Fi Name (SSID)</span>
               <input
                 readOnly
                 value="User's Chosen Wi-Fi SSID (Auto-filled or typed)"
@@ -802,7 +814,7 @@ export const PairDevicePage: React.FC = () => {
             </div>
 
             <div>
-              <span className="block font-medium text-[#1E2B30]">3. Router Wi-Fi Password</span>
+              <span className="block font-medium text-[#1E2B30]">Router Wi-Fi Password</span>
               <input
                 readOnly
                 type="password"
@@ -813,7 +825,7 @@ export const PairDevicePage: React.FC = () => {
 
             <div>
               <span className="block font-medium text-[#1E2B30]">
-                4. MotorOps Server URL (Auto-detected LAN IP)
+                MotorOps Server URL (Auto-detected LAN IP)
               </span>
               <input
                 readOnly

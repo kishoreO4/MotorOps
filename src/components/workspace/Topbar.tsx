@@ -50,7 +50,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
   pageTitle = pageTitle ?? 'Workspace';
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-[82px] items-center justify-between gap-4 border-b border-[#A9CD9C] border-t-[4px] border-t-[#367B1B] bg-gradient-to-r from-white via-[#F3FAF0] to-[#E2F2DB] px-4 pt-[env(safe-area-inset-top)] sm:px-6">
+    <header className="sticky top-0 z-30 flex min-h-[64px] items-center justify-between gap-2 border-b border-[#A9CD9C] border-t-[4px] border-t-[#367B1B] bg-gradient-to-r from-white via-[#F3FAF0] to-[#E2F2DB] px-3 pt-[env(safe-area-inset-top)] sm:min-h-[78px] sm:gap-4 sm:px-5">
       {/* Left: mobile menu + breadcrumbs */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <button
@@ -104,7 +104,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
           className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-[#E3E9E4] bg-[#F6F8F6] px-2.5 text-xs text-[#74817B] transition-colors hover:border-[#CFD8D1] hover:text-[#26343A]"
         >
           <Search className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Search equipment, houses…</span>
+          <span className="hidden md:inline">Search equipment, houses…</span>
         </button>
 
         {/* Notifications */}
