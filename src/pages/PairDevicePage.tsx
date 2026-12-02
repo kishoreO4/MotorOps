@@ -310,7 +310,9 @@ export const PairDevicePage: React.FC = () => {
       return;
     }
     const needsPassword =
-      !/^open$/i.test(ap.authentication) && wifiStatus?.connectedSsid !== ap.ssid;
+      !/^open$/i.test(ap.authentication) &&
+      wifiStatus?.connectedSsid !== ap.ssid &&
+      !ap.savedProfile;
     if (needsPassword && !devicePassword.trim()) {
       setPairModalError('Enter the Wi-Fi password to connect to this device.');
       return;
@@ -1069,7 +1071,12 @@ export const PairDevicePage: React.FC = () => {
             </div>
 
             {!/^open$/i.test(confirmPairAp.authentication) &&
-              wifiStatus?.connectedSsid !== confirmPairAp.ssid && (
+              wifiStatus?.connectedSsid !== confirmPairAp.ssid &&
+              (confirmPairAp.savedProfile ? (
+                <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] px-3 py-2 text-xs text-[#2D6E15]">
+                  Saved on this device — uses your saved Wi-Fi password automatically.
+                </div>
+              ) : (
                 <div>
                   <label
                     htmlFor="pair-device-password"
@@ -1101,7 +1108,7 @@ export const PairDevicePage: React.FC = () => {
                     </button>
                   </div>
                 </div>
-              )}
+              ))}
 
             {pairModalError && (
               <div className="rounded-md border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">

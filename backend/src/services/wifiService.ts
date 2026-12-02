@@ -30,6 +30,7 @@ export interface ScannedApDevice {
   authentication: string;
   channel?: number;
   bssid?: string;
+  savedProfile?: boolean;
 }
 
 export interface EspApInfoResponse {
@@ -510,8 +511,31 @@ export class WindowsWifiDriver implements WifiDriver {
     }
   }
 
+  private async getSavedProfiles(): Promise<Set<string>> {
+    if (!this.isWin) return new Set();
+    try {
+      const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'profiles'], {
+        timeout: 4000,
+      });
+      const out = new Set<string>();
+      for (const line of stdout.split(/\r?\n/)) {
+        const match = /^\s*(?:All|Current)\s+User\s+Profile\s*:\s*(.+)$/i.exec(line);
+        if (match?.[1]?.trim()) {
+          out.add(match[1].trim());
+        }
+      }
+      return out;
+    } catch {
+      return new Set();
+    }
+  }
+
   public async scanMotorOpsAps(): Promise<ScannedApDevice[]> {
     if (!this.isWin) return [];
+    const savedProfiles = await this.getSavedProfiles();
+    const withSavedFlag = (list: ScannedApDevice[]) =>
+      list.map((ap) => ({ ...ap, savedProfile: savedProfiles.has(ap.ssid.trim()) }));
+
     const liveList = await this.scanLiveWinRtNetworks();
     if (liveList !== null) {
       if (liveList.length === 0) {
@@ -534,14 +558,14 @@ export class WindowsWifiDriver implements WifiDriver {
       } catch {
         // ignore if netsh cache query fails when WinRT already returned networks
       }
-      return finalizeScannedAps([...mapped, ...netshExtra]);
+      return withSavedFlag(finalizeScannedAps([...mapped, ...netshExtra]));
     }
 
     try {
       const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
         timeout: 7000,
       });
-      return parseNetshNetworks(stdout);
+      return withSavedFlag(parseNetshNetworks(stdout));
     } catch {
       const status = await this.getWifiStatus(4000);
       if (!status.radioOn) {
@@ -608,14 +632,38 @@ export class WindowsWifiDriver implements WifiDriver {
       return;
     }
 
+    const savedProfiles = await this.getSavedProfiles();
+    const hasSavedProfile = savedProfiles.has(ssid);
     const xmlPath = path.join(os.tmpdir(), `motorops-ap-${Date.now()}.xml`);
     try {
-      if (password || /open/i.test(authentication ?? '') || !cur.connectedSsid) {
-        fs.writeFileSync(xmlPath, buildWlanProfileXml(ssid, password, authentication), 'utf8');
-        await execFileAsync('netsh', ['wlan', 'add', 'profile', `filename=${xmlPath}`, 'user=current'], {
-          timeout: 6000,
-        });
+      // If Windows already has this profile (e.g. "All User Profile" with Connect Automatically)
+      // and no new password was entered, connect directly without touching or colliding on profiles.
+      if (!hasSavedProfile || password) {
+        const shouldWriteProfile = Boolean(password) || /open/i.test(authentication ?? '') || !hasSavedProfile;
+        if (shouldWriteProfile) {
+          fs.writeFileSync(xmlPath, buildWlanProfileXml(ssid, password, authentication), 'utf8');
+          let added = false;
+          // Try user=all first (matches Windows default system profiles without user=current collision)
+          try {
+            await execFileAsync('netsh', ['wlan', 'add', 'profile', `filename=${xmlPath}`, 'user=all'], {
+              timeout: 6000,
+            });
+            added = true;
+          } catch {
+            if (!hasSavedProfile) {
+              await execFileAsync('netsh', ['wlan', 'add', 'profile', `filename=${xmlPath}`, 'user=current'], {
+                timeout: 6000,
+              });
+              added = true;
+            }
+          }
+          // If updating an existing saved All-User profile failed for policy reasons, fall through cleanly to connect with it.
+          if (!added && !hasSavedProfile) {
+            throw new Error(`Could not save Wi-Fi profile for "${ssid}".`);
+          }
+        }
       }
+
       await execFileAsync('netsh', ['wlan', 'connect', `name=${ssid}`, `ssid=${ssid}`], {
         timeout: 8000,
       });

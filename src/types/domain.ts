@@ -75,6 +75,7 @@ export interface ScannedApDevice {
   authentication: string;
   channel?: number;
   bssid?: string;
+  savedProfile?: boolean;
 }
 
 export interface WifiInterfaceStatus {
