@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Cpu,
   Droplets,
   FileWarning,
   Plus,
+  Power,
   RotateCcw,
   ShieldBan,
   Trash2,
@@ -16,13 +18,23 @@ import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 import { AddHouseModal } from '../components/workspace/BlockHouseModals';
+import { EspPairingModal, ResidentSetupCard } from '../components/workspace/EspPairingModal';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 export const WaterUsagePage: React.FC = () => {
-  const { scadaSystems, triggerHouseBurst, resetHouseLimit, removeHouse, userTier } = useApp();
+  const {
+    currentUser,
+    scadaSystems,
+    triggerHouseBurst,
+    toggleHouseSupply,
+    resetHouseLimit,
+    removeHouse,
+    userTier,
+  } = useApp();
   const blocks = Object.values(scadaSystems);
   const [blockFilter, setBlockFilter] = useState<string>('ALL');
   const [addHouseOpen, setAddHouseOpen] = useState(false);
+  const [espPairOpen, setEspPairOpen] = useState(false);
 
   const rows = useMemo(() => {
     const out: {
@@ -72,8 +84,12 @@ export const WaterUsagePage: React.FC = () => {
         infoTitle="Short-Period Excess & Cutoff Rule"
         infoText="If any house exceeds 120 L within a short monitoring burst, an Excess Usage Notice report is generated, a hard cap is assigned, and water supply cuts off (0 L/min) once reached."
         right={
-          <div className="flex items-center gap-2">
-            {blocks.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setEspPairOpen(true)}>
+              <Cpu className="h-3.5 w-3.5 text-[#4E9B2A]" />
+              Pair ESP
+            </Button>
+            {userTier === 'Admin' && blocks.length > 0 && (
               <Button size="sm" variant="primary" onClick={() => setAddHouseOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 Add House
@@ -86,6 +102,8 @@ export const WaterUsagePage: React.FC = () => {
           </div>
         }
       />
+
+      <ResidentSetupCard />
 
       {/* Measured Water Summary KPIs */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
@@ -226,6 +244,8 @@ export const WaterUsagePage: React.FC = () => {
                   100,
                   Math.round((house.shortWindowLiters / house.shortWindowLimitLiters) * 100)
                 );
+                const isMyHouse = currentUser?.assignedHouseId === house.id;
+                const canControlPrivate = userTier === 'Admin' || isMyHouse;
 
                 return (
                   <div
@@ -235,17 +255,25 @@ export const WaterUsagePage: React.FC = () => {
                         ? 'border-[#F3C4C1] border-t-[#C82820] bg-[#FDECEA]/35'
                         : house.assignedLimitLiters !== null
                           ? 'border-[#F0CFC0] border-t-[#D1602D] bg-[#FCEFE8]/35'
-                          : 'border-[#DCE5DA] border-t-[#4E9B2A] bg-[#FAFBF9]'
+                          : isMyHouse
+                            ? 'border-[#7CBE5D] border-t-[#2D6E15] bg-[#F3FAF0]'
+                            : 'border-[#DCE5DA] border-t-[#4E9B2A] bg-[#FAFBF9]'
                     }`}
                   >
                     <div className="space-y-3">
                       {/* Card Top: House + Status */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-[#1E2B30]">{house.userName}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate text-sm font-bold text-[#1E2B30]">
+                              {house.userName}
+                            </p>
+                            {isMyHouse && <Badge tone="green">Your House</Badge>}
+                          </div>
                           <p className="truncate font-mono text-[10.5px] text-[#74817B]">
                             {blockName} · {house.unitLabel}
                             {house.floorLabel ? ` · ${house.floorLabel}` : ''}
+                            {isMyHouse && house.espDeviceCode ? ` · ESP ${house.espDeviceCode}` : ''}
                           </p>
                         </div>
                         {house.cutoffActive ? (
@@ -329,8 +357,21 @@ export const WaterUsagePage: React.FC = () => {
                     </div>
 
                     {/* Actions Footer */}
-                    <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-[#E6ECE5] pt-2.5">
-                      {!house.cutoffActive && (
+                    <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-[#E6ECE5] pt-2.5">
+                      {canControlPrivate && !house.cutoffActive && (
+                        <Button
+                          size="sm"
+                          variant={house.drawingWater ? 'primary' : 'secondary'}
+                          onClick={() =>
+                            void toggleHouseSupply(systemId, house.id, !house.drawingWater)
+                          }
+                          title="Private house water supply toggle"
+                        >
+                          <Power className="h-3 w-3" />
+                          {house.drawingWater ? 'Water ON' : 'Water OFF'}
+                        </Button>
+                      )}
+                      {canControlPrivate && !house.cutoffActive && (
                         <Button
                           size="sm"
                           variant="secondary"
@@ -347,24 +388,27 @@ export const WaterUsagePage: React.FC = () => {
                           {house.assignedLimitLiters !== null ? 'Draw +40 L' : 'Test +125 L'}
                         </Button>
                       )}
-                      {(house.assignedLimitLiters !== null || house.cutoffActive) && (
+                      {userTier === 'Admin' &&
+                        (house.assignedLimitLiters !== null || house.cutoffActive) && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => resetHouseLimit(systemId, house.id)}
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            Reset Limit
+                          </Button>
+                        )}
+                      {userTier === 'Admin' && (
                         <Button
                           size="sm"
-                          variant="primary"
-                          onClick={() => resetHouseLimit(systemId, house.id)}
+                          variant="ghost"
+                          onClick={() => void removeHouse(systemId, house.id)}
+                          title={`Remove ${house.userName}`}
                         >
-                          <RotateCcw className="h-3 w-3" />
-                          Reset Limit
+                          <Trash2 className="h-3.5 w-3.5 text-[#74817B] hover:text-[#C82820]" />
                         </Button>
                       )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void removeHouse(systemId, house.id)}
-                        title={`Remove ${house.userName}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-[#74817B] hover:text-[#C82820]" />
-                      </Button>
                     </div>
                   </div>
                 );
@@ -379,6 +423,7 @@ export const WaterUsagePage: React.FC = () => {
         onClose={() => setAddHouseOpen(false)}
         defaultSystemId={blockFilter !== 'ALL' ? blockFilter : blocks[0]?.systemId}
       />
+      <EspPairingModal open={espPairOpen} onClose={() => setEspPairOpen(false)} />
     </div>
   );
 };

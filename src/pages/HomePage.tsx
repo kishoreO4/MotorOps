@@ -18,6 +18,7 @@ import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 import { AddBlockModal, AddHouseModal } from '../components/workspace/BlockHouseModals';
+import { EspPairingModal, ResidentSetupCard } from '../components/workspace/EspPairingModal';
 import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 function getGreeting(): string {
@@ -44,6 +45,7 @@ export const HomePage: React.FC = () => {
   const usageBlock = (usageBlockId && scadaSystems[usageBlockId]) || activeScadaSystem;
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const [addHouseOpen, setAddHouseOpen] = useState(false);
+  const [espPairOpen, setEspPairOpen] = useState(false);
 
   const totalTanks = blocks.length * 2;
   const totalHouses = blocks.reduce((sum, b) => sum + b.destinationTank.floorUsers.length, 0);
@@ -76,11 +78,17 @@ export const HomePage: React.FC = () => {
         infoText="Tracks configured apartment blocks, dual-tank levels, houses, and ESP32 hardware telemetry. Everything starts at zero until blocks/houses are added and hardware streams readings."
         right={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setAddBlockOpen(true)}>
-              <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
-              Add Block
+            <Button variant="secondary" size="sm" onClick={() => setEspPairOpen(true)}>
+              <Cpu className="h-3.5 w-3.5 text-[#4E9B2A]" />
+              Pair ESP
             </Button>
-            {blocks.length > 0 && (
+            {userTier === 'Admin' && (
+              <Button variant="secondary" size="sm" onClick={() => setAddBlockOpen(true)}>
+                <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                Add Block
+              </Button>
+            )}
+            {userTier === 'Admin' && blocks.length > 0 && (
               <Button variant="secondary" size="sm" onClick={() => setAddHouseOpen(true)}>
                 <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
                 Add House
@@ -95,6 +103,8 @@ export const HomePage: React.FC = () => {
           </>
         }
       />
+
+      <ResidentSetupCard />
 
       {/* 4 Compact Complex KPIs */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
@@ -532,34 +542,57 @@ export const HomePage: React.FC = () => {
           </section>
 
           <section className="rounded-lg border border-[#D4E2CF] bg-white">
-            <div className="gsv-section-head flex items-center gap-2 rounded-t-[7px] px-4 py-3">
-              <h2 className="gsv-heading">Recent Controller Activity</h2>
-              <InfoTip title="Activity Log" content="Operator & hardware event log." />
-            </div>
-            <div className="divide-y divide-[#EEF2EE]">
-              {activities.length === 0 ? (
-                <div className="px-4 py-6 text-center text-xs text-[#74817B]">
-                  No controller activity recorded yet.
-                </div>
-              ) : (
-                activities.slice(0, 6).map((act) => (
-                  <div key={act.id} className="flex items-start justify-between gap-3 px-4 py-2.5">
-                    <div className="min-w-0">
-                      <p className="text-xs text-[#26343A]">
-                        <span className="font-medium">{act.actor}</span>{' '}
-                        <span className="text-[#55625C]">{act.action}</span>
-                      </p>
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-[#74817B]">
-                        {act.target}
-                      </p>
-                    </div>
-                    <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[#74817B]">
-                      {act.timestamp}
-                    </span>
-                  </div>
-                ))
+            <div className="gsv-section-head flex items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <h2 className="gsv-heading">
+                  {usageBlock ? `${usageBlock.blockCode} · Motor & Tank Activity` : 'Motor & Tank Activity'}
+                </h2>
+                <InfoTip
+                  title="Block Activity Log"
+                  content="Shows who turned the motor/pump ON or OFF, valve switches, and tank events for this block only."
+                />
+              </div>
+              {usageBlock && (
+                <span className="font-mono text-[10.5px] font-semibold text-[#2D6E15]">
+                  {usageBlock.blockCode}
+                </span>
               )}
             </div>
+            {(() => {
+              const focusId = usageBlock?.systemId ?? activeScadaSystem?.systemId;
+              const scopedActivities = focusId
+                ? activities.filter((act) => !act.systemId || act.systemId === focusId)
+                : activities;
+              return (
+                <div className="divide-y divide-[#EEF2EE]">
+                  {scopedActivities.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-xs text-[#74817B]">
+                      No motor or tank activity recorded yet for this block.
+                    </div>
+                  ) : (
+                    scopedActivities.slice(0, 6).map((act) => (
+                      <div key={act.id} className="flex items-start justify-between gap-3 px-4 py-2.5">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#26343A]">
+                            <span className="font-medium">{act.actor}</span>
+                            <span className="text-[#55625C]">{act.action}</span>
+                            {act.visibility === 'PRIVATE' && (
+                              <Badge tone="neutral">Private</Badge>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-[#74817B]">
+                            {act.target}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[#74817B]">
+                          {act.timestamp}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              );
+            })()}
           </section>
         </div>
       </div>
@@ -570,6 +603,7 @@ export const HomePage: React.FC = () => {
         onClose={() => setAddHouseOpen(false)}
         defaultSystemId={usageBlock?.systemId}
       />
+      <EspPairingModal open={espPairOpen} onClose={() => setEspPairOpen(false)} />
     </div>
   );
 };

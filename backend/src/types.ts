@@ -23,6 +23,8 @@ export interface AuthUser {
   role: 'Plant Operator' | 'Electrical Engineer' | 'SCADA Administrator';
   userTier?: 'Admin' | 'User';
   facilityAccess: string;
+  assignedSystemId?: string;
+  assignedHouseId?: string;
 }
 
 export interface StoredUserRecord {
@@ -33,6 +35,8 @@ export interface StoredUserRecord {
   role: AuthUser['role'];
   userTier: 'Admin' | 'User';
   facilityAccess: string;
+  assignedSystemId?: string;
+  assignedHouseId?: string;
   createdAt: string;
   lastLoginAt?: string;
 }
@@ -50,6 +54,7 @@ export interface FloorUserConnection {
   shortWindowLimitLiters: number;
   assignedLimitLiters: number | null;
   cutoffActive: boolean;
+  espDeviceCode?: string;
   violationReportId?: string;
   lastResetAt?: string;
 }
@@ -241,6 +246,7 @@ export interface TelemetryTrendPoint {
 export interface AlarmItem {
   id: string;
   createdAt?: string;
+  systemId?: string;
   category?: AlarmCategory;
   severity: AlarmSeverity;
   equipmentId: string;
@@ -283,11 +289,27 @@ export interface ProjectItem {
 export interface ActivityItem {
   id: string;
   createdAt?: string;
+  systemId?: string;
+  houseId?: string;
+  visibility?: 'BLOCK' | 'PRIVATE' | 'COMPLEX';
   timestamp: string;
   actor: string;
   action: string;
   target: string;
   category: 'operation' | 'alarm' | 'project' | 'system';
+}
+
+export interface DiscoveredEspDevice {
+  pairingCode: string;
+  deviceId: string;
+  ipAddress?: string;
+  firmwareVersion?: string;
+  rssiDbm?: number;
+  lastSeenAt: string;
+  pairedSystemId?: string;
+  pairedHouseId?: string;
+  ownerUserId?: string;
+  scope: 'BLOCK' | 'HOUSE';
 }
 
 export interface NotificationItem {
@@ -385,6 +407,7 @@ export interface PersistedDatabase {
   activities: ActivityItem[];
   notifications: NotificationItem[];
   settings: AppSettings;
+  discoveredEsps?: DiscoveredEspDevice[];
   trendHistory: TelemetryTrendPoint[];
   blockTrends: Record<string, TelemetryTrendPoint[]>;
 }

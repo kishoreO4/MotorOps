@@ -28,11 +28,38 @@ export type WlcSubMode = 'FLOAT' | 'ULTRASONIC';
 export type ProjectStatus = 'Active' | 'Commissioning' | 'Planning' | 'Completed';
 
 export interface AuthUser {
+  id?: string;
   username: string;
   operatorId: string;
   role: 'Plant Operator' | 'Electrical Engineer' | 'SCADA Administrator';
   userTier?: 'Admin' | 'User';
   facilityAccess: string;
+  assignedSystemId?: string;
+  assignedHouseId?: string;
+}
+
+export interface DiscoveredEspDevice {
+  pairingCode: string;
+  deviceId: string;
+  ipAddress?: string;
+  firmwareVersion?: string;
+  rssiDbm?: number;
+  lastSeenAt: string;
+  pairedSystemId?: string;
+  pairedHouseId?: string;
+  ownerUserId?: string;
+  scope: 'BLOCK' | 'HOUSE';
+}
+
+export interface BlockDirectoryEntry {
+  systemId: string;
+  blockCode: string;
+  houses: Array<{
+    id: string;
+    userName: string;
+    unitLabel: string;
+    floorLabel: string;
+  }>;
 }
 
 export interface WorkspaceFacility {
@@ -84,6 +111,7 @@ export interface FloorUserConnection {
   shortWindowLimitLiters: number;
   assignedLimitLiters: number | null;
   cutoffActive: boolean;
+  espDeviceCode?: string;
   violationReportId?: string;
   lastResetAt?: string;
 }
@@ -268,6 +296,7 @@ export interface ProjectItem {
 
 export interface AlarmItem {
   id: string;
+  systemId?: string;
   category?: AlarmCategory;
   severity: AlarmSeverity;
   equipmentId: string;
@@ -296,6 +325,9 @@ export interface ReportItem {
 
 export interface ActivityItem {
   id: string;
+  systemId?: string;
+  houseId?: string;
+  visibility?: 'BLOCK' | 'PRIVATE' | 'COMPLEX';
   timestamp: string;
   actor: string;
   action: string;

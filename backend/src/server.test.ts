@@ -213,4 +213,125 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     assert.equal(store2.db.scadaSystems[systemId].hardware?.status, 'TRIP');
     await store2.close();
   });
+
+  it('isolates block activity logs and enforces private house water & ESP pairing controls', async () => {
+    // Admin creates Block B and toggles Block B pump ON + adds House 2 to Block A
+    const blockBRes = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Block B' }),
+    });
+    assert.equal(blockBRes.status, 201);
+    const blockB = (await blockBRes.json()) as { system: { systemId: string } };
+    const blockBId = blockB.system.systemId;
+
+    await fetch(`${baseUrl}/api/systems/${blockBId}/pump`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ state: 'RUNNING' }),
+    });
+
+    await fetch(`${baseUrl}/api/systems/${systemId}/pump`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ state: 'RUNNING' }),
+    });
+
+    const addH2Res = await fetch(`${baseUrl}/api/systems/${systemId}/houses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ houseName: 'House 2', unitLabel: 'H-102' }),
+    });
+    const h2Body = (await addH2Res.json()) as {
+      system: { destinationTank: { floorUsers: Array<{ id: string; userName: string }> } };
+    };
+    const house1Id = h2Body.system.destinationTank.floorUsers[0].id;
+    const house2Id = h2Body.system.destinationTank.floorUsers[1].id;
+
+    // Bind resident to Block A · House 1
+    const assignRes = await fetch(`${baseUrl}/api/auth/assignment`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ systemId, houseId: house1Id }),
+    });
+    assert.equal(assignRes.status, 200);
+
+    // Resident sees Block A motor activity & water limits, NOT Block B
+    const resWs = await fetch(`${baseUrl}/api/workspace`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    const ws = (await resWs.json()) as {
+      scadaSystems: Record<string, unknown>;
+      activities: Array<{ systemId?: string; target: string }>;
+    };
+    assert.ok(ws.scadaSystems[systemId]);
+    assert.equal(ws.scadaSystems[blockBId], undefined);
+    assert.ok(ws.activities.some((a) => a.systemId === systemId));
+    assert.equal(ws.activities.some((a) => a.systemId === blockBId), false);
+
+    // Register resident2 in Block A · House 2
+    const reg2Res = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'resident2',
+        password: 'user123',
+        userTier: 'User',
+        assignedSystemId: systemId,
+        assignedHouseId: house2Id,
+      }),
+    });
+    assert.equal(reg2Res.status, 201);
+    const { token: user2Token } = (await reg2Res.json()) as { token: string };
+
+    // Resident1 cannot toggle House 2's private water supply (403)
+    const forbiddenWater = await fetch(`${baseUrl}/api/systems/${systemId}/houses/${house2Id}/toggle-supply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ drawingWater: true }),
+    });
+    assert.equal(forbiddenWater.status, 403);
+
+    // Resident2 CAN toggle their own House 2 water supply (200)
+    const ownWater = await fetch(`${baseUrl}/api/systems/${systemId}/houses/${house2Id}/toggle-supply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user2Token}` },
+      body: JSON.stringify({ drawingWater: true }),
+    });
+    assert.equal(ownWater.status, 200);
+
+    // ESP announces pairing code -> Resident1 scans & pairs -> Resident2 cannot see or claim it
+    const annRes = await fetch(`${baseUrl}/api/hardware/announce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId: 'ESP-1122', pairingCode: 'GSV-48A2', ipAddress: '192.168.1.45' }),
+    });
+    assert.equal(annRes.status, 201);
+
+    const disc1 = await fetch(`${baseUrl}/api/hardware/discovered`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    const disc1Body = (await disc1.json()) as { devices: Array<{ pairingCode: string }> };
+    assert.ok(disc1Body.devices.some((d) => d.pairingCode === 'GSV-48A2'));
+
+    const pair1 = await fetch(`${baseUrl}/api/hardware/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ pairingCode: 'GSV-48A2' }),
+    });
+    assert.equal(pair1.status, 200);
+
+    const disc2 = await fetch(`${baseUrl}/api/hardware/discovered`, {
+      headers: { Authorization: `Bearer ${user2Token}` },
+    });
+    const disc2Body = (await disc2.json()) as { devices: Array<{ pairingCode: string }> };
+    assert.equal(disc2Body.devices.some((d) => d.pairingCode === 'GSV-48A2'), false);
+
+    const hijack = await fetch(`${baseUrl}/api/hardware/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user2Token}` },
+      body: JSON.stringify({ pairingCode: 'GSV-48A2' }),
+    });
+    assert.equal(hijack.status, 403);
+  });
 });

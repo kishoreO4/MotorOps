@@ -24,6 +24,8 @@ import type {
   AppSettings,
   AuthUser,
   AutoControlConfig,
+  BlockDirectoryEntry,
+  DiscoveredEspDevice,
   EquipmentItem,
   FlowDirection,
   HardwareProtectionConfig,
@@ -106,6 +108,17 @@ interface AppContextValue {
 
   backendStatus: BackendConnectionStatus;
   hardwareConnected: boolean;
+  blockDirectory: BlockDirectoryEntry[];
+  discoveredEsps: DiscoveredEspDevice[];
+  assignUserHouse: (systemId: string, houseId: string) => Promise<void>;
+  toggleHouseSupply: (systemId: string, houseId: string, drawingWater: boolean) => Promise<void>;
+  scanForEsps: () => Promise<DiscoveredEspDevice[]>;
+  pairEspDevice: (params: {
+    pairingCode: string;
+    systemId?: string;
+    houseId?: string;
+    scope?: 'BLOCK' | 'HOUSE';
+  }) => Promise<DiscoveredEspDevice | null>;
 
   facilities: WorkspaceFacility[];
   selectedFacility: WorkspaceFacility | null;
@@ -167,6 +180,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(loadStoredUser);
   const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>('connecting');
   const [hardwareConnected, setHardwareConnected] = useState(false);
+  const [blockDirectory, setBlockDirectory] = useState<BlockDirectoryEntry[]>([]);
+  const [discoveredEsps, setDiscoveredEsps] = useState<DiscoveredEspDevice[]>([]);
 
   const [selectedFacilityId, setSelectedFacilityId] = useState<string>('');
   const [scadaSystems, setScadaSystems] = useState<Record<string, ScadaSystemSnapshot>>(
@@ -325,6 +340,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           activities?: ActivityItem[];
           notifications?: NotificationItem[];
           settings?: AppSettings;
+          blockDirectory?: BlockDirectoryEntry[];
         }>('/api/workspace');
         if (cancelled) return;
         if (data.scadaSystems) setScadaSystems(data.scadaSystems);
@@ -337,6 +353,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.activities) setActivities(data.activities);
         if (data.notifications) setNotifications(data.notifications);
         if (data.settings) setSettings(data.settings);
+        if (data.blockDirectory) setBlockDirectory(data.blockDirectory);
         setBackendStatus('connected');
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -376,6 +393,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 activities?: ActivityItem[];
                 notifications?: NotificationItem[];
                 settings?: AppSettings;
+                blockDirectory?: BlockDirectoryEntry[];
                 hardwareConnected?: boolean;
               };
             };
@@ -391,6 +409,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (d.activities) setActivities(d.activities);
             if (d.notifications) setNotifications(d.notifications);
             if (d.settings) setSettings(d.settings);
+            if (d.blockDirectory) setBlockDirectory(d.blockDirectory);
             if (typeof d.hardwareConnected === 'boolean') {
               setHardwareConnected(d.hardwareConnected);
             }
@@ -976,6 +995,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [backendStatus, pushToast]
   );
 
+  const assignUserHouse = useCallback(
+    async (systemId: string, houseId: string) => {
+      const res = await apiRequest<{ user: AuthUser }>('/api/auth/assignment', {
+        method: 'PUT',
+        body: JSON.stringify({ systemId, houseId }),
+      });
+      setCurrentUser(res.user);
+      try {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(res.user));
+      } catch {
+        // ignore storage errors
+      }
+      setSelectedSystemIdState(systemId);
+      setSelectedFacilityId(systemId);
+      pushToast({
+        title: 'Home Connected',
+        description: `Scoped workspace to ${res.user.facilityAccess}.`,
+        variant: 'success',
+      });
+    },
+    [pushToast]
+  );
+
+  const toggleHouseSupply = useCallback(
+    async (systemId: string, houseId: string, drawingWater: boolean) => {
+      try {
+        const res = await apiRequest<{ system: ScadaSystemSnapshot }>(
+          `/api/systems/${encodeURIComponent(systemId)}/houses/${encodeURIComponent(houseId)}/toggle-supply`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ drawingWater }),
+          }
+        );
+        setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+        pushToast({
+          title: drawingWater ? 'House Water Supply ON' : 'House Water Supply OFF',
+          description: 'Private house valve supply state updated.',
+          variant: 'info',
+        });
+      } catch (err) {
+        pushToast({
+          title: 'Cannot Change Water Supply',
+          description: err instanceof Error ? err.message : 'Not permitted.',
+          variant: 'error',
+        });
+      }
+    },
+    [pushToast]
+  );
+
+  const scanForEsps = useCallback(async (): Promise<DiscoveredEspDevice[]> => {
+    const res = await apiRequest<{ devices: DiscoveredEspDevice[] }>('/api/hardware/discovered');
+    setDiscoveredEsps(res.devices);
+    return res.devices;
+  }, []);
+
+  const pairEspDevice = useCallback(
+    async (params: {
+      pairingCode: string;
+      systemId?: string;
+      houseId?: string;
+      scope?: 'BLOCK' | 'HOUSE';
+    }): Promise<DiscoveredEspDevice | null> => {
+      const res = await apiRequest<{ device: DiscoveredEspDevice; system?: ScadaSystemSnapshot }>(
+        '/api/hardware/pair',
+        {
+          method: 'POST',
+          body: JSON.stringify(params),
+        }
+      );
+      if (res.system) {
+        setScadaSystems((prev) => ({ ...prev, [res.system!.systemId]: res.system! }));
+      }
+      setDiscoveredEsps((prev) => {
+        const others = prev.filter((d) => d.pairingCode !== res.device.pairingCode);
+        return [res.device, ...others];
+      });
+      pushToast({
+        title: `ESP Paired (${res.device.pairingCode})`,
+        description: `Connected ${res.device.deviceId} privately.`,
+        variant: 'success',
+      });
+      return res.device;
+    },
+    [pushToast]
+  );
+
   const triggerHouseBurst = useCallback(
     (systemId: string, houseId: string, burstLiters = 130) => {
       if (backendStatus === 'connected') {
@@ -1522,6 +1628,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logout,
     backendStatus,
     hardwareConnected,
+    blockDirectory,
+    discoveredEsps,
+    assignUserHouse,
+    toggleHouseSupply,
+    scanForEsps,
+    pairEspDevice,
     facilities,
     selectedFacility,
     setSelectedFacilityId,

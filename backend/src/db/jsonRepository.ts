@@ -66,6 +66,7 @@ export function createDefaultDatabase(): PersistedDatabase {
       notifyModeChanges: true,
       notifyOfflineControllers: true,
     },
+    discoveredEsps: [],
     trendHistory: [],
     blockTrends: {},
   };
@@ -97,6 +98,7 @@ function normalizeDatabase(raw: Partial<PersistedDatabase>): { db: PersistedData
     activities: Array.isArray(raw.activities) ? raw.activities : [],
     notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
     settings: { ...defaults.settings, ...(raw.settings ?? {}) },
+    discoveredEsps: Array.isArray(raw.discoveredEsps) ? raw.discoveredEsps : [],
     trendHistory: Array.isArray(raw.trendHistory) ? raw.trendHistory : [],
     blockTrends: raw.blockTrends && typeof raw.blockTrends === 'object' ? raw.blockTrends : {},
   };

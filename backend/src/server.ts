@@ -73,30 +73,28 @@ export function createMotorOpsServer(store: StateStore): {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
-  const uiClients = new Set<WebSocket>();
+  const uiClients = new Map<WebSocket, string>();
   const hardwareClients = new Map<string, WebSocket>();
 
   function broadcastState(): void {
-    const payload = JSON.stringify({
-      type: 'state:update',
-      data: {
-        scadaSystems: store.db.scadaSystems,
-        trendHistory: store.db.trendHistory,
-        blockTrends: store.db.blockTrends,
-        valveLogs: store.db.valveLogs,
-        alarms: store.db.alarms,
-        reports: store.db.reports,
-        notifications: store.db.notifications,
-        activities: store.db.activities,
-        hardwareConnected:
-          hardwareClients.size > 0 ||
-          Object.keys(store.db.scadaSystems).some((id) => store.isHardwareLive(id)),
-      },
-    });
-    for (const client of uiClients) {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(payload);
-      }
+    const anyHardwareLive =
+      hardwareClients.size > 0 ||
+      Object.keys(store.db.scadaSystems).some((id) => store.isHardwareLive(id));
+
+    for (const [client, userId] of uiClients.entries()) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      const userRec = store.findUserById(userId);
+      if (!userRec) continue;
+      const scoped = store.getScopedWorkspaceForUser(store.toPublicAuthUser(userRec));
+      client.send(
+        JSON.stringify({
+          type: 'state:update',
+          data: {
+            ...scoped,
+            hardwareConnected: anyHardwareLive,
+          },
+        })
+      );
     }
   }
 
@@ -121,22 +119,11 @@ export function createMotorOpsServer(store: StateStore): {
         return;
       }
 
-      uiClients.add(ws);
+      uiClients.set(ws, stored.id);
       ws.send(
         JSON.stringify({
           type: 'state:init',
-          data: {
-            scadaSystems: store.db.scadaSystems,
-            trendHistory: store.db.trendHistory,
-            blockTrends: store.db.blockTrends,
-            valveLogs: store.db.valveLogs,
-            alarms: store.db.alarms,
-            reports: store.db.reports,
-            projects: store.db.projects,
-            activities: store.db.activities,
-            notifications: store.db.notifications,
-            settings: store.db.settings,
-          },
+          data: store.getScopedWorkspaceForUser(store.toPublicAuthUser(stored)),
         })
       );
     }
@@ -258,6 +245,8 @@ export function createMotorOpsServer(store: StateStore): {
       username?: string;
       password?: string;
       userTier?: 'Admin' | 'User';
+      assignedSystemId?: string;
+      assignedHouseId?: string;
     };
     if (!body.username || !body.password) {
       res.status(400).json({ error: 'Name and password are required.' });
@@ -267,6 +256,8 @@ export function createMotorOpsServer(store: StateStore): {
       username: body.username,
       password: body.password,
       userTier: body.userTier,
+      assignedSystemId: body.assignedSystemId,
+      assignedHouseId: body.assignedHouseId,
     });
     if ('error' in result) {
       res.status(result.status).json({ error: result.error });
@@ -327,18 +318,30 @@ export function createMotorOpsServer(store: StateStore): {
     res.json({ user: req.authUser });
   });
 
-  app.get('/api/workspace', requireAuth, (_req, res) => {
+  app.put('/api/auth/assignment', requireAuth, (req: AuthenticatedRequest, res) => {
+    const body = req.body as { userId?: string; systemId?: string; houseId?: string };
+    const targetUserId =
+      req.authUser!.userTier === 'Admin' && body.userId ? body.userId : req.authUser!.id!;
+    if (!body.systemId || !body.houseId) {
+      res.status(400).json({ error: 'systemId and houseId are required.' });
+      return;
+    }
+    const result = store.assignUserHouse(targetUserId, body.systemId, body.houseId);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json({ user: store.toPublicAuthUser(result.user) });
+  });
+
+  app.get('/api/blocks/directory', requireAuth, (_req, res) => {
+    res.json({ blocks: store.getBlocksDirectory() });
+  });
+
+  app.get('/api/workspace', requireAuth, (req: AuthenticatedRequest, res) => {
     res.json({
-      scadaSystems: store.db.scadaSystems,
-      trendHistory: store.db.trendHistory,
-      blockTrends: store.db.blockTrends,
-      valveLogs: store.listValveLogs(100),
-      alarms: store.listAlarms(50),
-      reports: store.listReports(50),
-      projects: store.db.projects,
-      activities: store.db.activities,
-      notifications: store.db.notifications,
-      settings: store.db.settings,
+      ...store.getScopedWorkspaceForUser(req.authUser!),
       supabaseConfigured: isSupabaseConfigured(),
     });
   });
@@ -544,6 +547,22 @@ export function createMotorOpsServer(store: StateStore): {
     res.json({ systemId: id, points: store.getTelemetrySeries(id, limit) });
   });
 
+  app.post('/api/systems/:id/houses/:houseId/toggle-supply', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id, houseId } = req.params;
+    const { drawingWater } = req.body as { drawingWater?: boolean };
+    if (typeof drawingWater !== 'boolean') {
+      res.status(400).json({ error: 'drawingWater boolean is required' });
+      return;
+    }
+    const result = store.toggleHouseWaterSupply(id, houseId, drawingWater, req.authUser!);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json(result);
+  });
+
   app.post('/api/systems/:id/houses/:houseId/burst', requireAuth, (req, res) => {
     const { id, houseId } = req.params;
     const { burstLiters } = req.body as { burstLiters?: number };
@@ -584,9 +603,14 @@ export function createMotorOpsServer(store: StateStore): {
     res.json({ system: updated });
   });
 
-  app.get('/api/valve-logs', requireAuth, (req, res) => {
+  app.get('/api/valve-logs', requireAuth, (req: AuthenticatedRequest, res) => {
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
-    res.json({ valveLogs: store.listValveLogs(limit) });
+    const logs = store.listValveLogs(limit);
+    const scoped =
+      req.authUser!.userTier === 'Admin'
+        ? logs
+        : logs.filter((l) => l.systemId === req.authUser!.assignedSystemId);
+    res.json({ valveLogs: scoped });
   });
 
   app.delete('/api/valve-logs', requireAuth, requireAdmin, (_req, res) => {
@@ -595,9 +619,14 @@ export function createMotorOpsServer(store: StateStore): {
     res.json({ ok: true });
   });
 
-  app.get('/api/alarms', requireAuth, (req, res) => {
+  app.get('/api/alarms', requireAuth, (req: AuthenticatedRequest, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
-    res.json({ alarms: store.listAlarms(limit) });
+    const list = store.listAlarms(limit);
+    const scoped =
+      req.authUser!.userTier === 'Admin'
+        ? list
+        : list.filter((a) => a.systemId === req.authUser!.assignedSystemId);
+    res.json({ alarms: scoped });
   });
 
   app.post('/api/alarms/:id/acknowledge', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -622,9 +651,14 @@ export function createMotorOpsServer(store: StateStore): {
     res.json({ alarm });
   });
 
-  app.get('/api/reports', requireAuth, (req, res) => {
+  app.get('/api/reports', requireAuth, (req: AuthenticatedRequest, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
-    res.json({ reports: store.listReports(limit) });
+    const list = store.listReports(limit);
+    const scoped =
+      req.authUser!.userTier === 'Admin'
+        ? list
+        : list.filter((r) => r.blockId === req.authUser!.assignedSystemId);
+    res.json({ reports: scoped });
   });
 
   app.post('/api/projects', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -650,7 +684,54 @@ export function createMotorOpsServer(store: StateStore): {
     res.json({ settings });
   });
 
-  // Hardware Telemetry Ingestion & ESP32 Config Endpoints
+  // Hardware Telemetry Ingestion, ESP Discovery & Pairing Endpoints
+  app.post('/api/hardware/announce', requireDeviceKey, (req, res) => {
+    const body = req.body as {
+      deviceId?: string;
+      pairingCode?: string;
+      ipAddress?: string;
+      firmwareVersion?: string;
+      rssiDbm?: number;
+    };
+    if (!body.deviceId?.trim()) {
+      res.status(400).json({ error: 'deviceId is required' });
+      return;
+    }
+    const device = store.announceEspDevice({
+      deviceId: body.deviceId,
+      pairingCode: body.pairingCode,
+      ipAddress: body.ipAddress ?? req.ip,
+      firmwareVersion: body.firmwareVersion,
+      rssiDbm: body.rssiDbm,
+    });
+    res.status(201).json({ ok: true, device });
+  });
+
+  app.get('/api/hardware/discovered', requireAuth, (req: AuthenticatedRequest, res) => {
+    res.json({ devices: store.listDiscoveredEspsForUser(req.authUser!) });
+  });
+
+  app.post('/api/hardware/pair', requireAuth, (req: AuthenticatedRequest, res) => {
+    const body = req.body as {
+      pairingCode?: string;
+      systemId?: string;
+      houseId?: string;
+      scope?: 'BLOCK' | 'HOUSE';
+    };
+    const result = store.pairEspDevice(req.authUser!, {
+      pairingCode: body.pairingCode ?? '',
+      systemId: body.systemId,
+      houseId: body.houseId,
+      scope: body.scope,
+    });
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json({ ok: true, ...result });
+  });
+
   app.get('/api/systems/:id/esp-config', requireDeviceKey, (req, res) => {
     const bundle = store.getEspConfigBundle(String(req.params.id));
     if (!bundle) {
