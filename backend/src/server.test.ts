@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
 import { createMotorOpsServer } from './server.js';
-import { parseNetshNetworks, type WifiDriver } from './services/wifiService.js';
+import { parseNetshNetworks, WindowsWifiDriver, type WifiDriver } from './services/wifiService.js';
 import { calculateWaterLevelPercent, StateStore } from './store/stateStore.js';
 
 function createMockWifiDriver(): WifiDriver & {
@@ -480,5 +481,92 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     assert.equal(pinsBody.device.macAddress, '5C:CF:7F:12:4F:9A');
     assert.equal(pinsBody.device.mdnsHost, 'kvip-varman.local');
     assert.equal(pinsBody.device.pinAssignments?.length, 2);
+  });
+
+  it('supports esp32_firmware_v4 /api/device, /save_net, and forced /reboot?force=1 reset flow', async () => {
+    const requests: Array<{ method: string; url: string; body: string }> = [];
+    const mockFirmware = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const url = req.url ?? '/';
+        const method = req.method ?? 'GET';
+        requests.push({ method, url, body });
+
+        if (method === 'GET' && url === '/api/device') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              device_id: 'GSV-RFID-01',
+              device_name: 'VARMA RFID SYSTEM',
+              mac_address: 'AA:BB:CC:DD:EE:FF',
+              firmware_version: '4.0.0',
+              wifi_ssid: '',
+              ip_address: '192.168.4.1',
+            })
+          );
+          return;
+        }
+
+        if (method === 'POST' && url === '/save_net') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ status: 'saved', message: 'WiFi Credentials Saved' }));
+          return;
+        }
+
+        if (url === '/reboot?force=1') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ status: 'rebooting' }));
+          return;
+        }
+
+        if (url === '/reboot') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ status: 'suppressed', reason: 'ONLINE_MAINTAINED' }));
+          return;
+        }
+
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('Not Found');
+      });
+    });
+
+    await new Promise<void>((resolve) => mockFirmware.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const addr = mockFirmware.address();
+      assert.ok(addr && typeof addr === 'object');
+      const gatewayUrl = `http://127.0.0.1:${addr.port}`;
+      const driver = new WindowsWifiDriver();
+
+      const info = await driver.fetchApInfo(gatewayUrl, 1);
+      assert.equal(info.deviceId, 'GSV-RFID-01');
+      assert.equal(info.protocol, 'varma_v4');
+      assert.equal(info.macAddress, 'AA:BB:CC:DD:EE:FF');
+
+      const result = await driver.sendRouterCredentials(
+        {
+          ssid: 'HomeRouter',
+          password: 'router-secret-password',
+          serverUrl: 'http://192.168.1.50:4000',
+          scope: 'HOUSE',
+          pairingCode: '123456',
+        },
+        gatewayUrl
+      );
+      assert.equal(result.ok, true);
+
+      const saveNetReq = requests.find((entry) => entry.method === 'POST' && entry.url === '/save_net');
+      assert.ok(saveNetReq);
+      const parsedSave = JSON.parse(saveNetReq.body) as { ssid?: string; pass?: string; password?: string };
+      assert.equal(parsedSave.ssid, 'HomeRouter');
+      assert.equal(parsedSave.pass, 'router-secret-password');
+      assert.equal(parsedSave.password, 'router-secret-password');
+
+      const rebootForcedReq = requests.find((entry) => entry.url === '/reboot?force=1');
+      assert.ok(rebootForcedReq);
+    } finally {
+      await new Promise<void>((resolve, reject) => mockFirmware.close((err) => (err ? reject(err) : resolve())));
+    }
   });
 });

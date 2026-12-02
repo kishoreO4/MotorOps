@@ -41,6 +41,7 @@ export interface EspApInfoResponse {
   mdnsHost?: string;
   firmwareVersion?: string;
   apSsid?: string;
+  protocol?: 'motorops' | 'varma_v4';
 }
 
 export interface RouterNetworkSummary {
@@ -685,25 +686,64 @@ export class WindowsWifiDriver implements WifiDriver {
   public async fetchApInfo(gatewayUrl = DEFAULT_ESP_AP_GATEWAY, attempts = 5): Promise<EspApInfoResponse> {
     let lastErr: unknown;
     for (let attempt = 0; attempt < attempts; attempt++) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1400);
-      try {
-        const res = await fetch(`${gatewayUrl}/info`, { signal: controller.signal });
-        if (res.ok) {
-          return (await res.json()) as EspApInfoResponse;
+      // 1. Try MotorOps native /info
+      {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1400);
+        try {
+          const res = await fetch(`${gatewayUrl}/info`, { signal: controller.signal });
+          if (res.ok) {
+            const data = (await res.json()) as EspApInfoResponse;
+            return { ...data, protocol: 'motorops' };
+          }
+          lastErr = new Error(`Device AP /info returned HTTP ${res.status}`);
+        } catch (err) {
+          lastErr = err;
+        } finally {
+          clearTimeout(timer);
         }
-        lastErr = new Error(`Device AP /info returned HTTP ${res.status}`);
-      } catch (err) {
-        lastErr = err;
-      } finally {
-        clearTimeout(timer);
       }
+
+      // 2. Fallback to esp32_firmware_v4 GET /api/device endpoint
+      {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1500);
+        try {
+          const devRes = await fetch(`${gatewayUrl}/api/device`, { signal: controller.signal });
+          if (devRes.ok) {
+            const dev = (await devRes.json()) as {
+              device_id?: string;
+              device_name?: string;
+              mac_address?: string;
+              firmware_version?: string;
+              wifi_ssid?: string;
+            };
+            const macHex = (dev.mac_address ?? '').replace(/[^A-Fa-f0-9]/g, '').toUpperCase();
+            const suffix = macHex.length >= 4 ? macHex.slice(-4) : 'VARM';
+            return {
+              brand: dev.device_name || 'V-VARMA Controller',
+              deviceId: dev.device_id || `CTRL-${suffix}`,
+              pairingCode: `GSV-${suffix}`,
+              macAddress: dev.mac_address,
+              mdnsHost: 'vvarma-rfid.local',
+              firmwareVersion: dev.firmware_version,
+              apSsid: dev.wifi_ssid || undefined,
+              protocol: 'varma_v4',
+            };
+          }
+        } catch (err) {
+          lastErr = err;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
       if (attempt < attempts - 1) {
         await new Promise((r) => setTimeout(r, 700));
       }
     }
     throw new Error(
-      `Joined Wi-Fi AP, but could not reach controller at ${gatewayUrl}/info (${
+      `Joined Wi-Fi AP, but could not reach controller at ${gatewayUrl} (${
         lastErr instanceof Error ? lastErr.message : 'timeout'
       }).`
     );
@@ -722,22 +762,92 @@ export class WindowsWifiDriver implements WifiDriver {
     },
     gatewayUrl = DEFAULT_ESP_AP_GATEWAY
   ): Promise<{ ok: boolean; message?: string }> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    try {
-      const res = await fetch(`${gatewayUrl}/provision`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        throw new Error(`Device returned HTTP ${res.status} during router provisioning.`);
+    // 1. Try standard MotorOps /provision endpoint first
+    let fallbackToSaveNet = false;
+    {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(`${gatewayUrl}/provision`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          return (await res.json()) as { ok: boolean; message?: string };
+        }
+        if (res.status === 404 || res.status === 405 || res.status === 501) {
+          fallbackToSaveNet = true;
+        } else {
+          throw new Error(`Device returned HTTP ${res.status} during router provisioning.`);
+        }
+      } finally {
+        clearTimeout(timer);
       }
-      return (await res.json()) as { ok: boolean; message?: string };
-    } finally {
-      clearTimeout(timer);
     }
+
+    if (!fallbackToSaveNet) {
+      throw new Error('Could not send router settings to controller.');
+    }
+
+    // 2. esp32_firmware_v4 path: POST /save_net -> save NVS/SD router credentials,
+    //    then POST /reboot?force=1 -> reset controller so it connects to router & displays SSID on LCD.
+    {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const saveRes = await fetch(`${gatewayUrl}/save_net`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ssid: payload.ssid,
+            pass: payload.password,
+            password: payload.password,
+          }),
+          signal: controller.signal,
+        });
+        if (!saveRes.ok) {
+          throw new Error(`Controller /save_net returned HTTP ${saveRes.status}.`);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // Brief pause after /save_net so NVS + SD writes flush cleanly before reboot command
+    await new Promise((r) => setTimeout(r, 400));
+
+    let rebootOk = false;
+    for (const method of ['POST', 'GET'] as const) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const rebootRes = await fetch(`${gatewayUrl}/reboot?force=1`, {
+          method,
+          signal: controller.signal,
+        });
+        if (rebootRes.ok) {
+          rebootOk = true;
+          break;
+        }
+      } catch {
+        // try GET fallback if POST failed
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (!rebootOk) {
+      throw new Error('Saved Wi-Fi settings, but controller reboot command failed.');
+    }
+
+    // Give controller a moment to flush HTTP response & display SOFTWARE RESTART before laptop leaves AP
+    await new Promise((r) => setTimeout(r, 600));
+    return {
+      ok: true,
+      message: 'Router saved and controller rebooting to connect to your router.',
+    };
   }
 
   public async reconnectToWifi(ssid: string, removeTempProfile?: string): Promise<void> {

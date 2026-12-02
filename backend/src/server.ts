@@ -61,6 +61,7 @@ export function createMotorOpsServer(
     systemId?: string;
     houseId?: string;
     scope: 'BLOCK' | 'HOUSE';
+    realHardwareAp: boolean;
   } | null = null;
   const app = express();
   const configuredOrigins = new Set(CORS_ORIGIN.split(',').map((s) => s.trim()));
@@ -873,14 +874,19 @@ export function createMotorOpsServer(
       try {
         await wifiDriver.connectToAp(ssid, body.apPassword, body.authentication);
         let info: EspApInfoResponse;
+        let realHardwareAp = false;
         if (isAssignedHardwareAp || FILTER_BY_DEVICE_PREFIX_ONLY) {
           info = await wifiDriver.fetchApInfo();
+          realHardwareAp = true;
         } else {
-          // While name-only filter is paused for general Wi-Fi testing, probe /info briefly
-          // and synthesize a Wi-Fi test node descriptor if the joined AP is a non-ESP hotspot/router.
-          info = await wifiDriver.fetchApInfo(undefined, 2).catch(() => {
+          // While name-only filter is paused for general Wi-Fi testing, probe controller AP (/info or /api/device)
+          // and mark realHardwareAp=true whenever actual controller hardware responds.
+          try {
+            info = await wifiDriver.fetchApInfo(undefined, 4);
+            realHardwareAp = true;
+          } catch {
             const suffix = ssid.replace(/[^A-Za-z0-9]/g, '').slice(-4).toUpperCase() || 'NODE';
-            return {
+            info = {
               brand: 'Wi-Fi Device',
               deviceId: `WIFI-${suffix}`,
               pairingCode: `GSV-${suffix}`,
@@ -888,7 +894,7 @@ export function createMotorOpsServer(
               firmwareVersion: 'Wi-Fi Direct Test',
               apSsid: ssid,
             };
-          });
+          }
         }
         const announced = store.announceEspDevice({
           deviceId: info.deviceId,
@@ -897,7 +903,7 @@ export function createMotorOpsServer(
           mdnsHost: info.mdnsHost,
           connectionMode: 'AP',
           ipAddress: '192.168.4.1',
-          firmwareVersion: info.firmwareVersion ?? 'ESP8266-SoftAP',
+          firmwareVersion: info.firmwareVersion ?? 'Controller-AP',
         });
         const paired = store.pairEspDevice(req.authUser!, {
           pairingCode: announced.pairingCode,
@@ -906,7 +912,7 @@ export function createMotorOpsServer(
           scope: body.scope,
         });
         if ('error' in paired) {
-          await wifiDriver.reconnectToWifi(previousSsid ?? '', ssid);
+          await wifiDriver.reconnectToWifi(previousSsid ?? '', isAssignedHardwareAp ? ssid : undefined);
           res.status(paired.status).json({ error: paired.error });
           return;
         }
@@ -919,6 +925,7 @@ export function createMotorOpsServer(
           systemId: paired.device.pairedSystemId,
           houseId: paired.device.pairedHouseId,
           scope: paired.device.scope,
+          realHardwareAp,
         };
         broadcastState();
         res.json({
@@ -971,7 +978,7 @@ export function createMotorOpsServer(
         .startsWith(MOTOROPS_AP_PREFIX.toLowerCase());
 
       let provRes: { ok: boolean; message?: string };
-      if (isAssignedHardwareAp || FILTER_BY_DEVICE_PREFIX_ONLY) {
+      if (isAssignedHardwareAp || FILTER_BY_DEVICE_PREFIX_ONLY || session?.realHardwareAp) {
         provRes = await wifiDriver.sendRouterCredentials({
           ssid: routerSsid,
           password: body.routerPassword ?? '',
