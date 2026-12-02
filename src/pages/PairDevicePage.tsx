@@ -690,27 +690,20 @@ export const PairDevicePage: React.FC = () => {
                 )}
               </div>
             ) : step === 'configure_router' && pairedInfo ? (
-              /* Step 2: Feed Router Credentials into Controller EEPROM */
-              <form onSubmit={handleProvisionRouter} className="space-y-3.5">
-                <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] p-3 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
-                      <CheckCircle2 className="h-4 w-4" />
-                      Connected to {pairedInfo.apSsid}
-                    </span>
-                    <Badge tone="green">{pairedInfo.device.pairingCode}</Badge>
-                  </div>
-                  <p className="mt-1 font-mono text-[11px] text-[#55625C]">
-                    ID: {pairedInfo.device.deviceId}
-                    {pairedInfo.device.macAddress ? ` · MAC ${pairedInfo.device.macAddress}` : ''}
-                    {pairedInfo.device.mdnsHost ? ` · ${pairedInfo.device.mdnsHost}` : ''}
-                  </p>
+              /* Router Wi-Fi Setup */
+              <form onSubmit={handleProvisionRouter} className="space-y-3">
+                <div className="flex items-center justify-between gap-2 rounded-md border border-[#C8DFBD] bg-[#F3FAF0] px-3 py-2.5 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    Connected to {pairedInfo.apSsid}
+                  </span>
+                  <Badge tone="green">Ready</Badge>
                 </div>
 
                 {pairedInfo.routerNetworks.length > 0 && (
                   <div>
                     <label className="block text-xs font-medium text-[#1E2B30]">
-                      Detected Wi-Fi Routers
+                      Select Wi-Fi Router
                     </label>
                     <Select
                       size="md"
@@ -718,7 +711,7 @@ export const PairDevicePage: React.FC = () => {
                       value={routerSsid}
                       onChange={(e) => setRouterSsid(e.target.value)}
                     >
-                      <option value="">Select scanned router…</option>
+                      <option value="">Choose a network…</option>
                       {pairedInfo.routerNetworks.map((net) => (
                         <option key={net.ssid} value={net.ssid}>
                           {net.ssid} ({net.signalPct}%)
@@ -730,7 +723,7 @@ export const PairDevicePage: React.FC = () => {
 
                 <div>
                   <label htmlFor="router-ssid" className="block text-xs font-medium text-[#1E2B30]">
-                    Router Wi-Fi Name (SSID)
+                    Wi-Fi Name
                   </label>
                   <input
                     id="router-ssid"
@@ -738,14 +731,14 @@ export const PairDevicePage: React.FC = () => {
                     required
                     value={routerSsid}
                     onChange={(e) => setRouterSsid(e.target.value)}
-                    placeholder="e.g. GSV_Electrical_Enterprises"
+                    placeholder="Enter Wi-Fi name"
                     className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-white px-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label htmlFor="router-pass" className="block text-xs font-medium text-[#1E2B30]">
-                    Router Wi-Fi Password
+                    Wi-Fi Password
                   </label>
                   <div className="relative mt-1">
                     <input
@@ -753,7 +746,7 @@ export const PairDevicePage: React.FC = () => {
                       type={showRouterPass ? 'text' : 'password'}
                       value={routerPassword}
                       onChange={(e) => setRouterPassword(e.target.value)}
-                      placeholder="Enter router password"
+                      placeholder="Enter Wi-Fi password"
                       className="h-9 w-full rounded-md border border-[#DCE3DD] bg-white pl-3 pr-9 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                     />
                     <button
@@ -765,19 +758,6 @@ export const PairDevicePage: React.FC = () => {
                       {showRouterPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
                   </div>
-                </div>
-
-                <div>
-                  <label htmlFor="lan-url" className="block text-xs font-medium text-[#1E2B30]">
-                    MotorOps Server URL
-                  </label>
-                  <input
-                    id="lan-url"
-                    type="text"
-                    value={serverUrl}
-                    onChange={(e) => setServerUrl(e.target.value)}
-                    className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                  />
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -792,7 +772,7 @@ export const PairDevicePage: React.FC = () => {
                   </Button>
                   <Button type="submit" variant="primary" size="sm" disabled={provisioning}>
                     <Router className="h-3.5 w-3.5" />
-                    {provisioning ? 'Saving to Device EEPROM…' : 'Save & Connect Router'}
+                    {provisioning ? 'Connecting…' : 'Save & Connect Router'}
                   </Button>
                 </div>
               </form>
@@ -817,7 +797,7 @@ export const PairDevicePage: React.FC = () => {
                     onClick={() => openPinAssignment(pairedInfo.device)}
                   >
                     <Sliders className="h-3.5 w-3.5" />
-                    Assign Pins / Ports
+                    Configure
                   </Button>
                   <Button
                     size="sm"
@@ -881,7 +861,7 @@ export const PairDevicePage: React.FC = () => {
           </div>
         </section>
 
-        {/* Right: Connected Devices on Router (STA + mDNS .local + MAC + Pin Function Assignment) */}
+        {/* Right: Connected Devices */}
         <section
           className={`overflow-hidden rounded-lg border border-[#D4E2CF] bg-white ${
             scanning ? 'lg:col-span-12' : 'lg:col-span-6'
@@ -891,17 +871,17 @@ export const PairDevicePage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Router className="h-4 w-4 text-[#2D6E15]" />
               <h2 className="gsv-heading">
-                Router-Connected Controllers ({discoveredEsps.length})
+                Connected Devices ({discoveredEsps.length})
               </h2>
             </div>
             <Button
               size="sm"
               variant="secondary"
               onClick={() => void scanForEsps()}
-              title="Resolve mDNS .local hostnames and refresh devices on your router"
+              title="Refresh connected devices"
             >
               <RefreshCw className="h-3 w-3" />
-              Refresh LAN
+              Refresh
             </Button>
           </div>
 
@@ -911,32 +891,37 @@ export const PairDevicePage: React.FC = () => {
                 No devices connected yet.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3">
-                {discoveredEsps.map((dev) => {
+              <div className="grid grid-cols-1 gap-2.5">
+                {discoveredEsps.map((dev, idx) => {
                   const isPaired = Boolean(dev.pairedSystemId || dev.pairedHouseId);
+                  const assignedBlock = dev.pairedSystemId ? scadaSystems[dev.pairedSystemId] : undefined;
+                  const assignedHouse =
+                    assignedBlock && dev.pairedHouseId
+                      ? assignedBlock.destinationTank.floorUsers.find((h) => h.id === dev.pairedHouseId)
+                      : undefined;
+                  const friendlyName = assignedHouse
+                    ? `${assignedBlock?.blockCode ?? ''} · ${assignedHouse.userName}`
+                    : assignedBlock
+                      ? `${assignedBlock.blockCode} Controller`
+                      : `Controller ${idx + 1}`;
                   return (
                     <article
                       key={dev.pairingCode}
-                      className="flex flex-col justify-between gap-2.5 rounded-lg border border-[#D4E2CF] bg-white p-3.5 shadow-xs"
+                      className="flex flex-col justify-between gap-2 rounded-lg border border-[#D4E2CF] bg-white p-3 shadow-xs"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-sm font-bold text-[#1E2B30]">
-                              {dev.pairingCode}
-                            </span>
-                            <Badge tone={isPaired ? 'green' : 'neutral'} dot>
-                              {dev.connectionMode === 'AP' ? 'AP Setup' : isPaired ? 'Router STA' : 'Available'}
-                            </Badge>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <DeviceLogoBadge ssid={friendlyName} size="sm" />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="truncate text-xs font-bold text-[#1E2B30]">
+                                {friendlyName}
+                              </span>
+                              <Badge tone={isPaired ? 'green' : 'neutral'} dot>
+                                {isPaired ? 'Connected' : 'Ready'}
+                              </Badge>
+                            </div>
                           </div>
-                          <p className="mt-1 truncate font-mono text-[11px] text-[#55625C]">
-                            {dev.deviceId}
-                            {dev.macAddress ? ` · MAC ${dev.macAddress}` : ''}
-                          </p>
-                          <p className="truncate font-mono text-[10.5px] text-[#74817B]">
-                            {dev.mdnsHost ? `${dev.mdnsHost}` : 'No mDNS'}
-                            {dev.ipAddress ? ` · DHCP ${dev.ipAddress}` : ''}
-                          </p>
                         </div>
 
                         <div className="flex items-center gap-1.5">
@@ -946,7 +931,7 @@ export const PairDevicePage: React.FC = () => {
                             onClick={() => openPinAssignment(dev)}
                           >
                             <Sliders className="h-3.5 w-3.5 text-[#3C7B1F]" />
-                            Assign Pins
+                            Configure
                           </Button>
                           {!isPaired && (
                             <Button
@@ -955,7 +940,7 @@ export const PairDevicePage: React.FC = () => {
                               disabled={pairingBusy}
                               onClick={() => void handleManualPair(dev.pairingCode)}
                             >
-                              Choose
+                              Connect
                             </Button>
                           )}
                         </div>
@@ -966,9 +951,9 @@ export const PairDevicePage: React.FC = () => {
                           {dev.pinAssignments.map((p, idx) => (
                             <span
                               key={`${p.pin}-${idx}`}
-                              className="rounded border border-[#D4E2CF] bg-[#F3FAF0] px-2 py-0.5 font-mono text-[10.5px] text-[#2D6E15]"
+                              className="rounded border border-[#D4E2CF] bg-[#F3FAF0] px-2 py-0.5 text-[10.5px] font-medium text-[#2D6E15]"
                             >
-                              {p.pin} → {ROLE_OPTIONS.find((r) => r.value === p.role)?.label ?? p.role}
+                              {ROLE_OPTIONS.find((r) => r.value === p.role)?.label ?? p.role}
                             </span>
                           ))}
                         </div>
@@ -1065,7 +1050,7 @@ export const PairDevicePage: React.FC = () => {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold text-[#1E2B30]">{confirmPairAp.ssid}</p>
                 <p className="mt-0.5 text-xs text-[#55625C]">
-                  {confirmPairAp.signalPct}% signal · {confirmPairAp.authentication}
+                  {confirmPairAp.signalPct}% signal
                 </p>
               </div>
             </div>
@@ -1132,23 +1117,17 @@ export const PairDevicePage: React.FC = () => {
       >
         <div className="space-y-3 text-xs">
           {pairedInfo ? (
-            <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] p-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Connected to {pairedInfo.apSsid}
-                </span>
-                <Badge tone="green">{pairedInfo.device.pairingCode}</Badge>
-              </div>
-              <p className="mt-1 font-mono text-[11px] text-[#55625C]">
-                {pairedInfo.device.macAddress ? `MAC ${pairedInfo.device.macAddress}` : pairedInfo.device.deviceId}
-                {pairedInfo.device.mdnsHost ? ` · mDNS ${pairedInfo.device.mdnsHost}` : ''}
-              </p>
+            <div className="flex items-center justify-between gap-2 rounded-md border border-[#C8DFBD] bg-[#F3FAF0] px-3 py-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                Connected to {pairedInfo.apSsid}
+              </span>
+              <Badge tone="green">Ready</Badge>
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 py-2">
               <span className="font-semibold text-[#26343A]">Not yet connected</span>
-              <Badge tone="neutral">Waiting for hotspot</Badge>
+              <Badge tone="neutral">Waiting</Badge>
             </div>
           )}
 
@@ -1180,14 +1159,11 @@ export const PairDevicePage: React.FC = () => {
           </div>
 
           <div className="space-y-2 rounded-lg border border-[#E5EDE2] bg-[#FAFBF9] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[#1E2B30]">Example Configuration</span>
-              <span className="font-mono text-[10.5px] text-[#74817B]">KVIP-VARMAN · kvip-varman.local</span>
-            </div>
+            <span className="block font-semibold text-[#1E2B30]">Example</span>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
                 <span className="block text-[11px] font-medium text-[#55625C]">
-                  Router Wi-Fi Name (SSID)
+                  Wi-Fi Name
                 </span>
                 <input
                   readOnly
@@ -1197,7 +1173,7 @@ export const PairDevicePage: React.FC = () => {
               </div>
               <div>
                 <span className="block text-[11px] font-medium text-[#55625C]">
-                  Router Wi-Fi Password
+                  Wi-Fi Password
                 </span>
                 <input
                   readOnly
@@ -1207,34 +1183,15 @@ export const PairDevicePage: React.FC = () => {
                 />
               </div>
             </div>
-            <div>
-              <span className="block text-[11px] font-medium text-[#55625C]">
-                MotorOps Server URL
-              </span>
-              <input
-                readOnly
-                value={wifiStatus?.lanServerUrl || 'http://192.168.1.50:4000'}
-                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 font-mono text-xs text-[#26343A]"
-              />
-            </div>
           </div>
         </div>
       </Modal>
 
-      {/* GPIO Pin & Port Function Assignment Modal */}
+      {/* Port Function Assignment Modal */}
       <Modal
         open={Boolean(pinModalDevice)}
         onClose={() => setPinModalDevice(null)}
-        title={
-          pinModalDevice
-            ? `Pin & Port Functions — ${pinModalDevice.pairingCode}`
-            : 'Assign Pins'
-        }
-        subtitle={
-          pinModalDevice?.macAddress
-            ? `MAC ${pinModalDevice.macAddress}${pinModalDevice.mdnsHost ? ` · ${pinModalDevice.mdnsHost}` : ''}`
-            : pinModalDevice?.deviceId
-        }
+        title="Device Functions"
         footer={
           <>
             <Button variant="secondary" size="sm" onClick={() => setPinModalDevice(null)}>
