@@ -13,6 +13,11 @@ import {
   syncValveLogToSupabase,
 } from './services/supabaseSync.js';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
+import {
+  MOTOROPS_AP_PREFIX,
+  WindowsWifiDriver,
+  type WifiDriver,
+} from './services/wifiService.js';
 import { StateStore } from './store/stateStore.js';
 import type {
   AuthUser,
@@ -20,6 +25,7 @@ import type {
   HardwareProtectionConfig,
   HardwareTelemetryPacket,
   OperatingMode,
+  PinAssignment,
   ProjectItem,
   PumpRunState,
   ValveRole,
@@ -35,13 +41,25 @@ const CORS_ORIGIN = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
 const HARDWARE_TIMEOUT_MS = Number(process.env.HARDWARE_HEARTBEAT_TIMEOUT_MS ?? 15000);
 const HARDWARE_DEVICE_KEY = process.env.HARDWARE_DEVICE_KEY?.trim() ?? '';
 
-export function createMotorOpsServer(store: StateStore): {
+export function createMotorOpsServer(
+  store: StateStore,
+  wifiDriver: WifiDriver = new WindowsWifiDriver()
+): {
   app: express.Express;
   server: http.Server;
   wss: WebSocketServer;
   broadcastState: () => void;
   stopTimers: () => void;
 } {
+  let activeApSession: {
+    apSsid: string;
+    previousSsid?: string;
+    pairingCode: string;
+    deviceId: string;
+    systemId?: string;
+    houseId?: string;
+    scope: 'BLOCK' | 'HOUSE';
+  } | null = null;
   const app = express();
   const configuredOrigins = new Set(CORS_ORIGIN.split(',').map((s) => s.trim()));
 
@@ -690,6 +708,8 @@ export function createMotorOpsServer(store: StateStore): {
       deviceId?: string;
       pairingCode?: string;
       ipAddress?: string;
+      macAddress?: string;
+      mdnsHost?: string;
       firmwareVersion?: string;
       rssiDbm?: number;
     };
@@ -701,15 +721,242 @@ export function createMotorOpsServer(store: StateStore): {
       deviceId: body.deviceId,
       pairingCode: body.pairingCode,
       ipAddress: body.ipAddress ?? req.ip,
+      macAddress: body.macAddress,
+      mdnsHost: body.mdnsHost,
+      connectionMode: 'STA',
       firmwareVersion: body.firmwareVersion,
       rssiDbm: body.rssiDbm,
     });
     res.status(201).json({ ok: true, device });
   });
 
-  app.get('/api/hardware/discovered', requireAuth, (req: AuthenticatedRequest, res) => {
-    res.json({ devices: store.listDiscoveredEspsForUser(req.authUser!) });
+  app.get(
+    '/api/hardware/discovered',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const devices = store.listDiscoveredEspsForUser(req.authUser!);
+      // Resolve mDNS .local hostnames so DHCP IP changes stay transparent
+      if (wifiDriver.resolveMdnsHost) {
+        await Promise.all(
+          devices.map(async (dev) => {
+            if (dev.mdnsHost) {
+              const resolvedIp = await wifiDriver.resolveMdnsHost!(dev.mdnsHost);
+              if (resolvedIp) {
+                dev.ipAddress = resolvedIp;
+              }
+            }
+          })
+        );
+      }
+      res.json({ devices });
+    })
+  );
+
+  app.put('/api/hardware/devices/:pairingCode/pins', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { pinAssignments } = req.body as { pinAssignments?: PinAssignment[] };
+    if (!Array.isArray(pinAssignments)) {
+      res.status(400).json({ error: 'pinAssignments array is required.' });
+      return;
+    }
+    const result = store.assignDevicePins(req.authUser!, req.params.pairingCode, pinAssignments);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json({ ok: true, ...result });
   });
+
+  app.get(
+    '/api/hardware/wifi-status',
+    requireAuth,
+    asyncHandler(async (_req, res) => {
+      const status = await wifiDriver.getWifiStatus(PORT);
+      res.json({ status });
+    })
+  );
+
+  app.post(
+    '/api/hardware/wifi-enable',
+    requireAuth,
+    asyncHandler(async (_req, res) => {
+      const result = await wifiDriver.ensureWifiEnabled();
+      const status = await wifiDriver.getWifiStatus(PORT);
+      res.json({ ...result, status });
+    })
+  );
+
+  app.get(
+    '/api/hardware/wifi-scan',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const enabled = await wifiDriver.ensureWifiEnabled();
+      const wifiStatus = await wifiDriver.getWifiStatus(PORT);
+      if (!enabled.enabled) {
+        res.status(409).json({
+          error: enabled.message,
+          wifiStatus,
+        });
+        return;
+      }
+      const apDevices = await wifiDriver.scanMotorOpsAps();
+      const pairedDevices = store.listDiscoveredEspsForUser(req.authUser!);
+      res.json({
+        wifiStatus,
+        apPrefix: MOTOROPS_AP_PREFIX,
+        apDevices,
+        pairedDevices,
+      });
+    })
+  );
+
+  app.post(
+    '/api/hardware/wifi-pair',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const body = req.body as {
+        ssid?: string;
+        apPassword?: string;
+        systemId?: string;
+        houseId?: string;
+        scope?: 'BLOCK' | 'HOUSE';
+      };
+      const ssid = body.ssid?.trim() ?? '';
+      if (!ssid || !ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase())) {
+        res.status(400).json({
+          error: `Only ${MOTOROPS_AP_PREFIX}* hardware access points can be paired here.`,
+        });
+        return;
+      }
+
+      const preStatus = await wifiDriver.getWifiStatus(PORT);
+      const previousSsid = preStatus.connectedSsid;
+      const routerNetworks = wifiDriver.scanRouterNetworks
+        ? await wifiDriver.scanRouterNetworks().catch(() => [])
+        : [];
+
+      try {
+        await wifiDriver.connectToAp(ssid, body.apPassword);
+        const info = await wifiDriver.fetchApInfo();
+        const announced = store.announceEspDevice({
+          deviceId: info.deviceId,
+          pairingCode: info.pairingCode,
+          macAddress: info.macAddress,
+          mdnsHost: info.mdnsHost,
+          connectionMode: 'AP',
+          ipAddress: '192.168.4.1',
+          firmwareVersion: info.firmwareVersion ?? 'ESP8266-SoftAP',
+        });
+        const paired = store.pairEspDevice(req.authUser!, {
+          pairingCode: announced.pairingCode,
+          systemId: body.systemId,
+          houseId: body.houseId,
+          scope: body.scope,
+        });
+        if ('error' in paired) {
+          await wifiDriver.reconnectToWifi(previousSsid ?? '', ssid);
+          res.status(paired.status).json({ error: paired.error });
+          return;
+        }
+
+        activeApSession = {
+          apSsid: ssid,
+          previousSsid,
+          pairingCode: paired.device.pairingCode,
+          deviceId: paired.device.deviceId,
+          systemId: paired.device.pairedSystemId,
+          houseId: paired.device.pairedHouseId,
+          scope: paired.device.scope,
+        };
+        broadcastState();
+        res.json({
+          ok: true,
+          apSsid: ssid,
+          previousSsid,
+          routerNetworks,
+          lanServerUrl: preStatus.lanServerUrl,
+          device: paired.device,
+          system: paired.system,
+        });
+      } catch (err) {
+        await wifiDriver.reconnectToWifi(previousSsid ?? '', ssid);
+        res.status(502).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : `Could not complete pairing with ${ssid}. Returned to previous Wi-Fi.`,
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/hardware/provision-ap',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const body = req.body as {
+        routerSsid?: string;
+        routerPassword?: string;
+        serverUrl?: string;
+        apSsid?: string;
+        previousSsid?: string;
+      };
+      const routerSsid = body.routerSsid?.trim() ?? '';
+      if (!routerSsid) {
+        res.status(400).json({ error: 'Router Wi-Fi name (SSID) is required.' });
+        return;
+      }
+
+      const wifiStatus = await wifiDriver.getWifiStatus(PORT);
+      const session = activeApSession;
+      const serverUrl = body.serverUrl?.trim() || wifiStatus.lanServerUrl;
+
+      const provRes = await wifiDriver.sendRouterCredentials({
+        ssid: routerSsid,
+        password: body.routerPassword ?? '',
+        serverUrl,
+        systemId: session?.systemId,
+        houseId: session?.houseId,
+        scope: session?.scope ?? 'HOUSE',
+        pairingCode: session?.pairingCode ?? 'GSV-NODE',
+        deviceKey: HARDWARE_DEVICE_KEY || undefined,
+      });
+
+      const restoreSsid = body.previousSsid?.trim() || session?.previousSsid || routerSsid;
+      const removeAp = body.apSsid?.trim() || session?.apSsid;
+      await wifiDriver.reconnectToWifi(restoreSsid, removeAp);
+      store.announceEspDevice({
+        deviceId: session?.deviceId || 'ESP8266-NODE',
+        pairingCode: session?.pairingCode,
+        connectionMode: 'STA',
+      });
+      activeApSession = null;
+      broadcastState();
+
+      res.json({
+        ok: true,
+        deviceResponse: provRes,
+        reconnectedSsid: restoreSsid,
+        serverUrl,
+        message: 'Router credentials sent to ESP8266. Reconnecting laptop to Wi-Fi.',
+      });
+    })
+  );
+
+  app.post(
+    '/api/hardware/wifi-cancel',
+    requireAuth,
+    asyncHandler(async (_req, res) => {
+      if (activeApSession) {
+        await wifiDriver.reconnectToWifi(
+          activeApSession.previousSsid ?? '',
+          activeApSession.apSsid
+        );
+        activeApSession = null;
+      }
+      res.json({ ok: true });
+    })
+  );
 
   app.post('/api/hardware/pair', requireAuth, (req: AuthenticatedRequest, res) => {
     const body = req.body as {

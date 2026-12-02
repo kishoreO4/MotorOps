@@ -31,14 +31,18 @@ import type {
   HardwareProtectionConfig,
   NotificationItem,
   OperatingMode,
+  PinAssignment,
   ProjectItem,
   PumpRunState,
   ReportItem,
+  RouterNetworkSummary,
   ScadaSystemSnapshot,
+  ScannedApDevice,
   TelemetryTrendPoint,
   ToastMessage,
   ValveEventLogEntry,
   ValveState,
+  WifiInterfaceStatus,
   WorkspaceFacility,
 } from '../types/domain';
 
@@ -110,9 +114,38 @@ interface AppContextValue {
   hardwareConnected: boolean;
   blockDirectory: BlockDirectoryEntry[];
   discoveredEsps: DiscoveredEspDevice[];
+  scannedAps: ScannedApDevice[];
+  wifiStatus: WifiInterfaceStatus | null;
   assignUserHouse: (systemId: string, houseId: string) => Promise<void>;
   toggleHouseSupply: (systemId: string, houseId: string, drawingWater: boolean) => Promise<void>;
   scanForEsps: () => Promise<DiscoveredEspDevice[]>;
+  scanWifiDevices: () => Promise<{
+    wifiStatus: WifiInterfaceStatus;
+    apDevices: ScannedApDevice[];
+    pairedDevices: DiscoveredEspDevice[];
+  }>;
+  pairWifiDevice: (params: {
+    ssid: string;
+    apPassword?: string;
+    systemId?: string;
+    houseId?: string;
+    scope?: 'BLOCK' | 'HOUSE';
+  }) => Promise<{
+    apSsid: string;
+    previousSsid?: string;
+    routerNetworks?: RouterNetworkSummary[];
+    lanServerUrl: string;
+    device: DiscoveredEspDevice;
+  }>;
+  assignDevicePins: (pairingCode: string, pinAssignments: PinAssignment[]) => Promise<DiscoveredEspDevice>;
+  provisionWifiRouter: (params: {
+    routerSsid: string;
+    routerPassword: string;
+    serverUrl?: string;
+    apSsid?: string;
+    previousSsid?: string;
+  }) => Promise<{ reconnectedSsid: string; serverUrl: string }>;
+  cancelWifiPairing: () => Promise<void>;
   pairEspDevice: (params: {
     pairingCode: string;
     systemId?: string;
@@ -182,6 +215,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [hardwareConnected, setHardwareConnected] = useState(false);
   const [blockDirectory, setBlockDirectory] = useState<BlockDirectoryEntry[]>([]);
   const [discoveredEsps, setDiscoveredEsps] = useState<DiscoveredEspDevice[]>([]);
+  const [scannedAps, setScannedAps] = useState<ScannedApDevice[]>([]);
+  const [wifiStatus, setWifiStatus] = useState<WifiInterfaceStatus | null>(null);
 
   const [selectedFacilityId, setSelectedFacilityId] = useState<string>('');
   const [scadaSystems, setScadaSystems] = useState<Record<string, ScadaSystemSnapshot>>(
@@ -1051,6 +1086,103 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return res.devices;
   }, []);
 
+  const scanWifiDevices = useCallback(async () => {
+    const res = await apiRequest<{
+      wifiStatus: WifiInterfaceStatus;
+      apDevices: ScannedApDevice[];
+      pairedDevices: DiscoveredEspDevice[];
+    }>('/api/hardware/wifi-scan', { timeoutMs: 12000 });
+    setWifiStatus(res.wifiStatus);
+    setScannedAps(res.apDevices);
+    setDiscoveredEsps(res.pairedDevices);
+    return res;
+  }, []);
+
+  const pairWifiDevice = useCallback(
+    async (params: {
+      ssid: string;
+      apPassword?: string;
+      systemId?: string;
+      houseId?: string;
+      scope?: 'BLOCK' | 'HOUSE';
+    }) => {
+      const res = await apiRequest<{
+        apSsid: string;
+        previousSsid?: string;
+        routerNetworks?: RouterNetworkSummary[];
+        lanServerUrl: string;
+        device: DiscoveredEspDevice;
+        system?: ScadaSystemSnapshot;
+      }>('/api/hardware/wifi-pair', {
+        method: 'POST',
+        body: JSON.stringify(params),
+        timeoutMs: 18000,
+      });
+      if (res.system) {
+        setScadaSystems((prev) => ({ ...prev, [res.system!.systemId]: res.system! }));
+      }
+      setDiscoveredEsps((prev) => [
+        res.device,
+        ...prev.filter((d) => d.pairingCode !== res.device.pairingCode),
+      ]);
+      return res;
+    },
+    []
+  );
+
+  const provisionWifiRouter = useCallback(
+    async (params: {
+      routerSsid: string;
+      routerPassword: string;
+      serverUrl?: string;
+      apSsid?: string;
+      previousSsid?: string;
+    }) => {
+      const res = await apiRequest<{
+        ok: boolean;
+        reconnectedSsid: string;
+        serverUrl: string;
+      }>('/api/hardware/provision-ap', {
+        method: 'POST',
+        body: JSON.stringify(params),
+        timeoutMs: 16000,
+      });
+      pushToast({
+        title: 'Router Configured on Device',
+        description: `Sent ${params.routerSsid} credentials and reconnecting to Wi-Fi.`,
+        variant: 'success',
+      });
+      return res;
+    },
+    [pushToast]
+  );
+
+  const cancelWifiPairing = useCallback(async () => {
+    await apiRequest('/api/hardware/wifi-cancel', { method: 'POST', timeoutMs: 10000 }).catch(() => {});
+  }, []);
+
+  const assignDevicePins = useCallback(
+    async (pairingCode: string, pinAssignments: PinAssignment[]) => {
+      const res = await apiRequest<{ device: DiscoveredEspDevice }>(
+        `/api/hardware/devices/${encodeURIComponent(pairingCode)}/pins`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ pinAssignments }),
+        }
+      );
+      setDiscoveredEsps((prev) =>
+        prev.map((d) => (d.pairingCode === res.device.pairingCode ? res.device : d))
+      );
+      pushToast({
+        title: `Pin Mapping Saved (${res.device.pairingCode})`,
+        description: 'GPIO & port functions queued for controller.',
+        variant: 'success',
+      });
+      return res.device;
+    },
+    [pushToast]
+  );
+
   const pairEspDevice = useCallback(
     async (params: {
       pairingCode: string;
@@ -1630,9 +1762,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     hardwareConnected,
     blockDirectory,
     discoveredEsps,
+    scannedAps,
+    wifiStatus,
     assignUserHouse,
     toggleHouseSupply,
     scanForEsps,
+    scanWifiDevices,
+    pairWifiDevice,
+    provisionWifiRouter,
+    cancelWifiPairing,
+    assignDevicePins,
     pairEspDevice,
     facilities,
     selectedFacility,

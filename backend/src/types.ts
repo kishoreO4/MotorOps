@@ -299,17 +299,27 @@ export interface ActivityItem {
   category: 'operation' | 'alarm' | 'project' | 'system';
 }
 
+export interface PinAssignment {
+  pin: string;
+  role: string;
+  label?: string;
+}
+
 export interface DiscoveredEspDevice {
   pairingCode: string;
   deviceId: string;
+  macAddress?: string;
+  mdnsHost?: string;
   ipAddress?: string;
   firmwareVersion?: string;
   rssiDbm?: number;
   lastSeenAt: string;
+  connectionMode?: 'AP' | 'STA';
   pairedSystemId?: string;
   pairedHouseId?: string;
   ownerUserId?: string;
   scope: 'BLOCK' | 'HOUSE';
+  pinAssignments?: PinAssignment[];
 }
 
 export interface NotificationItem {
@@ -391,7 +401,8 @@ export interface HardwareCommand {
     | 'DIRECTION'
     | 'AUTO_CONFIG'
     | 'PROTECTION_CONFIG'
-    | 'CALIBRATION';
+    | 'CALIBRATION'
+    | 'PIN_ASSIGNMENT';
   payload: Record<string, unknown>;
 }
 

@@ -21,6 +21,7 @@ import type {
   NotificationItem,
   OperatingMode,
   PersistedDatabase,
+  PinAssignment,
   ProjectItem,
   PumpRunState,
   ReportItem,
@@ -1723,6 +1724,9 @@ export class StateStore {
     deviceId: string;
     pairingCode?: string;
     ipAddress?: string;
+    macAddress?: string;
+    mdnsHost?: string;
+    connectionMode?: 'AP' | 'STA';
     firmwareVersion?: string;
     rssiDbm?: number;
   }): DiscoveredEspDevice {
@@ -1741,8 +1745,11 @@ export class StateStore {
       ...(existingIdx >= 0 ? list[existingIdx] : {}),
       deviceId: cleanDeviceId,
       pairingCode: existingIdx >= 0 ? list[existingIdx].pairingCode : derivedCode,
+      macAddress: params.macAddress ?? list[existingIdx]?.macAddress,
+      mdnsHost: params.mdnsHost ?? list[existingIdx]?.mdnsHost,
+      connectionMode: params.connectionMode ?? list[existingIdx]?.connectionMode ?? 'STA',
       ipAddress: params.ipAddress ?? list[existingIdx]?.ipAddress,
-      firmwareVersion: params.firmwareVersion ?? list[existingIdx]?.firmwareVersion ?? 'ESP32-WLC',
+      firmwareVersion: params.firmwareVersion ?? list[existingIdx]?.firmwareVersion ?? 'ESP8266-1.0',
       rssiDbm: params.rssiDbm ?? list[existingIdx]?.rssiDbm,
       lastSeenAt: new Date().toISOString(),
       scope: existingIdx >= 0 ? list[existingIdx].scope : 'HOUSE',
@@ -1854,5 +1861,42 @@ export class StateStore {
     );
     this.persist();
     return { device, system: updatedSystem };
+  }
+
+  public assignDevicePins(
+    user: AuthUser,
+    pairingCode: string,
+    pinAssignments: PinAssignment[]
+  ): { device: DiscoveredEspDevice } | { error: string; status: number } {
+    const code = pairingCode.trim().toUpperCase();
+    const device = (this.db.discoveredEsps ?? []).find(
+      (d) => d.pairingCode.toUpperCase() === code || d.deviceId.toUpperCase() === code
+    );
+    if (!device) return { error: 'Device not found.', status: 404 };
+    if (device.ownerUserId && device.ownerUserId !== user.id && user.userTier !== 'Admin') {
+      return { error: 'Only the device owner or Admin can change pin functions.', status: 403 };
+    }
+    device.pinAssignments = pinAssignments;
+    if (device.pairedSystemId) {
+      this.queueHardwareCommand(device.pairedSystemId, 'PIN_ASSIGNMENT', {
+        deviceId: device.deviceId,
+        pairingCode: device.pairingCode,
+        macAddress: device.macAddress,
+        pinAssignments,
+      });
+    }
+    this.addActivity(
+      user.operatorId,
+      `Assigned controller pins (${device.pairingCode})`,
+      `${pinAssignments.map((p) => `${p.pin}:${p.role}`).join(', ') || 'Default'}`,
+      'operation',
+      {
+        systemId: device.pairedSystemId,
+        houseId: device.pairedHouseId,
+        visibility: device.scope === 'HOUSE' ? 'PRIVATE' : 'BLOCK',
+      }
+    );
+    this.persist();
+    return { device };
   }
 }

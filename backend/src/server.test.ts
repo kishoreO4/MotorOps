@@ -5,7 +5,76 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
 import { createMotorOpsServer } from './server.js';
+import { parseNetshNetworks, type WifiDriver } from './services/wifiService.js';
 import { calculateWaterLevelPercent, StateStore } from './store/stateStore.js';
+
+function createMockWifiDriver(): WifiDriver & {
+  reconnectedTo: string[];
+  provisionedPayloads: Array<{ ssid: string; serverUrl: string; pairingCode: string }>;
+} {
+  const reconnectedTo: string[] = [];
+  const provisionedPayloads: Array<{ ssid: string; serverUrl: string; pairingCode: string }> = [];
+  let connectedSsid: string | undefined = 'GSV_Electrical_Enterprises';
+
+  return {
+    reconnectedTo,
+    provisionedPayloads,
+    async getWifiStatus(serverPort: number) {
+      return {
+        supported: true,
+        interfaceName: 'Wi-Fi',
+        radioOn: true,
+        state: connectedSsid ? 'connected' : 'disconnected',
+        connectedSsid,
+        signalPct: 89,
+        lanServerUrl: `http://192.168.1.50:${serverPort}`,
+      };
+    },
+    async ensureWifiEnabled() {
+      return { enabled: true, message: 'Wi-Fi ON' };
+    },
+    async scanMotorOpsAps() {
+      return parseNetshNetworks(`
+SSID 1 : GSV_Electrical_Enterprises
+    Authentication : WPA2-Personal
+    BSSID 1 : aa:bb:cc:dd:ee:01
+         Signal : 89%
+         Channel : 157
+SSID 2 : MotorOps-4F9A
+    Authentication : Open
+    BSSID 1 : aa:bb:cc:dd:ee:02
+         Signal : 94%
+         Channel : 6
+`);
+    },
+    async connectToAp(ssid: string) {
+      connectedSsid = ssid;
+    },
+    async fetchApInfo() {
+      return {
+        brand: 'MotorOps',
+        deviceId: 'ESP8266-4F9A',
+        pairingCode: 'GSV-4F9A',
+        macAddress: '5C:CF:7F:12:4F:9A',
+        mdnsHost: 'motorops-4f9a.local',
+        firmwareVersion: '1.0.0',
+        apSsid: 'MotorOps-4F9A',
+      };
+    },
+    async sendRouterCredentials(payload) {
+      provisionedPayloads.push({
+        ssid: payload.ssid,
+        serverUrl: payload.serverUrl,
+        pairingCode: payload.pairingCode,
+      });
+      return { ok: true };
+    },
+    async reconnectToWifi(ssid: string) {
+      connectedSsid = ssid;
+      reconnectedTo.push(ssid);
+    },
+  };
+}
 
 describe('MotorOps Backend DB & Hardware Readiness', () => {
   let tmpDir: string;
@@ -13,6 +82,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
   let store: StateStore;
   let baseUrl: string;
   let stopServer: () => Promise<void>;
+  let mockWifi: ReturnType<typeof createMockWifiDriver>;
   let adminToken = '';
   let userToken = '';
   let systemId = '';
@@ -24,7 +94,8 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     store = new StateStore(repo, 15000);
     await store.init();
 
-    const { server, stopTimers } = createMotorOpsServer(store);
+    mockWifi = createMockWifiDriver();
+    const { server, stopTimers } = createMotorOpsServer(store, mockWifi);
     await new Promise<void>((resolve) => {
       server.listen(0, '127.0.0.1', () => resolve());
     });
@@ -333,5 +404,78 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       body: JSON.stringify({ pairingCode: 'GSV-48A2' }),
     });
     assert.equal(hijack.status, 403);
+  });
+
+  it('filters MotorOps-* APs, pairs via SoftAP, feeds router Wi-Fi, and reconnects laptop', async () => {
+    const scanRes = await fetch(`${baseUrl}/api/hardware/wifi-scan`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(scanRes.status, 200);
+    const scanBody = (await scanRes.json()) as {
+      apDevices: Array<{ ssid: string; pairingCode: string }>;
+      wifiStatus: { connectedSsid?: string };
+    };
+    assert.equal(scanBody.apDevices.length, 1);
+    assert.equal(scanBody.apDevices[0].ssid, 'MotorOps-4F9A');
+    assert.equal(scanBody.wifiStatus.connectedSsid, 'GSV_Electrical_Enterprises');
+
+    // Non-MotorOps SSID cannot be paired
+    const badPair = await fetch(`${baseUrl}/api/hardware/wifi-pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ ssid: 'Neighbor-Router' }),
+    });
+    assert.equal(badPair.status, 400);
+
+    // Pair with MotorOps-4F9A SoftAP
+    const pairRes = await fetch(`${baseUrl}/api/hardware/wifi-pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ ssid: 'MotorOps-4F9A' }),
+    });
+    assert.equal(pairRes.status, 200);
+    const pairBody = (await pairRes.json()) as {
+      apSsid: string;
+      previousSsid?: string;
+      device: { pairingCode: string };
+    };
+    assert.equal(pairBody.apSsid, 'MotorOps-4F9A');
+    assert.equal(pairBody.previousSsid, 'GSV_Electrical_Enterprises');
+    assert.equal(pairBody.device.pairingCode, 'GSV-4F9A');
+
+    // Feed router Wi-Fi credentials into ESP8266 and verify laptop reconnects
+    const provRes = await fetch(`${baseUrl}/api/hardware/provision-ap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        routerSsid: 'GSV_Electrical_Enterprises',
+        routerPassword: 'secret-wifi-password',
+      }),
+    });
+    assert.equal(provRes.status, 200);
+    const provBody = (await provRes.json()) as { reconnectedSsid: string; serverUrl: string };
+    assert.equal(provBody.reconnectedSsid, 'GSV_Electrical_Enterprises');
+    assert.equal(mockWifi.provisionedPayloads[0].ssid, 'GSV_Electrical_Enterprises');
+    assert.equal(mockWifi.provisionedPayloads[0].pairingCode, 'GSV-4F9A');
+    assert.equal(mockWifi.reconnectedTo.at(-1), 'GSV_Electrical_Enterprises');
+
+    // Choose paired ESP by pairingCode/MAC and assign pin functions
+    const pinsRes = await fetch(`${baseUrl}/api/hardware/devices/GSV-4F9A/pins`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        pinAssignments: [
+          { pin: 'D5 (GPIO14)', role: 'MOTOR_1_RELAY', label: 'Primary Pump Relay' },
+          { pin: 'D6 (GPIO12)', role: 'HOUSE_SUPPLY_VALVE', label: 'House Outlet Valve' },
+        ],
+      }),
+    });
+    assert.equal(pinsRes.status, 200);
+    const pinsBody = (await pinsRes.json()) as {
+      device: { macAddress?: string; mdnsHost?: string; pinAssignments?: Array<{ pin: string; role: string }> };
+    };
+    assert.equal(pinsBody.device.macAddress, '5C:CF:7F:12:4F:9A');
+    assert.equal(pinsBody.device.mdnsHost, 'motorops-4f9a.local');
+    assert.equal(pinsBody.device.pinAssignments?.length, 2);
   });
 });

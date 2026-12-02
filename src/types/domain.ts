@@ -38,9 +38,18 @@ export interface AuthUser {
   assignedHouseId?: string;
 }
 
+export interface PinAssignment {
+  pin: string;
+  role: string;
+  label?: string;
+}
+
 export interface DiscoveredEspDevice {
   pairingCode: string;
   deviceId: string;
+  macAddress?: string;
+  mdnsHost?: string;
+  connectionMode?: 'AP' | 'STA';
   ipAddress?: string;
   firmwareVersion?: string;
   rssiDbm?: number;
@@ -49,6 +58,32 @@ export interface DiscoveredEspDevice {
   pairedHouseId?: string;
   ownerUserId?: string;
   scope: 'BLOCK' | 'HOUSE';
+  pinAssignments?: PinAssignment[];
+}
+
+export interface RouterNetworkSummary {
+  ssid: string;
+  signalPct: number;
+  authentication: string;
+}
+
+export interface ScannedApDevice {
+  ssid: string;
+  pairingCode: string;
+  signalPct: number;
+  authentication: string;
+  channel?: number;
+  bssid?: string;
+}
+
+export interface WifiInterfaceStatus {
+  supported: boolean;
+  interfaceName: string;
+  radioOn: boolean;
+  state: 'connected' | 'disconnected' | 'disabled' | 'unavailable';
+  connectedSsid?: string;
+  signalPct?: number;
+  lanServerUrl: string;
 }
 
 export interface BlockDirectoryEntry {

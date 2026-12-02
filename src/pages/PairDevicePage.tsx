@@ -1,12 +1,56 @@
 import React, { useState } from 'react';
-import { Cpu, Link2, RefreshCw, ShieldCheck, Wifi } from 'lucide-react';
+import {
+  CheckCircle2,
+  Cpu,
+  Eye,
+  EyeOff,
+  Link2,
+  Plus,
+  Radio,
+  RefreshCw,
+  Router,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  Wifi,
+} from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
+import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
 import { ResidentSetupCard } from '../components/workspace/EspPairingModal';
+import type {
+  DiscoveredEspDevice,
+  PinAssignment,
+  RouterNetworkSummary,
+  ScannedApDevice,
+} from '../types/domain';
+
+type ProvisionStep = 'discover' | 'configure_router' | 'completed';
+
+const PIN_OPTIONS = [
+  'D1 (GPIO5)',
+  'D2 (GPIO4)',
+  'D5 (GPIO14)',
+  'D6 (GPIO12)',
+  'D7 (GPIO13)',
+  'D8 (GPIO15)',
+  'A0 (ADC)',
+];
+
+const ROLE_OPTIONS = [
+  { value: 'MOTOR_1_RELAY', label: 'Motor 1 Relay' },
+  { value: 'MOTOR_2_RELAY', label: 'Motor 2 Relay' },
+  { value: 'MOTOR_3_RELAY', label: 'Motor 3 Relay' },
+  { value: 'HOUSE_SUPPLY_VALVE', label: 'House Supply Valve' },
+  { value: 'SUCTION_VALVE', label: 'Suction Valve (VLV-101)' },
+  { value: 'DISCHARGE_VALVE', label: 'Transfer Valve (VLV-102)' },
+  { value: 'ULTRASONIC_SENSOR', label: 'Ultrasonic / Level Sensor' },
+  { value: 'FLOW_SENSOR', label: 'Water Flow Sensor' },
+];
 
 export const PairDevicePage: React.FC = () => {
   const {
@@ -15,13 +59,21 @@ export const PairDevicePage: React.FC = () => {
     scadaSystems,
     selectedSystemId,
     discoveredEsps,
+    scannedAps,
+    wifiStatus,
+    scanWifiDevices,
     scanForEsps,
+    pairWifiDevice,
+    provisionWifiRouter,
+    cancelWifiPairing,
     pairEspDevice,
+    assignDevicePins,
     pushToast,
   } = useApp();
 
   const blocks = Object.values(scadaSystems);
-  const [pairingCode, setPairingCode] = useState('');
+
+  // Target binding (Admin chooses Block/House; normal User binds automatically to their house)
   const [targetScope, setTargetScope] = useState<'HOUSE' | 'BLOCK'>(
     userTier === 'Admin' ? 'BLOCK' : 'HOUSE'
   );
@@ -29,9 +81,36 @@ export const PairDevicePage: React.FC = () => {
     currentUser?.assignedSystemId || selectedSystemId || blocks[0]?.systemId || ''
   );
   const [targetHouseId, setTargetHouseId] = useState(currentUser?.assignedHouseId || '');
+
+  // Flow states: Permission confirm -> Radar scanning -> AP Paired -> Router config -> Completed
+  const [wifiConfirmOpen, setWifiConfirmOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [pairing, setPairing] = useState(false);
+  const [step, setStep] = useState<ProvisionStep>('discover');
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const [pairingSsid, setPairingSsid] = useState<string | null>(null);
+
+  // Active SoftAP provisioning session data
+  const [pairedInfo, setPairedInfo] = useState<{
+    apSsid: string;
+    previousSsid?: string;
+    lanServerUrl: string;
+    device: DiscoveredEspDevice;
+    routerNetworks: RouterNetworkSummary[];
+  } | null>(null);
+
+  // Router form inputs
+  const [routerSsid, setRouterSsid] = useState('');
+  const [routerPassword, setRouterPassword] = useState('');
+  const [showRouterPass, setShowRouterPass] = useState(false);
+  const [serverUrl, setServerUrl] = useState('');
+  const [provisioning, setProvisioning] = useState(false);
   const [error, setError] = useState('');
+
+  // Manual code pairing fallback & Pin assignment modal
+  const [manualCode, setManualCode] = useState('');
+  const [pinModalDevice, setPinModalDevice] = useState<DiscoveredEspDevice | null>(null);
+  const [pinDraft, setPinDraft] = useState<PinAssignment[]>([]);
+  const [savingPins, setSavingPins] = useState(false);
 
   const effectiveSystemId =
     userTier === 'Admin'
@@ -41,32 +120,103 @@ export const PairDevicePage: React.FC = () => {
     userTier === 'Admin' ? targetHouseId : currentUser?.assignedHouseId || '';
   const selectedBlock = scadaSystems[effectiveSystemId];
 
-  const handleScan = async () => {
+  const handleConfirmAndScan = async () => {
+    setWifiConfirmOpen(false);
     setScanning(true);
     setError('');
+    setStep('discover');
     try {
-      const devices = await scanForEsps();
-      if (devices.length === 0) {
+      const res = await scanWifiDevices();
+      if (res.apDevices.length === 0 && res.pairedDevices.length === 0) {
         pushToast({
-          title: 'Scan Complete',
-          description: 'No new nearby devices detected yet — enter your pairing code below.',
+          title: 'Scan Finished',
+          description: 'No nearby controller hotspots (MotorOps-*) found yet.',
           variant: 'info',
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Device scan failed.');
+      setError(err instanceof Error ? err.message : 'Unable to scan Wi-Fi devices.');
     } finally {
       setScanning(false);
     }
   };
 
-  const handlePair = async (codeToPair: string) => {
-    const clean = codeToPair.trim().toUpperCase();
-    if (!clean) {
-      setError('Enter the pairing code printed on your hardware device (e.g. GSV-48A2).');
+  const handleStartApPairing = async (ap: ScannedApDevice) => {
+    if (userTier === 'User' && (!effectiveSystemId || !effectiveHouseId)) {
+      setError('Please connect your account to your Block & House above before pairing a device.');
       return;
     }
-    setPairing(true);
+    setPairingBusy(true);
+    setPairingSsid(ap.ssid);
+    setError('');
+    try {
+      const res = await pairWifiDevice({
+        ssid: ap.ssid,
+        systemId: effectiveSystemId || undefined,
+        houseId: targetScope === 'HOUSE' ? effectiveHouseId || undefined : undefined,
+        scope: userTier === 'Admin' ? targetScope : 'HOUSE',
+      });
+      setPairedInfo({
+        apSsid: res.apSsid,
+        previousSsid: res.previousSsid,
+        lanServerUrl: res.lanServerUrl,
+        device: res.device,
+        routerNetworks: res.routerNetworks ?? [],
+      });
+      setRouterSsid(res.previousSsid ?? res.routerNetworks?.[0]?.ssid ?? '');
+      setServerUrl(res.lanServerUrl);
+      setStep('configure_router');
+      pushToast({
+        title: `Paired with ${ap.ssid}`,
+        description: 'Now enter your router Wi-Fi details to connect it to the network.',
+        variant: 'success',
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to pair with ${ap.ssid}.`);
+    } finally {
+      setPairingBusy(false);
+      setPairingSsid(null);
+    }
+  };
+
+  const handleProvisionRouter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pairedInfo) return;
+    if (!routerSsid.trim()) {
+      setError('Enter your router Wi-Fi name (SSID).');
+      return;
+    }
+    setProvisioning(true);
+    setError('');
+    try {
+      await provisionWifiRouter({
+        routerSsid: routerSsid.trim(),
+        routerPassword,
+        serverUrl: serverUrl.trim() || pairedInfo.lanServerUrl,
+        apSsid: pairedInfo.apSsid,
+        previousSsid: pairedInfo.previousSsid,
+      });
+      setStep('completed');
+      setRouterPassword('');
+      await scanForEsps().catch(() => []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send router credentials.');
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const handleCancelProvision = async () => {
+    await cancelWifiPairing();
+    setPairedInfo(null);
+    setStep('discover');
+    setError('');
+  };
+
+  const handleManualPair = async (codeToPair: string) => {
+    const clean = codeToPair.trim().toUpperCase();
+    if (!clean) return;
+    setPairingBusy(true);
     setError('');
     try {
       await pairEspDevice({
@@ -75,11 +225,31 @@ export const PairDevicePage: React.FC = () => {
         houseId: targetScope === 'HOUSE' ? effectiveHouseId || undefined : undefined,
         scope: userTier === 'Admin' ? targetScope : 'HOUSE',
       });
-      setPairingCode('');
+      setManualCode('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not pair device.');
+      setError(err instanceof Error ? err.message : 'Could not pair device code.');
     } finally {
-      setPairing(false);
+      setPairingBusy(false);
+    }
+  };
+
+  const openPinAssignment = (dev: DiscoveredEspDevice) => {
+    setPinModalDevice(dev);
+    setPinDraft(
+      dev.pinAssignments && dev.pinAssignments.length > 0
+        ? dev.pinAssignments
+        : [{ pin: 'D5 (GPIO14)', role: 'MOTOR_1_RELAY', label: 'Primary Relay' }]
+    );
+  };
+
+  const handleSavePins = async () => {
+    if (!pinModalDevice) return;
+    setSavingPins(true);
+    try {
+      await assignDevicePins(pinModalDevice.pairingCode, pinDraft);
+      setPinModalDevice(null);
+    } finally {
+      setSavingPins(false);
     }
   };
 
@@ -88,13 +258,18 @@ export const PairDevicePage: React.FC = () => {
       <PageHeader
         eyebrow="Workspace · Devices"
         title="Add / Pair Device"
-        infoTitle="Private Device Pairing"
-        infoText="Scan nearby smart controller devices or enter the device pairing code from the label. House-paired devices remain private to your unit."
+        infoTitle="SoftAP Pairing & Router Provisioning"
+        infoText="Scan nearby controller hotspots (MotorOps-*), pair directly, configure your router Wi-Fi credentials so the device joins in STA mode with mDNS (.local), and assign GPIO pin functions."
         right={
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => void handleScan()} disabled={scanning}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setWifiConfirmOpen(true)}
+              disabled={scanning || pairingBusy}
+            >
               <RefreshCw className={`h-3.5 w-3.5 text-[#3C7B1F] ${scanning ? 'animate-spin' : ''}`} />
-              {scanning ? 'Scanning…' : 'Scan Devices'}
+              {scanning ? 'Scanning Wi-Fi…' : 'Scan Devices'}
             </Button>
             <Badge tone="neutral">
               <ShieldCheck className="mr-1 h-3 w-3" />
@@ -106,27 +281,45 @@ export const PairDevicePage: React.FC = () => {
 
       <ResidentSetupCard />
 
+      {error && (
+        <div className="rounded-lg border border-[#F3C4C1] bg-[#FDECEA] px-4 py-2.5 text-xs text-[#A82019]">
+          {error}
+        </div>
+      )}
+
+      {/* Main Wizard Row */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Manual Code Entry & Target Selection */}
-        <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-5">
+        {/* Left: AP Scan / Router Provisioning Step */}
+        <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-6">
           <div className="gsv-section-head flex items-center justify-between gap-2 px-4 py-3">
             <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">Connect by Pairing Code</h2>
+              {step === 'configure_router' ? (
+                <Router className="h-4 w-4 text-[#2D6E15]" />
+              ) : (
+                <Wifi className="h-4 w-4 text-[#2D6E15]" />
+              )}
+              <h2 className="gsv-heading">
+                {step === 'configure_router'
+                  ? 'Step 2 · Configure Router Wi-Fi'
+                  : step === 'completed'
+                    ? 'Device Provisioned'
+                    : 'Step 1 · Scan Hardware Hotspot (AP Mode)'}
+              </h2>
             </div>
             <InfoTip
-              title="Device Pairing Code"
-              content="Enter the unique code printed on your hardware controller or unit meter to bind it privately."
+              title="How AP Provisioning Works"
+              content="Unconfigured hardware broadcasts a MotorOps-* Wi-Fi hotspot. Pair with it first, then feed your home/office router SSID & password into device EEPROM."
             />
           </div>
 
-          <div className="space-y-3.5 p-4">
-            {userTier === 'Admin' && (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="p-4 space-y-4">
+            {/* Admin Target Block / House Assignment */}
+            {userTier === 'Admin' && step === 'discover' && (
+              <div className="grid grid-cols-1 gap-2.5 rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-[11px] font-medium text-[#26343A]">Target Level</label>
+                  <label className="block text-[11px] font-medium text-[#26343A]">Assign To</label>
                   <Select
-                    size="md"
+                    size="sm"
                     wrapperClassName="mt-1 w-full"
                     value={targetScope}
                     onChange={(e) => setTargetScope(e.target.value as 'BLOCK' | 'HOUSE')}
@@ -138,7 +331,7 @@ export const PairDevicePage: React.FC = () => {
                 <div>
                   <label className="block text-[11px] font-medium text-[#26343A]">Block</label>
                   <Select
-                    size="md"
+                    size="sm"
                     wrapperClassName="mt-1 w-full"
                     value={effectiveSystemId}
                     onChange={(e) => {
@@ -161,7 +354,7 @@ export const PairDevicePage: React.FC = () => {
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-medium text-[#26343A]">House</label>
                     <Select
-                      size="md"
+                      size="sm"
                       wrapperClassName="mt-1 w-full"
                       value={effectiveHouseId}
                       onChange={(e) => setTargetHouseId(e.target.value)}
@@ -178,99 +371,343 @@ export const PairDevicePage: React.FC = () => {
               </div>
             )}
 
-            <div>
-              <label htmlFor="device-pair-code" className="block text-xs font-medium text-[#1E2B30]">
-                Device Pairing Code
-              </label>
-              <div className="relative mt-1">
-                <Cpu className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
-                <input
-                  id="device-pair-code"
-                  type="text"
-                  value={pairingCode}
-                  onChange={(e) => setPairingCode(e.target.value)}
-                  placeholder="e.g. GSV-48A2"
-                  className="h-9 w-full rounded-md border border-[#DCE3DD] bg-white pl-8 pr-3 font-mono text-xs uppercase text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                />
+            {/* Radar Scanning Animation */}
+            {scanning ? (
+              <div className="flex flex-col items-center justify-center rounded-lg border border-[#DCE5DA] bg-[#F7FBF5] px-4 py-10 text-center">
+                <div className="relative flex h-20 w-20 items-center justify-center">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#4E9B2A]/25" />
+                  <span className="absolute inline-flex h-14 w-14 animate-pulse rounded-full bg-[#4E9B2A]/35" />
+                  <span className="relative inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#2D6E15] text-white shadow-sm">
+                    <Radio className="h-5 w-5" />
+                  </span>
+                </div>
+                <p className="mt-4 text-sm font-bold text-[#1E2B30]">
+                  Scanning Nearby Devices…
+                </p>
+                <p className="mt-1 max-w-xs text-xs text-[#55625C]">
+                  Turning on laptop Wi-Fi and filtering only <span className="font-mono font-semibold">MotorOps-*</span> controllers.
+                </p>
               </div>
-            </div>
+            ) : step === 'configure_router' && pairedInfo ? (
+              /* Step 2: Feed Router Credentials into Controller EEPROM */
+              <form onSubmit={handleProvisionRouter} className="space-y-3.5">
+                <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
+                      <CheckCircle2 className="h-4 w-4" />
+                      Connected to {pairedInfo.apSsid}
+                    </span>
+                    <Badge tone="green">{pairedInfo.device.pairingCode}</Badge>
+                  </div>
+                  <p className="mt-1 font-mono text-[11px] text-[#55625C]">
+                    ID: {pairedInfo.device.deviceId}
+                    {pairedInfo.device.macAddress ? ` · MAC ${pairedInfo.device.macAddress}` : ''}
+                    {pairedInfo.device.mdnsHost ? ` · ${pairedInfo.device.mdnsHost}` : ''}
+                  </p>
+                </div>
 
-            {error && (
-              <p className="rounded border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
-                {error}
-              </p>
+                {pairedInfo.routerNetworks.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-medium text-[#1E2B30]">
+                      Detected Wi-Fi Routers
+                    </label>
+                    <Select
+                      size="md"
+                      wrapperClassName="mt-1 w-full"
+                      value={routerSsid}
+                      onChange={(e) => setRouterSsid(e.target.value)}
+                    >
+                      <option value="">Select scanned router…</option>
+                      {pairedInfo.routerNetworks.map((net) => (
+                        <option key={net.ssid} value={net.ssid}>
+                          {net.ssid} ({net.signalPct}%)
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="router-ssid" className="block text-xs font-medium text-[#1E2B30]">
+                    Router Wi-Fi Name (SSID)
+                  </label>
+                  <input
+                    id="router-ssid"
+                    type="text"
+                    required
+                    value={routerSsid}
+                    onChange={(e) => setRouterSsid(e.target.value)}
+                    placeholder="e.g. GSV_Electrical_Enterprises"
+                    className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-white px-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="router-pass" className="block text-xs font-medium text-[#1E2B30]">
+                    Router Wi-Fi Password
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      id="router-pass"
+                      type={showRouterPass ? 'text' : 'password'}
+                      value={routerPassword}
+                      onChange={(e) => setRouterPassword(e.target.value)}
+                      placeholder="Enter router password"
+                      className="h-9 w-full rounded-md border border-[#DCE3DD] bg-white pl-3 pr-9 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRouterPass((v) => !v)}
+                      aria-label={showRouterPass ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#74817B] hover:text-[#26343A]"
+                    >
+                      {showRouterPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="lan-url" className="block text-xs font-medium text-[#1E2B30]">
+                    MotorOps Server URL
+                  </label>
+                  <input
+                    id="lan-url"
+                    type="text"
+                    value={serverUrl}
+                    onChange={(e) => setServerUrl(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={provisioning}
+                    onClick={() => void handleCancelProvision()}
+                  >
+                    Cancel &amp; Reconnect Wi-Fi
+                  </Button>
+                  <Button type="submit" variant="primary" size="sm" disabled={provisioning}>
+                    <Router className="h-3.5 w-3.5" />
+                    {provisioning ? 'Saving to Device EEPROM…' : 'Save & Connect Router'}
+                  </Button>
+                </div>
+              </form>
+            ) : step === 'completed' && pairedInfo ? (
+              /* Step 3: EEPROM saved + Device rebooted to STA mode + mDNS active */
+              <div className="space-y-3 rounded-lg border border-[#C8DFBD] bg-[#F3FAF0] p-4 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#2D6E15]" />
+                  <div>
+                    <p className="text-sm font-bold text-[#142611]">
+                      Device Connected to Router ({routerSsid})
+                    </p>
+                    <p className="mt-1 text-[#55625C]">
+                      Saved Wi-Fi configuration to controller EEPROM, rebooted to STA mode, and
+                      reconnected your laptop back to your Wi-Fi.
+                    </p>
+                    {pairedInfo.device.mdnsHost && (
+                      <p className="mt-1 font-mono text-[11px] text-[#2D6E15]">
+                        mDNS Host: {pairedInfo.device.mdnsHost} (DHCP IP resolved automatically)
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => openPinAssignment(pairedInfo.device)}
+                  >
+                    <Sliders className="h-3.5 w-3.5" />
+                    Assign Pins / Ports
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      setPairedInfo(null);
+                      setStep('discover');
+                    }}
+                  >
+                    Done
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              /* Step 1 Default: Found MotorOps-* AP Hotspots + Manual Pairing Fallback */
+              <div className="space-y-3">
+                {wifiStatus && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#E5EDE2] bg-[#FAFBF9] px-3 py-2 text-[11px]">
+                    <span className="text-[#55625C]">
+                      Wi-Fi Adapter: <strong className="text-[#1E2B30]">{wifiStatus.interfaceName}</strong>{' '}
+                      {wifiStatus.connectedSsid ? `(${wifiStatus.connectedSsid})` : `(${wifiStatus.state})`}
+                    </span>
+                    <Badge tone={wifiStatus.radioOn ? 'green' : 'orange'}>
+                      {wifiStatus.radioOn ? 'Wi-Fi ON' : 'Wi-Fi OFF'}
+                    </Badge>
+                  </div>
+                )}
+
+                {scannedAps.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-[#FAFBF9] px-4 py-6 text-center text-xs text-[#74817B]">
+                    Click <strong>Scan Devices</strong> above to turn on Wi-Fi and discover nearby{' '}
+                    <span className="font-mono font-semibold">MotorOps-*</span> hardware hotspots.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {scannedAps.map((ap) => (
+                      <div
+                        key={ap.ssid}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-[#D4E2CF] bg-white px-3.5 py-2.5 text-xs shadow-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <Wifi className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                            <span className="font-mono font-bold text-[#1E2B30]">{ap.ssid}</span>
+                            <Badge tone="green">{ap.signalPct}%</Badge>
+                          </div>
+                          <p className="mt-0.5 font-mono text-[10.5px] text-[#74817B]">
+                            Code {ap.pairingCode} · {ap.authentication}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={pairingBusy}
+                          onClick={() => void handleStartApPairing(ap)}
+                        >
+                          {pairingSsid === ap.ssid ? 'Pairing…' : 'Start Pairing'}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Manual Pairing Code fallback */}
+                <div className="border-t border-[#EEF2EE] pt-3">
+                  <label htmlFor="device-pair-code" className="block text-[11px] font-medium text-[#55625C]">
+                    Already on router? Connect directly by Pairing Code
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Cpu className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
+                      <input
+                        id="device-pair-code"
+                        type="text"
+                        value={manualCode}
+                        onChange={(e) => setManualCode(e.target.value)}
+                        placeholder="e.g. GSV-4F9A"
+                        className="h-8 w-full rounded-md border border-[#DCE3DD] bg-white pl-8 pr-3 font-mono text-xs uppercase text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                      />
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={pairingBusy || !manualCode.trim()}
+                      onClick={() => void handleManualPair(manualCode)}
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      Connect
+                    </Button>
+                  </div>
+                </div>
+              </div>
             )}
-
-            <div className="flex justify-end pt-1">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => void handlePair(pairingCode)}
-                disabled={pairing || !pairingCode.trim()}
-              >
-                <Link2 className="h-3.5 w-3.5" />
-                {pairing ? 'Connecting…' : 'Add / Pair Device'}
-              </Button>
-            </div>
           </div>
         </section>
 
-        {/* Discovered & Paired Devices Card Grid */}
-        <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-7">
+        {/* Right: Connected Devices on Router (STA + mDNS .local + MAC + Pin Function Assignment) */}
+        <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-6">
           <div className="gsv-section-head flex items-center justify-between gap-2 px-4 py-3">
             <div className="flex items-center gap-2">
-              <Wifi className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">Nearby &amp; Paired Devices ({discoveredEsps.length})</h2>
+              <Router className="h-4 w-4 text-[#2D6E15]" />
+              <h2 className="gsv-heading">
+                Router-Connected Controllers ({discoveredEsps.length})
+              </h2>
             </div>
-            <span className="font-mono text-[11px] font-medium text-[#2F4C28]">
-              Private to your access
-            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void scanForEsps()}
+              title="Resolve mDNS .local hostnames and refresh devices on your router"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Refresh LAN
+            </Button>
           </div>
 
           <div className="bg-[#FAFBF9]/50 p-3.5 sm:p-4">
             {discoveredEsps.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-white px-4 py-8 text-center text-xs text-[#74817B]">
-                No nearby hardware devices detected yet. Power on a controller on your Wi-Fi and
-                click <strong>Scan Devices</strong>, or enter its pairing code on the left.
+                No devices connected to your router yet. Pair a hotspot on the left and configure its
+                router Wi-Fi, then choose a device here by MAC address to assign GPIO pins.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3">
                 {discoveredEsps.map((dev) => {
                   const isPaired = Boolean(dev.pairedSystemId || dev.pairedHouseId);
                   return (
                     <article
                       key={dev.pairingCode}
-                      className="flex flex-col justify-between gap-3 rounded-lg border border-[#D4E2CF] bg-white p-3.5 shadow-xs"
+                      className="flex flex-col justify-between gap-2.5 rounded-lg border border-[#D4E2CF] bg-white p-3.5 shadow-xs"
                     >
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-[#1E2B30]">
-                            <Wifi className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                            {dev.pairingCode}
-                          </span>
-                          <Badge tone={isPaired ? 'green' : 'neutral'} dot>
-                            {isPaired ? 'Paired' : 'Available'}
-                          </Badge>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-[#1E2B30]">
+                              {dev.pairingCode}
+                            </span>
+                            <Badge tone={isPaired ? 'green' : 'neutral'} dot>
+                              {dev.connectionMode === 'AP' ? 'AP Setup' : isPaired ? 'Router STA' : 'Available'}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 truncate font-mono text-[11px] text-[#55625C]">
+                            {dev.deviceId}
+                            {dev.macAddress ? ` · MAC ${dev.macAddress}` : ''}
+                          </p>
+                          <p className="truncate font-mono text-[10.5px] text-[#74817B]">
+                            {dev.mdnsHost ? `${dev.mdnsHost}` : 'No mDNS'}
+                            {dev.ipAddress ? ` · DHCP ${dev.ipAddress}` : ''}
+                          </p>
                         </div>
-                        <p className="mt-1 truncate font-mono text-[11px] text-[#74817B]">
-                          {dev.deviceId}
-                          {dev.ipAddress ? ` · ${dev.ipAddress}` : ''}
-                        </p>
+
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => openPinAssignment(dev)}
+                          >
+                            <Sliders className="h-3.5 w-3.5 text-[#3C7B1F]" />
+                            Assign Pins
+                          </Button>
+                          {!isPaired && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              disabled={pairingBusy}
+                              onClick={() => void handleManualPair(dev.pairingCode)}
+                            >
+                              Choose
+                            </Button>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex items-center justify-between border-t border-[#EEF2EE] pt-2.5">
-                        <span className="text-[11px] text-[#74817B]">
-                          {dev.scope === 'BLOCK' ? 'Block Controller' : 'Personal House Unit'}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant={isPaired ? 'secondary' : 'primary'}
-                          disabled={pairing}
-                          onClick={() => void handlePair(dev.pairingCode)}
-                        >
-                          {isPaired ? 'Re-pair' : 'Connect'}
-                        </Button>
-                      </div>
+                      {dev.pinAssignments && dev.pinAssignments.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 border-t border-[#EEF2EE] pt-2">
+                          {dev.pinAssignments.map((p, idx) => (
+                            <span
+                              key={`${p.pin}-${idx}`}
+                              className="rounded border border-[#D4E2CF] bg-[#F3FAF0] px-2 py-0.5 font-mono text-[10.5px] text-[#2D6E15]"
+                            >
+                              {p.pin} → {ROLE_OPTIONS.find((r) => r.value === p.role)?.label ?? p.role}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </article>
                   );
                 })}
@@ -279,6 +716,134 @@ export const PairDevicePage: React.FC = () => {
           </div>
         </section>
       </div>
+
+      {/* Permission Modal to Turn On Laptop Wi-Fi & Scan */}
+      <Modal
+        open={wifiConfirmOpen}
+        onClose={() => setWifiConfirmOpen(false)}
+        title="Allow Wi-Fi Access & Scan?"
+        subtitle="Turn on your laptop Wi-Fi and scan for nearby MotorOps hardware devices."
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setWifiConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => void handleConfirmAndScan()}>
+              <Wifi className="h-3.5 w-3.5" />
+              Allow &amp; Scan Wi-Fi
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed text-[#55625C]">
+          MotorOps will enable your Wi-Fi adapter (if currently off) and scan nearby wireless networks,
+          showing <strong className="text-[#1E2B30]">only</strong> devices whose hotspot starts with{' '}
+          <span className="font-mono font-semibold text-[#2D6E15]">MotorOps-</span>.
+        </p>
+      </Modal>
+
+      {/* GPIO Pin & Port Function Assignment Modal */}
+      <Modal
+        open={Boolean(pinModalDevice)}
+        onClose={() => setPinModalDevice(null)}
+        title={
+          pinModalDevice
+            ? `Pin & Port Functions — ${pinModalDevice.pairingCode}`
+            : 'Assign Pins'
+        }
+        subtitle={
+          pinModalDevice?.macAddress
+            ? `MAC ${pinModalDevice.macAddress}${pinModalDevice.mdnsHost ? ` · ${pinModalDevice.mdnsHost}` : ''}`
+            : pinModalDevice?.deviceId
+        }
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setPinModalDevice(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={savingPins}
+              onClick={() => void handleSavePins()}
+            >
+              {savingPins ? 'Saving…' : 'Save Pin Mapping'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {pinDraft.map((row, index) => (
+            <div
+              key={index}
+              className="grid grid-cols-1 gap-2 rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-2.5 sm:grid-cols-12 sm:items-center"
+            >
+              <div className="sm:col-span-4">
+                <Select
+                  size="sm"
+                  wrapperClassName="w-full"
+                  aria-label="GPIO Pin"
+                  value={row.pin}
+                  onChange={(e) =>
+                    setPinDraft((prev) =>
+                      prev.map((item, i) => (i === index ? { ...item, pin: e.target.value } : item))
+                    )
+                  }
+                >
+                  {PIN_OPTIONS.map((pin) => (
+                    <option key={pin} value={pin}>
+                      {pin}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="sm:col-span-7">
+                <Select
+                  size="sm"
+                  wrapperClassName="w-full"
+                  aria-label="Port Function"
+                  value={row.role}
+                  onChange={(e) =>
+                    setPinDraft((prev) =>
+                      prev.map((item, i) => (i === index ? { ...item, role: e.target.value } : item))
+                    )
+                  }
+                >
+                  {ROLE_OPTIONS.map((role) => (
+                    <option key={role.value} value={role.value}>
+                      {role.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="flex justify-end sm:col-span-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPinDraft((prev) => prev.filter((_, i) => i !== index))}
+                  title="Remove pin mapping"
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-[#74817B] hover:text-[#C82820]" />
+                </Button>
+              </div>
+            </div>
+          ))}
+
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              setPinDraft((prev) => [
+                ...prev,
+                { pin: 'D6 (GPIO12)', role: 'HOUSE_SUPPLY_VALVE' },
+              ])
+            }
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Pin Mapping
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 };
