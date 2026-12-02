@@ -204,7 +204,13 @@ export const PairDevicePage: React.FC = () => {
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to scan Wi-Fi devices.');
+      const msg = err instanceof Error ? err.message : 'Unable to scan Wi-Fi devices.';
+      await refreshWifiStatus();
+      if (/turned off|wi-?fi settings|disabled|powered down/i.test(msg)) {
+        setWifiConfirmOpen(true);
+      } else {
+        setError(msg);
+      }
     } finally {
       window.clearInterval(timer);
       setScanProgress(100);

@@ -813,14 +813,25 @@ export function createMotorOpsServer(
         });
         return;
       }
-      const apDevices = await wifiDriver.scanMotorOpsAps();
-      const pairedDevices = store.listDiscoveredEspsForUser(req.authUser!);
-      res.json({
-        wifiStatus,
-        apPrefix: MOTOROPS_AP_PREFIX,
-        apDevices,
-        pairedDevices,
-      });
+      try {
+        const apDevices = await wifiDriver.scanMotorOpsAps();
+        const pairedDevices = store.listDiscoveredEspsForUser(req.authUser!);
+        res.json({
+          wifiStatus,
+          apPrefix: MOTOROPS_AP_PREFIX,
+          apDevices,
+          pairedDevices,
+        });
+      } catch (err) {
+        const latestStatus = await wifiDriver.getWifiStatus(PORT);
+        res.status(409).json({
+          error:
+            err instanceof Error
+              ? err.message.replace(/^WIFI_OFF:\s*/, '')
+              : 'Device Wi-Fi is turned off.',
+          wifiStatus: { ...latestStatus, radioOn: false, state: 'disabled' as const },
+        });
+      }
     })
   );
 

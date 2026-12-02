@@ -237,6 +237,32 @@ export function parseRouterNetworks(raw: string): RouterNetworkSummary[] {
 export class WindowsWifiDriver implements WifiDriver {
   private readonly isWin = process.platform === 'win32';
 
+  private async getWinRtWifiRadioState(): Promise<'On' | 'Off' | null> {
+    if (!this.isWin) return null;
+    try {
+      const psScript =
+        'Add-Type -AssemblyName System.Runtime.WindowsRuntime; ' +
+        "$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; " +
+        'function Await($WinRtTask, $ResultType) { ' +
+        '$asTask = $asTaskGeneric.MakeGenericMethod($ResultType); ' +
+        '$netTask = $asTask.Invoke($null, @($WinRtTask)); ' +
+        '$netTask.Wait(-1) | Out-Null; $netTask.Result }; ' +
+        '[Windows.Devices.Radios.Radio, Windows.System, ContentType=WindowsRuntime] | Out-Null; ' +
+        '$radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]]); ' +
+        "$wifi = $radios | Where-Object { $_.Kind -eq 'WiFi' } | Select-Object -First 1; " +
+        "if ($wifi) { $wifi.State.ToString() }";
+      const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {
+        timeout: 5000,
+      });
+      const trimmed = stdout.trim().toLowerCase();
+      if (trimmed === 'on') return 'On';
+      if (trimmed === 'off' || trimmed === 'disabled') return 'Off';
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   public async getWifiStatus(serverPort: number): Promise<WifiInterfaceStatus> {
     const lanServerUrl = detectLanServerUrl(serverPort);
     if (!this.isWin) {
@@ -256,25 +282,50 @@ export class WindowsWifiDriver implements WifiDriver {
       const stateMatch = /^\s*State\s*:\s*(.+)$/im.exec(stdout);
       const ssidMatch = /^\s*SSID\s*:\s*(.+)$/im.exec(stdout);
       const sigMatch = /^\s*Signal\s*:\s*(\d+)%/im.exec(stdout);
-      const radioOff = /Radio status\s*:.*Off/i.test(stdout);
+
+      // Multiline match covers Windows formatting:
+      // "Radio status : Hardware On\r\n                   Software Off"
+      let radioOff =
+        /Radio status\s*:[\s\S]*?\bOff\b/i.test(stdout) ||
+        /\b(Software|Hardware)\s+Off\b/i.test(stdout) ||
+        /powered down|not running/i.test(stdout);
 
       const rawState = stateMatch?.[1]?.trim().toLowerCase() ?? '';
-      const connected = rawState === 'connected';
+      const connected = rawState === 'connected' && !radioOff;
+
+      // Some Realtek/Intel drivers omit Radio status when Wi-Fi is toggled off; confirm via WinRT when not connected
+      if (!connected && !radioOff) {
+        const winRtState = await this.getWinRtWifiRadioState();
+        if (winRtState === 'Off') {
+          radioOff = true;
+        }
+      }
+
+      const supported = Boolean(nameMatch) || (await this.getWinRtWifiRadioState()) !== null;
       return {
-        supported: Boolean(nameMatch),
+        supported,
         interfaceName: nameMatch?.[1]?.trim() || 'Wi-Fi',
         radioOn: Boolean(nameMatch) && !radioOff,
-        state: radioOff ? 'disabled' : connected ? 'connected' : nameMatch ? 'disconnected' : 'unavailable',
+        state: radioOff
+          ? 'disabled'
+          : connected
+            ? 'connected'
+            : nameMatch
+              ? 'disconnected'
+              : supported
+                ? 'disabled'
+                : 'unavailable',
         connectedSsid: connected ? ssidMatch?.[1]?.trim() : undefined,
         signalPct: sigMatch ? Number(sigMatch[1]) : undefined,
         lanServerUrl,
       };
     } catch {
+      const winRtState = await this.getWinRtWifiRadioState();
       return {
-        supported: false,
+        supported: winRtState !== null,
         interfaceName: 'Wi-Fi',
-        radioOn: false,
-        state: 'unavailable',
+        radioOn: winRtState === 'On',
+        state: winRtState === 'On' ? 'disconnected' : winRtState === 'Off' ? 'disabled' : 'unavailable',
         lanServerUrl,
       };
     }
@@ -355,18 +406,30 @@ export class WindowsWifiDriver implements WifiDriver {
 
   public async scanMotorOpsAps(): Promise<ScannedApDevice[]> {
     if (!this.isWin) return [];
-    const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
-      timeout: 7000,
-    });
-    return parseNetshNetworks(stdout);
+    try {
+      const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
+        timeout: 7000,
+      });
+      return parseNetshNetworks(stdout);
+    } catch {
+      const status = await this.getWifiStatus(4000);
+      if (!status.radioOn) {
+        throw new Error('WIFI_OFF: Device Wi-Fi is turned off.');
+      }
+      throw new Error('Could not scan Wi-Fi networks right now. Check your Wi-Fi adapter and try again.');
+    }
   }
 
   public async scanRouterNetworks(): Promise<RouterNetworkSummary[]> {
     if (!this.isWin) return [];
-    const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
-      timeout: 7000,
-    });
-    return parseRouterNetworks(stdout);
+    try {
+      const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
+        timeout: 7000,
+      });
+      return parseRouterNetworks(stdout);
+    } catch {
+      return [];
+    }
   }
 
   public async resolveMdnsHost(mdnsHost: string): Promise<string | null> {
