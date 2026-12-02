@@ -96,7 +96,7 @@ export const AnalyticsPage: React.FC = () => {
           title="Water & Energy Analytics"
           subtitle="Measured block usage, storage reserves, and pumping efficiency."
         />
-        <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-white px-6 py-10 text-center text-xs text-[#74817B]">
+        <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-white px-4 py-6 text-center text-xs text-[#74817B]">
           No blocks configured yet. Add a block and stream telemetry to view charts and analytics.
         </div>
       </div>
@@ -131,7 +131,7 @@ export const AnalyticsPage: React.FC = () => {
           ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
         eyebrow="Telemetry"
         title="Water & Energy Analytics"

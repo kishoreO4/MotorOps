@@ -48,17 +48,17 @@ export const AppShell: React.FC = () => {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onOpenMobileMenu={() => setMobileOpen(true)} />
 
-        <main className="min-w-0 flex-1 overflow-x-clip px-2.5 pt-2.5 pb-20 sm:px-4 sm:pt-4 md:pb-6 lg:px-6">
-          <div className="mx-auto w-full max-w-[1360px] space-y-3 sm:space-y-4">
+        <main className="min-w-0 flex-1 overflow-x-clip px-2 pt-2 pb-16 sm:px-3 sm:pt-3 md:pb-4 lg:px-4">
+          <div className="w-full space-y-2.5 sm:space-y-3">
             {showRouterHint && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#A9CD9C] bg-white/95 px-3 py-2 text-xs shadow-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#A9CD9C] bg-white/95 px-3 py-1.5 text-xs shadow-xs"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Router className="h-4 w-4 shrink-0 text-[#2D6E15]" />
                   <p className="text-[#1E2B30]">
-                    Setting up hardware Wi-Fi for the first time? Preview the{' '}
+                    Setting up hardware Wi-Fi for the first time? Open the{' '}
                     <button
                       type="button"
                       onClick={() => {
@@ -67,7 +67,7 @@ export const AppShell: React.FC = () => {
                       }}
                       className="cursor-pointer font-semibold text-[#2D6E15] underline underline-offset-2 hover:text-[#21570E]"
                     >
-                      Router Setup Example
+                      Router Setup Guide
                     </button>
                     .
                   </p>

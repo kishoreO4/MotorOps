@@ -38,7 +38,7 @@ export const EquipmentPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-3.5">
       <HomeExtensionNav />
 
       <PageHeader
@@ -98,9 +98,9 @@ export const EquipmentPage: React.FC = () => {
           <h2 className="gsv-heading">Equipment &amp; Nodes ({filtered.length})</h2>
         </div>
 
-        <div className="p-3.5 sm:p-4">
+        <div className="p-3 sm:p-3.5">
           {filtered.length === 0 ? (
-            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-4 py-8 text-center text-xs text-[#74817B]">
+            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-4 text-center text-xs text-[#74817B]">
               No equipment matches your filter criteria or no blocks have been added yet.
             </div>
           ) : (

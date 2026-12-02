@@ -85,7 +85,7 @@ export const LiveOperationsPage: React.FC = () => {
           }
         />
 
-        <div className="rounded-xl border border-dashed border-[#C8DFBD] bg-white px-6 py-12 text-center shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+        <div className="rounded-xl border border-dashed border-[#C8DFBD] bg-white px-4 py-6 text-center shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
           <Building2 className="mx-auto h-8 w-8 text-[#4E9B2A]" />
           <h2 className="mt-3 text-sm font-bold text-[#1E2B30]">No Blocks Configured Yet</h2>
           <p className="mx-auto mt-1 max-w-md text-xs text-[#66756F]">
@@ -186,7 +186,7 @@ export const LiveOperationsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
         eyebrow={`${activeScadaSystem.blockCode} · Dual-Tank SCADA`}
         title="Live Operations"

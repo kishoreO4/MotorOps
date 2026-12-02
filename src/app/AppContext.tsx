@@ -108,6 +108,7 @@ interface AppContextValue {
   login: (user: AuthUser) => void;
   signInWithCredentials: (username: string, password: string) => Promise<void>;
   registerAccount: (username: string, password: string, userTier: 'Admin' | 'User') => Promise<void>;
+  updateUserProfile: (patch: { username?: string; avatarUrl?: string | null }) => Promise<AuthUser>;
   logout: () => void;
 
   backendStatus: BackendConnectionStatus;
@@ -1053,6 +1054,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [pushToast]
   );
 
+  const updateUserProfile = useCallback(
+    async (patch: { username?: string; avatarUrl?: string | null }): Promise<AuthUser> => {
+      let updated: AuthUser;
+      if (backendStatus === 'connected') {
+        const res = await apiRequest<{ user: AuthUser }>('/api/auth/profile', {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        });
+        updated = res.user;
+      } else {
+        const cleanName = typeof patch.username === 'string' ? patch.username.trim() : undefined;
+        if (cleanName !== undefined && (cleanName.length < 2 || cleanName.length > 48)) {
+          throw new Error('Display name must be between 2 and 48 characters.');
+        }
+        updated = {
+          ...(currentUser ?? {
+            username: 'User',
+            operatorId: 'User',
+            role: 'Plant Operator',
+            userTier: 'User',
+            facilityAccess: 'MotorOps Workspace',
+          }),
+          ...(cleanName ? { username: cleanName, operatorId: cleanName } : {}),
+          ...(patch.avatarUrl !== undefined
+            ? { avatarUrl: patch.avatarUrl || undefined }
+            : {}),
+        };
+      }
+
+      setCurrentUser(updated);
+      try {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
+      pushToast({
+        title: 'Profile Updated',
+        description: `Saved profile for ${updated.username}.`,
+        variant: 'success',
+      });
+      return updated;
+    },
+    [backendStatus, currentUser, pushToast]
+  );
+
   const toggleHouseSupply = useCallback(
     async (systemId: string, houseId: string, drawingWater: boolean) => {
       try {
@@ -1757,6 +1803,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     login,
     signInWithCredentials,
     registerAccount,
+    updateUserProfile,
     logout,
     backendStatus,
     hardwareConnected,

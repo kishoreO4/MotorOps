@@ -270,7 +270,7 @@ export const PairDevicePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-3.5 sm:space-y-5">
+    <div className="space-y-2.5 sm:space-y-3">
       <PageHeader
         eyebrow="Workspace · Devices"
         title="Add / Pair Device"
@@ -284,7 +284,7 @@ export const PairDevicePage: React.FC = () => {
               onClick={() => setRouterPreviewOpen(true)}
             >
               <Router className="h-3.5 w-3.5 text-[#3C7B1F]" />
-              Router Setup Example
+              Router Setup Guide
             </Button>
             <Button
               size="sm"
@@ -312,10 +312,10 @@ export const PairDevicePage: React.FC = () => {
       )}
 
       {/* Main Panels */}
-      <div className="grid grid-cols-1 gap-3.5 sm:gap-5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* Left: AP Scan / Router Provisioning */}
         <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-6">
-          <div className="gsv-section-head flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3">
+          <div className="gsv-section-head flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5">
             <div className="flex items-center gap-2 min-w-0">
               {step === 'configure_router' ? (
                 <Router className="h-4 w-4 shrink-0 text-[#2D6E15]" />
@@ -337,7 +337,7 @@ export const PairDevicePage: React.FC = () => {
             />
           </div>
 
-          <div className="p-3 sm:p-4 space-y-3.5 sm:space-y-4">
+          <div className="space-y-2.5 p-2.5 sm:p-3.5">
             {/* Admin Target Block / House Assignment */}
             {userTier === 'Admin' && step === 'discover' && (
               <div className="grid grid-cols-1 gap-2.5 rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-3 sm:grid-cols-2">
@@ -577,7 +577,7 @@ export const PairDevicePage: React.FC = () => {
                 )}
 
                 {scannedAps.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-[#FAFBF9] px-4 py-6 text-center text-xs text-[#74817B]">
+                  <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-[#FAFBF9] px-3 py-3.5 text-center text-xs text-[#74817B]">
                     Click <strong>Scan Devices</strong> above to turn on Wi-Fi and discover nearby{' '}
                     <span className="font-mono font-semibold">MotorOps-*</span> hardware hotspots.
                   </div>
@@ -646,7 +646,7 @@ export const PairDevicePage: React.FC = () => {
 
         {/* Right: Connected Devices on Router (STA + mDNS .local + MAC + Pin Function Assignment) */}
         <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-6">
-          <div className="gsv-section-head flex items-center justify-between gap-2 px-4 py-3">
+          <div className="gsv-section-head flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5">
             <div className="flex items-center gap-2">
               <Router className="h-4 w-4 text-[#2D6E15]" />
               <h2 className="gsv-heading">
@@ -664,11 +664,11 @@ export const PairDevicePage: React.FC = () => {
             </Button>
           </div>
 
-          <div className="bg-[#FAFBF9]/50 p-3.5 sm:p-4">
+          <div className="bg-[#FAFBF9]/50 p-2.5 sm:p-3.5">
             {discoveredEsps.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-white px-4 py-8 text-center text-xs text-[#74817B]">
-                No devices connected to your router yet. Pair a hotspot on the left and configure its
-                router Wi-Fi, then choose a device here by MAC address to assign GPIO pins.
+              <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-white px-3 py-4 text-center text-xs text-[#74817B]">
+                No devices connected to your router yet. Pair a nearby hotspot and configure its
+                router Wi-Fi, then select a device here by MAC address to assign GPIO pins.
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3">
@@ -767,81 +767,107 @@ export const PairDevicePage: React.FC = () => {
         </p>
       </Modal>
 
-      {/* Example Preview Modal: How Router Configuration Works Per User */}
+      {/* Step-by-Step Router Setup Guide Modal */}
       <Modal
         open={isRouterModalOpen}
         onClose={closeRouterPreview}
-        title="Router Setup Example"
-        subtitle="Not fixed to one router — each user selects or enters their own home or complex Wi-Fi."
+        title="Router Setup Guide"
         footer={
           <Button variant="primary" size="sm" onClick={closeRouterPreview}>
-            Got It
+            Close
           </Button>
         }
       >
         <div className="space-y-3 text-xs">
-          <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
-                <CheckCircle2 className="h-4 w-4" />
-                Connected to MotorOps-4F9A
-              </span>
-              <Badge tone="green">GSV-4F9A</Badge>
+          {pairedInfo ? (
+            <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#2D6E15]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  Connected to {pairedInfo.apSsid}
+                </span>
+                <Badge tone="green">{pairedInfo.device.pairingCode}</Badge>
+              </div>
+              <p className="mt-1 font-mono text-[11px] text-[#55625C]">
+                {pairedInfo.device.macAddress ? `MAC ${pairedInfo.device.macAddress}` : pairedInfo.device.deviceId}
+                {pairedInfo.device.mdnsHost ? ` · mDNS ${pairedInfo.device.mdnsHost}` : ''}
+              </p>
             </div>
-            <p className="mt-1 font-mono text-[11px] text-[#55625C]">
-              MAC 5C:CF:7F:12:4F:9A · mDNS motorops-4f9a.local
-            </p>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 py-2">
+              <span className="font-semibold text-[#26343A]">Not yet connected</span>
+              <Badge tone="neutral">Waiting for hotspot</Badge>
+            </div>
+          )}
+
+          <div className="space-y-2 rounded-lg border border-[#E5EDE2] bg-white p-3">
+            <h3 className="text-xs font-semibold text-[#1E2B30]">
+              How to Finish Router Configuration
+            </h3>
+            <ol className="space-y-1.5 text-[11.5px] leading-relaxed text-[#55625C]">
+              <li>
+                <span className="font-semibold text-[#1E2B30]">1. Turn on your controller:</span>{' '}
+                Keep the unconfigured hardware powered on nearby so it broadcasts a{' '}
+                <span className="font-mono font-medium text-[#2D6E15]">MotorOps-*</span> Wi-Fi hotspot.
+              </li>
+              <li>
+                <span className="font-semibold text-[#1E2B30]">2. Scan &amp; pair hotspot:</span>{' '}
+                Click <strong className="text-[#1E2B30]">Scan Devices</strong>, allow Wi-Fi access,
+                and tap <strong className="text-[#1E2B30]">Start Pairing</strong> on your device.
+              </li>
+              <li>
+                <span className="font-semibold text-[#1E2B30]">3. Enter your router Wi-Fi:</span>{' '}
+                Select your home or building router SSID from the list (or type it manually), enter
+                your Wi-Fi password, and confirm the server URL.
+              </li>
+              <li>
+                <span className="font-semibold text-[#1E2B30]">4. Save &amp; connect:</span>{' '}
+                Click <strong className="text-[#1E2B30]">Save &amp; Connect Router</strong>. Your
+                controller joins that router and appears under{' '}
+                <strong className="text-[#1E2B30]">Router-Connected Controllers</strong>.
+              </li>
+            </ol>
           </div>
 
-          <div className="space-y-2.5 rounded-lg border border-[#E5EDE2] bg-[#FAFBF9] p-3">
-            <div>
-              <span className="block font-medium text-[#1E2B30]">
-                Detected Wi-Fi Routers (Dynamic per User)
-              </span>
-              <Select size="md" wrapperClassName="mt-1 w-full" value="user-wifi" onChange={() => {}}>
-                <option value="user-wifi">User&apos;s Current Wi-Fi (e.g. Home_Fiber_5G · 92%)</option>
-                <option value="other-wifi">Any Other Nearby Router (e.g. BlockB_WiFi · 78%)</option>
-              </Select>
+          <div className="space-y-2 rounded-lg border border-[#E5EDE2] bg-[#FAFBF9] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#1E2B30]">Example Configuration</span>
+              <span className="font-mono text-[10.5px] text-[#74817B]">GSV-4F9A · motorops-4f9a.local</span>
             </div>
-
-            <div>
-              <span className="block font-medium text-[#1E2B30]">Router Wi-Fi Name (SSID)</span>
-              <input
-                readOnly
-                value="User's Chosen Wi-Fi SSID (Auto-filled or typed)"
-                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#55625C]"
-              />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <span className="block text-[11px] font-medium text-[#55625C]">
+                  Router Wi-Fi Name (SSID)
+                </span>
+                <input
+                  readOnly
+                  value="Home_Fiber_5G"
+                  className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A]"
+                />
+              </div>
+              <div>
+                <span className="block text-[11px] font-medium text-[#55625C]">
+                  Router Wi-Fi Password
+                </span>
+                <input
+                  readOnly
+                  type="password"
+                  value="••••••••••••"
+                  className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A]"
+                />
+              </div>
             </div>
-
             <div>
-              <span className="block font-medium text-[#1E2B30]">Router Wi-Fi Password</span>
-              <input
-                readOnly
-                type="password"
-                value="••••••••••••"
-                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#55625C]"
-              />
-            </div>
-
-            <div>
-              <span className="block font-medium text-[#1E2B30]">
-                MotorOps Server URL (Auto-detected LAN IP)
+              <span className="block text-[11px] font-medium text-[#55625C]">
+                MotorOps Server URL
               </span>
               <input
                 readOnly
                 value={wifiStatus?.lanServerUrl || 'http://192.168.1.50:4000'}
-                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 font-mono text-xs text-[#55625C]"
+                className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 font-mono text-xs text-[#26343A]"
               />
             </div>
           </div>
-
-          <p className="rounded border border-[#DCE5DA] bg-white p-2.5 text-[11px] leading-relaxed text-[#55625C]">
-            When you click <strong className="text-[#1E2B30]">Save &amp; Connect Router</strong>,
-            MotorOps writes those credentials into the ESP8266&apos;s EEPROM, reboots the controller
-            into <strong className="text-[#1E2B30]">STA mode</strong> on that user&apos;s router
-            with <span className="font-mono">motorops-xxxx.local</span> mDNS, and reconnects your
-            laptop back to Wi-Fi automatically.
-          </p>
         </div>
       </Modal>
 

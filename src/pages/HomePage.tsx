@@ -67,7 +67,7 @@ export const HomePage: React.FC = () => {
   const vs = activeScadaSystem?.autoControl.valveSchedules;
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-3 sm:space-y-3.5">
       <HomeExtensionNav />
 
       <PageHeader
@@ -211,7 +211,7 @@ export const HomePage: React.FC = () => {
         </div>
 
         {blocks.length === 0 ? (
-          <div className="mt-3 rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-4 py-6 text-center">
+          <div className="mt-2.5 rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-4 text-center">
             <Building2 className="mx-auto h-5 w-5 text-[#4E9B2A]" />
             <p className="mt-1.5 text-xs font-semibold text-[#26343A]">No blocks added yet</p>
             <div className="mt-2.5">
@@ -316,7 +316,7 @@ export const HomePage: React.FC = () => {
         </div>
 
         {!usageBlock || usageBlock.destinationTank.floorUsers.length === 0 ? (
-          <div className="rounded-md border border-dashed border-[#DCE3DD] bg-[#FAFBF9] px-4 py-6 text-center text-xs text-[#74817B]">
+          <div className="rounded-md border border-dashed border-[#DCE3DD] bg-[#FAFBF9] px-3 py-4 text-center text-xs text-[#74817B]">
             {!usageBlock
               ? 'Add a block first, then add houses to monitor water consumption.'
               : `No houses connected to ${usageBlock.blockCode} yet.`}
@@ -375,8 +375,8 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* Main 2-column WLC Summary */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-4 sm:space-y-6 lg:col-span-7">
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:gap-4">
+        <div className="space-y-3.5 lg:col-span-7">
           <section className="rounded-lg border border-[#D4E2CF] bg-white">
             <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
               <div className="flex items-center gap-2">
@@ -494,7 +494,7 @@ export const HomePage: React.FC = () => {
         </div>
 
         {/* Right column: Alerts + Recent Activity */}
-        <div className="space-y-6 lg:col-span-5">
+        <div className="space-y-3.5 lg:col-span-5">
           <section className="rounded-lg border border-[#D4E2CF] bg-white">
             <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
               <div className="flex items-center gap-2">

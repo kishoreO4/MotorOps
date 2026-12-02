@@ -72,7 +72,7 @@ export const WaterUsagePage: React.FC = () => {
   const cutoffCount = rows.filter((r) => r.house.cutoffActive).length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-3.5">
       <HomeExtensionNav />
 
       <PageHeader

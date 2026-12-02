@@ -41,7 +41,7 @@ export const EnergyMonitoringPage: React.FC = () => {
   }));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
         eyebrow="Power & Billing"
         title="Energy Monitoring"

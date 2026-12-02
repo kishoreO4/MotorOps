@@ -185,9 +185,17 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               setNotifOpen(false);
             }}
             aria-label="Profile menu"
-            className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-[#E3E9E4] bg-white px-2.5 text-xs font-medium text-[#26343A] transition-colors hover:bg-[#F6F8F6]"
+            className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-[#E3E9E4] bg-white px-2 text-xs font-medium text-[#26343A] transition-colors hover:bg-[#F6F8F6] sm:px-2.5"
           >
-            <User className="h-3.5 w-3.5 text-[#55625C]" />
+            {currentUser?.avatarUrl ? (
+              <img
+                src={currentUser.avatarUrl}
+                alt={currentUser.username}
+                className="h-5 w-5 rounded-full object-cover border border-[#C8DFBD]"
+              />
+            ) : (
+              <User className="h-3.5 w-3.5 text-[#55625C]" />
+            )}
             <span className="hidden sm:inline">
               {currentUser?.username ?? 'Apartment User'}
             </span>
@@ -202,13 +210,26 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                 transition={{ duration: 0.14 }}
                 className="absolute right-0 top-10 z-40 w-56 rounded-lg border border-[#E3E9E4] bg-white p-1.5 shadow-lg"
               >
-                <div className="border-b border-[#EEF2EE] px-2.5 py-2">
-                  <p className="text-xs font-semibold text-[#26343A]">
-                    {currentUser?.username ?? 'Apartment User'}
-                  </p>
-                  <p className="text-[11px] text-[#74817B]">
-                    {currentUser?.facilityAccess ?? 'Apartment Dual-Tank System'}
-                  </p>
+                <div className="flex items-center gap-2.5 border-b border-[#EEF2EE] px-2.5 py-2">
+                  {currentUser?.avatarUrl ? (
+                    <img
+                      src={currentUser.avatarUrl}
+                      alt={currentUser.username}
+                      className="h-8 w-8 shrink-0 rounded-full object-cover border border-[#C8DFBD]"
+                    />
+                  ) : (
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EAF4E4] text-xs font-bold text-[#2D6E15]">
+                      {(currentUser?.username ?? 'U').slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[#26343A]">
+                      {currentUser?.username ?? 'Apartment User'}
+                    </p>
+                    <p className="truncate text-[11px] text-[#74817B]">
+                      {currentUser?.facilityAccess ?? 'Apartment Dual-Tank System'}
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"

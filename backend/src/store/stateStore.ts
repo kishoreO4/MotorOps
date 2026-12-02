@@ -268,6 +268,7 @@ export class StateStore {
       facilityAccess: rec.facilityAccess,
       assignedSystemId: rec.assignedSystemId,
       assignedHouseId: rec.assignedHouseId,
+      avatarUrl: rec.avatarUrl,
     };
   }
 
@@ -340,6 +341,52 @@ export class StateStore {
     this.addActivity(user.operatorId, 'Connected account to house', `${sys.blockCode} · ${house.userName}`, 'system', {
       systemId: sys.systemId,
       houseId: house.id,
+      visibility: 'PRIVATE',
+    });
+    this.persist();
+    return { user };
+  }
+
+  public updateUserProfile(
+    userId: string,
+    patch: { username?: string; avatarUrl?: string | null }
+  ): { user: StoredUserRecord } | { error: string; status: number } {
+    const user = this.db.users.find((u) => u.id === userId);
+    if (!user) return { error: 'User not found.', status: 404 };
+
+    if (typeof patch.username === 'string') {
+      const cleanName = patch.username.trim();
+      if (cleanName.length < 2 || cleanName.length > 48) {
+        return { error: 'Display name must be between 2 and 48 characters.', status: 400 };
+      }
+      const conflict = this.db.users.find(
+        (u) => u.id !== userId && u.username.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (conflict) {
+        return { error: `Name "${cleanName}" is already taken by another account.`, status: 409 };
+      }
+      user.username = cleanName;
+      user.operatorId = cleanName;
+    }
+
+    if (patch.avatarUrl !== undefined) {
+      if (patch.avatarUrl === null || patch.avatarUrl === '') {
+        user.avatarUrl = undefined;
+      } else if (typeof patch.avatarUrl === 'string') {
+        const trimmed = patch.avatarUrl.trim();
+        const isSafeImage =
+          /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed) ||
+          /^https?:\/\/\S+$/.test(trimmed);
+        if (!isSafeImage || trimmed.length > 450_000) {
+          return { error: 'Profile image must be PNG/JPG/WebP/GIF under 350 KB.', status: 400 };
+        }
+        user.avatarUrl = trimmed;
+      }
+    }
+
+    this.addActivity(user.operatorId, 'Updated profile', user.userTier, 'system', {
+      systemId: user.assignedSystemId,
+      houseId: user.assignedHouseId,
       visibility: 'PRIVATE',
     });
     this.persist();

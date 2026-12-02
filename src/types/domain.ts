@@ -36,6 +36,7 @@ export interface AuthUser {
   facilityAccess: string;
   assignedSystemId?: string;
   assignedHouseId?: string;
+  avatarUrl?: string;
 }
 
 export interface PinAssignment {

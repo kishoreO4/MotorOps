@@ -28,7 +28,7 @@ export const ValveSchedulesPage: React.FC = () => {
           title="Scheduled Valves & WLC"
           subtitle="Automatic valve open/close windows and pump timing modes."
         />
-        <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-white px-6 py-10 text-center text-xs text-[#74817B]">
+        <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-white px-4 py-6 text-center text-xs text-[#74817B]">
           No blocks added yet. Add a block from Home or Live Operations to configure valve
           schedules.
         </div>
@@ -55,7 +55,7 @@ export const ValveSchedulesPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-3.5">
       <HomeExtensionNav />
 
       <PageHeader

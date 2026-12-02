@@ -353,6 +353,20 @@ export function createMotorOpsServer(
     res.json({ user: store.toPublicAuthUser(result.user) });
   });
 
+  app.put('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res) => {
+    const body = req.body as { username?: string; avatarUrl?: string | null };
+    const result = store.updateUserProfile(req.authUser!.id!, {
+      username: body.username,
+      avatarUrl: body.avatarUrl,
+    });
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json({ user: store.toPublicAuthUser(result.user) });
+  });
+
   app.get('/api/blocks/directory', requireAuth, (_req, res) => {
     res.json({ blocks: store.getBlocksDirectory() });
   });
