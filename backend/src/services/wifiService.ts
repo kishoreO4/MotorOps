@@ -463,10 +463,16 @@ export class WindowsWifiDriver implements WifiDriver {
         '[Windows.Devices.WiFi.WiFiAdapter, Windows.Devices.WiFi, ContentType=WindowsRuntime] | Out-Null; ' +
         '$adapters = AwaitOp ([Windows.Devices.WiFi.WiFiAdapter]::FindAllAdaptersAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.WiFi.WiFiAdapter]]); ' +
         '$a = $adapters | Select-Object -First 1; ' +
-        'if ($a) { AwaitAct ($a.ScanAsync()); ' +
-        '$a.NetworkReport.AvailableNetworks | ForEach-Object { [pscustomobject]@{ ssid=$_.Ssid; bssid=$_.Bssid; rssi=$_.NetworkRssiInDecibelMilliwatts; freqKhz=$_.ChannelCenterFrequencyInKilohertz; auth=$_.SecuritySettings.NetworkAuthenticationType.ToString() } } | ConvertTo-Json -Compress }';
+        '$collected = @(); ' +
+        'if ($a) { ' +
+        'AwaitAct ($a.ScanAsync()); ' +
+        '$collected += $a.NetworkReport.AvailableNetworks; ' +
+        'Start-Sleep -Milliseconds 500; ' +
+        'AwaitAct ($a.ScanAsync()); ' +
+        '$collected += $a.NetworkReport.AvailableNetworks; ' +
+        '$collected | ForEach-Object { [pscustomobject]@{ ssid=$_.Ssid; bssid=$_.Bssid; rssi=$_.NetworkRssiInDecibelMilliwatts; freqKhz=$_.ChannelCenterFrequencyInKilohertz; auth=$_.SecuritySettings.NetworkAuthenticationType.ToString() } } | ConvertTo-Json -Compress }';
       const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {
-        timeout: 11000,
+        timeout: 18000,
       });
       const trimmed = stdout.trim();
       if (!trimmed) return [];

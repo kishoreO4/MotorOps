@@ -83,14 +83,14 @@ export const PairDevicePage: React.FC = () => {
   );
   const [targetHouseId, setTargetHouseId] = useState(currentUser?.assignedHouseId || '');
 
-  // Flow states: Permission confirm (only if Wi-Fi off) -> 10s Radar scanning -> M icon confirm -> AP Paired -> Router config -> Completed
-  const SCAN_DURATION_MS = 10000;
+  // Flow states: Permission confirm (only if Wi-Fi off) -> 12s Radar scanning -> M icon confirm -> AP Paired -> Router config -> Completed
+  const SCAN_DURATION_MS = 12000;
   const [wifiConfirmOpen, setWifiConfirmOpen] = useState(false);
   const [checkingWifi, setCheckingWifi] = useState(false);
   const [enablingWifi, setEnablingWifi] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
-  const [scanSecondsLeft, setScanSecondsLeft] = useState(10);
+  const [scanSecondsLeft, setScanSecondsLeft] = useState(12);
   const [confirmPairAp, setConfirmPairAp] = useState<ScannedApDevice | null>(null);
   const [step, setStep] = useState<ProvisionStep>('discover');
   const [pairingBusy, setPairingBusy] = useState(false);
@@ -171,7 +171,7 @@ export const PairDevicePage: React.FC = () => {
   const runDeviceScan = async () => {
     setScanning(true);
     setScanProgress(0);
-    setScanSecondsLeft(10);
+    setScanSecondsLeft(12);
     setStep('discover');
 
     const startedAt = Date.now();
@@ -183,12 +183,7 @@ export const PairDevicePage: React.FC = () => {
     }, 50);
 
     try {
-      let latestRes = await scanWifiDevices();
-      const remaining = SCAN_DURATION_MS - (Date.now() - startedAt);
-      if (remaining > 4500) {
-        await new Promise((resolve) => window.setTimeout(resolve, remaining - 4200));
-        latestRes = await scanWifiDevices().catch(() => latestRes);
-      }
+      const latestRes = await scanWifiDevices();
       const leftover = SCAN_DURATION_MS - (Date.now() - startedAt);
       if (leftover > 0) {
         await new Promise((resolve) => window.setTimeout(resolve, leftover));
