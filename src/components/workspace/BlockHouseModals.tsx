@@ -71,7 +71,7 @@ const AddBlockForm: React.FC<{ onClose: () => void; onCreated?: (systemId: strin
 
       <div>
         <label htmlFor="block-ctrl" className="block text-xs font-medium text-[#1E2B30]">
-          ESP32 / Controller Tag <span className="text-[#74817B]">(optional)</span>
+          Controller Name <span className="text-[#74817B]">(optional)</span>
         </label>
         <input
           id="block-ctrl"

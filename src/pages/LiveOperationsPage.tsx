@@ -76,7 +76,7 @@ export const LiveOperationsPage: React.FC = () => {
         <PageHeader
           eyebrow="Dual-Tank SCADA"
           title="Live Operations"
-          subtitle="Interactive valves, motor relay, tank levels, and ESP32 timing sync."
+          subtitle="Interactive valves, motor relay, tank levels, and schedule control."
           right={
             <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
               <Plus className="h-3.5 w-3.5" />

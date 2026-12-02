@@ -259,7 +259,7 @@ export const AnalyticsPage: React.FC = () => {
               {activeBlock.blockCode} Block — Live Measured Trend
             </h2>
             <p className="text-[11px] text-[#5E6D66]">
-              Appended directly from actual tick / ESP32 hardware telemetry packets (zero random noise)
+              Recorded directly from live measured hardware readings
             </p>
           </div>
           <span className="font-mono text-xs text-[#26343A]">

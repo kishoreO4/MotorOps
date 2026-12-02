@@ -73,8 +73,8 @@ export const HomePage: React.FC = () => {
       <PageHeader
         eyebrow={`${selectedFacility ? selectedFacility.name : 'Complex Workspace'} · ${userTier}`}
         title={`${greeting}, ${currentUser?.username ?? currentUser?.operatorId ?? 'User'}`}
-        infoTitle="Complex Telemetry & Control Overview"
-        infoText="Tracks configured apartment blocks, dual-tank levels, houses, and ESP32 hardware telemetry. Everything starts at zero until blocks/houses are added and hardware streams readings."
+        infoTitle="Complex Overview"
+        infoText="Tracks your blocks, water tanks, houses, and connected controller readings. Add a block or house to get started."
         right={
           <>
             {userTier === 'Admin' && (
@@ -445,7 +445,7 @@ export const HomePage: React.FC = () => {
                 <h2 className="gsv-heading">Controller &amp; Hardware Inventory</h2>
                 <InfoTip
                   title="Hardware Registry"
-                  content="Configured ESP32 nodes & dual-tank skids."
+                  content="Configured controllers & tank systems."
                 />
               </div>
               <Link

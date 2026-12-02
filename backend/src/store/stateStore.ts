@@ -1829,7 +1829,7 @@ export class StateStore {
   ): { device: DiscoveredEspDevice; system?: ScadaSystemSnapshot } | { error: string; status: number } {
     const code = params.pairingCode.trim().toUpperCase();
     if (code.length < 3) {
-      return { error: 'Enter a valid ESP pairing code (e.g. GSV-48A2).', status: 400 };
+      return { error: 'Enter a valid pairing code.', status: 400 };
     }
 
     const list = this.db.discoveredEsps ?? [];
@@ -1839,8 +1839,8 @@ export class StateStore {
     if (!device) {
       device = {
         pairingCode: code,
-        deviceId: `ESP-${code.replace(/[^A-Z0-9]/g, '')}`,
-        firmwareVersion: 'ESP32-WLC',
+        deviceId: `CTRL-${code.replace(/[^A-Z0-9]/g, '')}`,
+        firmwareVersion: 'Smart-Controller',
         lastSeenAt: new Date().toISOString(),
         scope: 'HOUSE',
       };
@@ -1849,7 +1849,7 @@ export class StateStore {
     }
 
     if (device.ownerUserId && device.ownerUserId !== user.id && user.userTier !== 'Admin') {
-      return { error: 'This ESP code is already paired to another user.', status: 403 };
+      return { error: 'This controller is already paired to another user.', status: 403 };
     }
 
     const targetSystemId =
@@ -1864,7 +1864,7 @@ export class StateStore {
       user.userTier === 'Admin' && (params.scope === 'BLOCK' || !targetHouseId) ? 'BLOCK' : 'HOUSE';
 
     if (scope === 'HOUSE' && (!targetSystemId || !targetHouseId)) {
-      return { error: 'Connect your account to your Block & House before pairing a personal ESP.', status: 400 };
+      return { error: 'Connect your account to your Block & House before pairing a personal device.', status: 400 };
     }
 
     device.ownerUserId = user.id;
@@ -1897,8 +1897,8 @@ export class StateStore {
 
     this.addActivity(
       user.operatorId,
-      `Paired private ESP (${device.pairingCode})`,
-      targetHouseId ? `${updatedSystem?.blockCode ?? ''} · ${device.deviceId}` : `${updatedSystem?.blockCode ?? device.deviceId}`,
+      'Paired personal controller',
+      targetHouseId ? `${updatedSystem?.blockCode ?? ''} · Controller` : `${updatedSystem?.blockCode ?? 'Block'} · Controller`,
       'system',
       {
         systemId: targetSystemId,

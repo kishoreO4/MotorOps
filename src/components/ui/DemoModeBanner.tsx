@@ -23,8 +23,8 @@ export const DemoModeBanner: React.FC<DemoModeBannerProps> = ({ compact = false 
         </span>
         <InfoTip
           align="right"
-          title="Live ESP32 Hardware Connected"
-          content="Receiving live voltage, current, level, and EEPROM acknowledgement telemetry from Central Block hardware."
+          title="Live Hardware Connected"
+          content="Receiving live voltage, current, and tank level readings from your controller hardware."
         />
       </div>
     );
@@ -41,8 +41,8 @@ export const DemoModeBanner: React.FC<DemoModeBannerProps> = ({ compact = false 
         title={backendStatus === 'connected' ? 'Backend Connected' : 'Offline Mode'}
         content={
           backendStatus === 'connected'
-            ? 'Frontend & Backend synced over WebSocket. Ready for ESP32 packets at POST /api/hardware/telemetry.'
-            : 'Backend server unreachable; local workspace changes stay in browser memory.'
+            ? 'App & server synced live. Ready to receive controller updates.'
+            : 'Server unreachable; local workspace changes stay in browser memory.'
         }
       />
     </div>

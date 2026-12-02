@@ -52,7 +52,7 @@ export const EspPairingModal: React.FC<EspPairingModalProps> = ({ open, onClose 
       if (devices.length === 0) {
         pushToast({
           title: 'Scan Complete',
-          description: 'No nearby ESP devices announced yet — enter a pairing code directly.',
+          description: 'No nearby devices found yet — enter a pairing code directly.',
           variant: 'info',
         });
       }
@@ -66,7 +66,7 @@ export const EspPairingModal: React.FC<EspPairingModalProps> = ({ open, onClose 
   const handlePair = async (codeToPair: string) => {
     const clean = codeToPair.trim().toUpperCase();
     if (!clean) {
-      setError('Enter the ESP pairing code (e.g. GSV-48A2).');
+      setError('Enter the device pairing code.');
       return;
     }
     setPairing(true);
@@ -91,8 +91,8 @@ export const EspPairingModal: React.FC<EspPairingModalProps> = ({ open, onClose 
     <Modal
       open={open}
       onClose={onClose}
-      title="Scan & Pair ESP Device"
-      subtitle="Private to your account — paired ESPs are hidden from other house residents."
+      title="Scan & Pair Device"
+      subtitle="Private to your account — paired devices are hidden from other house residents."
       footer={
         <>
           <Button variant="secondary" size="sm" onClick={onClose}>
@@ -105,7 +105,7 @@ export const EspPairingModal: React.FC<EspPairingModalProps> = ({ open, onClose 
             disabled={pairing || !pairingCode.trim()}
           >
             <Link2 className="h-3.5 w-3.5" />
-            {pairing ? 'Connecting…' : 'Connect ESP Code'}
+            {pairing ? 'Connecting…' : 'Connect Device'}
           </Button>
         </>
       }
@@ -113,14 +113,14 @@ export const EspPairingModal: React.FC<EspPairingModalProps> = ({ open, onClose 
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2 rounded-md border border-[#DCE5DA] bg-[#FAFBF9] px-3 py-2 text-xs">
           <div className="min-w-0">
-            <p className="font-semibold text-[#1E2B30]">Nearby / Announced ESPs</p>
+            <p className="font-semibold text-[#1E2B30]">Nearby Devices</p>
             <p className="text-[11px] text-[#74817B]">
-              Click a discovered ESP below or type the device pairing code.
+              Click a discovered device below or type its pairing code.
             </p>
           </div>
           <Button variant="secondary" size="sm" onClick={() => void handleScan()} disabled={scanning}>
             <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
-            {scanning ? 'Scanning…' : 'Scan ESPs'}
+            {scanning ? 'Scanning…' : 'Scan Devices'}
           </Button>
         </div>
 
@@ -219,7 +219,7 @@ export const EspPairingModal: React.FC<EspPairingModalProps> = ({ open, onClose 
 
         <div>
           <label htmlFor="esp-pair-code" className="block text-xs font-medium text-[#1E2B30]">
-            Or Enter ESP Pairing Code
+            Or Enter Device Code
           </label>
           <div className="relative mt-1">
             <Cpu className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />

@@ -1016,7 +1016,7 @@ export function createMotorOpsServer(
         deviceResponse: provRes,
         reconnectedSsid: restoreSsid,
         serverUrl,
-        message: 'Router credentials sent to ESP8266. Reconnecting laptop to Wi-Fi.',
+        message: 'Router settings saved to device. Reconnecting Wi-Fi.',
       });
     })
   );

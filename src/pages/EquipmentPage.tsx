@@ -46,7 +46,7 @@ export const EquipmentPage: React.FC = () => {
         title="Equipment & Nodes"
         subtitle="Controllers, pumps, motors, and block tank systems."
         infoTitle="Hardware Registry"
-        infoText="Central Block holds the primary ESP32 hardware testbed (CTRL-C-01). Click Inspect on any asset for live telemetry and electrical specs."
+        infoText="Lists your configured controllers, pumps, motors, and tank systems. Click Inspect on any item for live status."
         right={
           <span className="font-mono text-xs font-medium text-white/90">
             {filtered.length} / {equipment.length} assets

@@ -448,8 +448,8 @@ export const SettingsPage: React.FC = () => {
                 },
                 {
                   key: 'notifyOfflineControllers' as const,
-                  title: 'Controller Heartbeat Timeout',
-                  desc: 'Notify when an ESP32 telemetry node enters Offline state.',
+                  title: 'Controller Offline Alert',
+                  desc: 'Notify when a connected controller goes offline.',
                 },
               ].map((item) => (
                 <label

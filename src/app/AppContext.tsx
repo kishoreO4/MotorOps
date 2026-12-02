@@ -1023,7 +1023,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
             pushToast({
               title: 'Hardware Protection Updated',
-              description: 'Voltage & current trip thresholds queued for ESP32 EEPROM.',
+              description: 'Voltage & current safety limits saved for controller.',
               variant: 'success',
             });
           })
@@ -1760,8 +1760,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           favorite: true,
           scadaSystemId: sys.systemId,
           specs: {
-            manufacturer: 'GSV Electrical / Espressif',
-            model: 'ESP32-WROOM WLC + EEPROM NVS',
+            manufacturer: 'GSV Electrical Enterprises',
+            model: 'Smart Water Controller',
             firmwareVersion: `v${sys.eepromSync?.configVersion ?? 1}`,
           },
           simulatedMetrics: [
