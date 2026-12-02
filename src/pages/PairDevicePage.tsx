@@ -348,8 +348,12 @@ export const PairDevicePage: React.FC = () => {
 
       {/* Main Panels */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        {/* Left: AP Scan / Router Provisioning */}
-        <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-6">
+        {/* Left / Full-Width While Scanning: AP Scan / Router Provisioning */}
+        <section
+          className={`overflow-hidden rounded-lg border border-[#D4E2CF] bg-white ${
+            scanning ? 'lg:col-span-12' : 'lg:col-span-6'
+          }`}
+        >
           <div className="gsv-section-head flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5">
             <div className="flex items-center gap-2 min-w-0">
               {step === 'configure_router' ? (
@@ -374,7 +378,7 @@ export const PairDevicePage: React.FC = () => {
 
           <div className="space-y-2.5 p-2.5 sm:p-3.5">
             {/* Admin Target Block / House Assignment */}
-            {userTier === 'Admin' && step === 'discover' && (
+            {userTier === 'Admin' && step === 'discover' && !scanning && (
               <div className="grid grid-cols-1 gap-2.5 rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-3 sm:grid-cols-2">
                 <div>
                   <label className="block text-[11px] font-medium text-[#26343A]">Assign To</label>
@@ -431,52 +435,96 @@ export const PairDevicePage: React.FC = () => {
               </div>
             )}
 
-            {/* Fluid 10-Second Radar Scanning Animation */}
+            {/* Big Fluid 10-Second Spinning Radar Scanning Section */}
             {scanning ? (
-              <div className="flex flex-col items-center justify-center rounded-lg border border-[#D4E2CF] bg-gradient-to-b from-[#F8FCF6] to-[#EFF8EB] px-4 py-6 text-center">
-                <div className="relative flex h-28 w-28 items-center justify-center">
-                  {/* Smooth staggered sonar rings */}
-                  {[0, 0.7, 1.4].map((delay) => (
+              <div className="flex min-h-[380px] flex-col items-center justify-center rounded-lg border border-[#D4E2CF] bg-gradient-to-b from-[#F8FCF6] to-[#EAF5E5] px-4 py-8 text-center sm:min-h-[440px]">
+                <div className="relative flex h-56 w-56 items-center justify-center sm:h-64 sm:w-64">
+                  {/* Concentric radar range rings */}
+                  <span className="absolute inset-0 rounded-full border border-[#B7D6AB]" />
+                  <span className="absolute inset-7 rounded-full border border-[#C6E0BC]" />
+                  <span className="absolute inset-14 rounded-full border border-[#D4E8CD]" />
+                  <span className="absolute inset-20 rounded-full border border-[#DFEFE0]" />
+
+                  {/* Subtle radar crosshairs */}
+                  <span className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[#CBE3C2]/80" />
+                  <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#CBE3C2]/80" />
+
+                  {/* Smooth staggered expanding sonar waves */}
+                  {[0, 0.75, 1.5].map((delay) => (
                     <motion.span
                       key={delay}
-                      initial={{ scale: 0.45, opacity: 0.65 }}
-                      animate={{ scale: 1.35, opacity: 0 }}
+                      initial={{ scale: 0.28, opacity: 0.65 }}
+                      animate={{ scale: 1.18, opacity: 0 }}
                       transition={{
-                        duration: 2.1,
+                        duration: 2.25,
                         repeat: Infinity,
                         delay,
                         ease: 'easeOut',
                       }}
-                      className="absolute inset-0 rounded-full border border-[#4E9B2A]/45 bg-[#4E9B2A]/10"
+                      className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#4E9B2A]/45 bg-[#4E9B2A]/10"
                     />
                   ))}
 
-                  {/* Rotating smooth conic radar sweep */}
+                  {/* Outer counter-rotating dashed orbital ring */}
                   <motion.div
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 2.4, repeat: Infinity, ease: 'linear' }}
-                    className="absolute inset-2 rounded-full"
-                    style={{
-                      background:
-                        'conic-gradient(from 0deg, rgba(78,155,42,0.38) 0deg, rgba(78,155,42,0.08) 70deg, transparent 130deg)',
-                    }}
+                    animate={{ rotate: -360 }}
+                    transition={{ duration: 9, repeat: Infinity, ease: 'linear' }}
+                    className="pointer-events-none absolute inset-1.5 rounded-full border border-dashed border-[#4E9B2A]/50"
                   />
 
-                  {/* Crisp center MotorOps M hub */}
+                  {/* Main fast-spinning radar sweep beam + visible leading arm */}
                   <motion.div
-                    animate={{ scale: [1, 1.06, 1] }}
-                    transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-                    className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/60 bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-lg font-extrabold tracking-tight text-white shadow-md"
+                    animate={{ rotate: 360 }}
+                    transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }}
+                    className="pointer-events-none absolute inset-0 rounded-full"
+                    style={{
+                      background:
+                        'conic-gradient(from 0deg, rgba(78,155,42,0.42) 0deg, rgba(78,155,42,0.12) 55deg, transparent 115deg)',
+                    }}
                   >
-                    M
+                    <div className="absolute left-1/2 top-0 h-1/2 w-[3px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#21570E] via-[#4E9B2A] to-transparent shadow-[0_0_8px_rgba(78,155,42,0.65)]" />
+                  </motion.div>
+
+                  {/* Discovered ESP devices appear on the radar as M icons */}
+                  {scannedAps.map((ap, idx) => {
+                    const angleRad = ((idx * 137.5 + 35) * Math.PI) / 180;
+                    const radiusPct = 36;
+                    const leftPct = 50 + radiusPct * Math.cos(angleRad);
+                    const topPct = 50 + radiusPct * Math.sin(angleRad);
+                    return (
+                      <motion.button
+                        key={ap.ssid}
+                        type="button"
+                        initial={{ scale: 0, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ type: 'spring', stiffness: 280, damping: 18 }}
+                        onClick={() => setConfirmPairAp(ap)}
+                        style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+                        title={`Tap to pair ${ap.ssid}`}
+                        className="group absolute z-20 -translate-x-1/2 -translate-y-1/2 focus:outline-none"
+                      >
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-white bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-sm font-extrabold text-white shadow-md transition-transform group-hover:scale-110">
+                          M
+                        </span>
+                      </motion.button>
+                    );
+                  })}
+
+                  {/* Clean Wi-Fi Scanner Hub Center (NO M icon here) */}
+                  <motion.div
+                    animate={{ scale: [1, 1.07, 1] }}
+                    transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+                    className="relative z-10 flex h-14 w-14 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-white shadow-lg"
+                  >
+                    <Wifi className="h-6 w-6" />
                   </motion.div>
                 </div>
 
-                <p className="mt-3 text-sm font-bold text-[#1E2B30]">
+                <p className="mt-5 text-base font-bold text-[#1E2B30]">
                   Scanning for Devices… {scanSecondsLeft}s
                 </p>
 
-                <div className="mt-2.5 h-1.5 w-48 overflow-hidden rounded-full bg-[#DCE9D7]">
+                <div className="mt-3 h-2 w-64 max-w-full overflow-hidden rounded-full bg-[#DCE9D7] sm:w-80">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[#2D6E15] to-[#5CA630] transition-[width] duration-75"
                     style={{ width: `${scanProgress}%` }}
@@ -484,21 +532,21 @@ export const PairDevicePage: React.FC = () => {
                 </div>
 
                 {scannedAps.length > 0 && (
-                  <div className="mt-4 w-full space-y-2 border-t border-[#DCE5DA] pt-3 text-left">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="mt-5 w-full max-w-xl border-t border-[#DCE5DA] pt-3 text-left">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       {scannedAps.map((ap) => (
                         <button
                           key={ap.ssid}
                           type="button"
                           onClick={() => setConfirmPairAp(ap)}
-                          className="flex items-center gap-2.5 rounded-lg border border-[#C8DFBD] bg-white px-3 py-2 text-left transition hover:border-[#4E9B2A] hover:shadow-xs"
+                          className="flex items-center gap-3 rounded-lg border border-[#C8DFBD] bg-white px-3 py-2.5 text-left shadow-xs transition hover:border-[#4E9B2A]"
                         >
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-sm font-extrabold text-white shadow-xs">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-sm font-extrabold text-white shadow-xs">
                             M
                           </span>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-xs font-bold text-[#1E2B30]">{ap.ssid}</p>
-                            <p className="text-[10.5px] text-[#55625C]">{ap.signalPct}% signal</p>
+                            <p className="text-[11px] text-[#55625C]">{ap.signalPct}%</p>
                           </div>
                         </button>
                       ))}
@@ -697,7 +745,11 @@ export const PairDevicePage: React.FC = () => {
         </section>
 
         {/* Right: Connected Devices on Router (STA + mDNS .local + MAC + Pin Function Assignment) */}
-        <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white lg:col-span-6">
+        <section
+          className={`overflow-hidden rounded-lg border border-[#D4E2CF] bg-white ${
+            scanning ? 'lg:col-span-12' : 'lg:col-span-6'
+          }`}
+        >
           <div className="gsv-section-head flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5">
             <div className="flex items-center gap-2">
               <Router className="h-4 w-4 text-[#2D6E15]" />
