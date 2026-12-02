@@ -463,14 +463,10 @@ export class WindowsWifiDriver implements WifiDriver {
         '[Windows.Devices.WiFi.WiFiAdapter, Windows.Devices.WiFi, ContentType=WindowsRuntime] | Out-Null; ' +
         '$adapters = AwaitOp ([Windows.Devices.WiFi.WiFiAdapter]::FindAllAdaptersAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.WiFi.WiFiAdapter]]); ' +
         '$a = $adapters | Select-Object -First 1; ' +
-        '$collected = @(); ' +
         'if ($a) { ' +
         'AwaitAct ($a.ScanAsync()); ' +
-        '$collected += $a.NetworkReport.AvailableNetworks; ' +
-        'Start-Sleep -Milliseconds 500; ' +
-        'AwaitAct ($a.ScanAsync()); ' +
-        '$collected += $a.NetworkReport.AvailableNetworks; ' +
-        '$collected | ForEach-Object { [pscustomobject]@{ ssid=$_.Ssid; bssid=$_.Bssid; rssi=$_.NetworkRssiInDecibelMilliwatts; freqKhz=$_.ChannelCenterFrequencyInKilohertz; auth=$_.SecuritySettings.NetworkAuthenticationType.ToString() } } | ConvertTo-Json -Compress }';
+        'Start-Sleep -Milliseconds 4500; ' +
+        '$a.NetworkReport.AvailableNetworks | ForEach-Object { [pscustomobject]@{ ssid=$_.Ssid; bssid=$_.Bssid; rssi=$_.NetworkRssiInDecibelMilliwatts; freqKhz=$_.ChannelCenterFrequencyInKilohertz; auth=$_.SecuritySettings.NetworkAuthenticationType.ToString() } } | ConvertTo-Json -Compress }';
       const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {
         timeout: 18000,
       });
@@ -525,7 +521,18 @@ export class WindowsWifiDriver implements WifiDriver {
       const mapped = liveList
         .map((raw) => buildScannedApEntry(raw, FILTER_BY_DEVICE_PREFIX_ONLY))
         .filter((x): x is ScannedApDevice => x !== null);
-      return finalizeScannedAps(mapped);
+
+      // Union with netsh BSS cache populated during the single active scan so every visible SSID appears
+      let netshExtra: ScannedApDevice[] = [];
+      try {
+        const { stdout } = await execFileAsync('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], {
+          timeout: 5000,
+        });
+        netshExtra = parseNetshNetworks(stdout);
+      } catch {
+        // ignore if netsh cache query fails when WinRT already returned networks
+      }
+      return finalizeScannedAps([...mapped, ...netshExtra]);
     }
 
     try {

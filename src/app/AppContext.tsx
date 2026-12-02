@@ -1167,7 +1167,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       wifiStatus: WifiInterfaceStatus;
       apDevices: ScannedApDevice[];
       pairedDevices: DiscoveredEspDevice[];
-    }>('/api/hardware/wifi-scan', { timeoutMs: 20000 });
+    }>('/api/hardware/wifi-scan', { timeoutMs: 25000 });
     setWifiStatus(res.wifiStatus);
     setScannedAps(res.apDevices);
     setDiscoveredEsps(res.pairedDevices);

@@ -51,6 +51,53 @@ const ROLE_OPTIONS = [
   { value: 'FLOW_SENSOR', label: 'Water Flow Sensor' },
 ];
 
+const NETWORK_GRADIENTS = [
+  'from-[#21570E] to-[#4E9B2A]',
+  'from-[#1E40AF] to-[#3B82F6]',
+  'from-[#0F766E] to-[#14B8A6]',
+  'from-[#B45309] to-[#F59E0B]',
+  'from-[#9D174D] to-[#EC4899]',
+  'from-[#5B21B6] to-[#8B5CF6]',
+  'from-[#9A3412] to-[#EA580C]',
+  'from-[#334155] to-[#64748B]',
+];
+
+function getNetworkLogoMeta(ssid: string): { letter: string; gradient: string } {
+  const clean = ssid.trim();
+  const firstAlnum = clean.match(/[A-Za-z0-9]/)?.[0]?.toUpperCase() ?? '?';
+  if (clean.toLowerCase().startsWith('kvip-varman')) {
+    return { letter: firstAlnum, gradient: NETWORK_GRADIENTS[0] };
+  }
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+  }
+  // Reserve index 0 for KVIP-VARMAN hardware nodes; distribute router/hotspot names across indices 1..7
+  const gradient = NETWORK_GRADIENTS[1 + (hash % (NETWORK_GRADIENTS.length - 1))];
+  return { letter: firstAlnum, gradient };
+}
+
+const DeviceLogoBadge: React.FC<{
+  ssid: string;
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+}> = ({ ssid, size = 'md', className = '' }) => {
+  const { letter, gradient } = getNetworkLogoMeta(ssid);
+  const sizeClasses =
+    size === 'sm'
+      ? 'h-10 w-10 text-sm'
+      : size === 'lg'
+        ? 'h-12 w-12 text-lg'
+        : 'h-11 w-11 text-base';
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${gradient} font-extrabold text-white shadow-sm ${sizeClasses} ${className}`}
+    >
+      {letter}
+    </span>
+  );
+};
+
 export const PairDevicePage: React.FC = () => {
   const {
     currentUser,
@@ -83,14 +130,14 @@ export const PairDevicePage: React.FC = () => {
   );
   const [targetHouseId, setTargetHouseId] = useState(currentUser?.assignedHouseId || '');
 
-  // Flow states: Permission confirm (only if Wi-Fi off) -> 12s Radar scanning -> M icon confirm -> AP Paired -> Router config -> Completed
-  const SCAN_DURATION_MS = 12000;
+  // Flow states: Permission confirm (only if Wi-Fi off) -> 15s Radar scanning -> Device icon confirm -> AP Paired -> Router config -> Completed
+  const SCAN_DURATION_MS = 15000;
   const [wifiConfirmOpen, setWifiConfirmOpen] = useState(false);
   const [checkingWifi, setCheckingWifi] = useState(false);
   const [enablingWifi, setEnablingWifi] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
-  const [scanSecondsLeft, setScanSecondsLeft] = useState(12);
+  const [scanSecondsLeft, setScanSecondsLeft] = useState(15);
   const [confirmPairAp, setConfirmPairAp] = useState<ScannedApDevice | null>(null);
   const [step, setStep] = useState<ProvisionStep>('discover');
   const [pairingBusy, setPairingBusy] = useState(false);
@@ -171,7 +218,7 @@ export const PairDevicePage: React.FC = () => {
   const runDeviceScan = async () => {
     setScanning(true);
     setScanProgress(0);
-    setScanSecondsLeft(12);
+    setScanSecondsLeft(15);
     setStep('discover');
 
     const startedAt = Date.now();
@@ -440,7 +487,7 @@ export const PairDevicePage: React.FC = () => {
             <InfoTip
               align="right"
               title="Pairing Help"
-              content="Tap Scan Devices, allow Wi-Fi access, select your M device icon to pair, then choose your Wi-Fi router."
+              content="Tap Scan Devices, tap your device icon to pair, then choose your Wi-Fi router."
             />
           </div>
 
@@ -540,7 +587,7 @@ export const PairDevicePage: React.FC = () => {
                     <div className="absolute left-1/2 top-0 h-1/2 w-[3.5px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#21570E] via-[#4E9B2A] to-transparent shadow-[0_0_10px_rgba(45,110,21,0.75)]" />
                   </div>
 
-                  {/* Discovered ESP devices appear on the radar as M icons */}
+                  {/* Discovered devices appear on the radar with network-specific badges */}
                   {scannedAps.map((ap, idx) => {
                     const angleRad = ((idx * 137.5 + 35) * Math.PI) / 180;
                     const radiusPct = 36;
@@ -558,9 +605,11 @@ export const PairDevicePage: React.FC = () => {
                         title={`Tap to pair ${ap.ssid}`}
                         className="group absolute z-20 -translate-x-1/2 -translate-y-1/2 focus:outline-none"
                       >
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-white bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-sm font-extrabold text-white shadow-md transition-transform group-hover:scale-110">
-                          M
-                        </span>
+                        <DeviceLogoBadge
+                          ssid={ap.ssid}
+                          size="sm"
+                          className="border-2 border-white shadow-md transition-transform group-hover:scale-110"
+                        />
                       </motion.button>
                     );
                   })}
@@ -596,9 +645,7 @@ export const PairDevicePage: React.FC = () => {
                           onClick={() => setConfirmPairAp(ap)}
                           className="flex items-center gap-3 rounded-lg border border-[#C8DFBD] bg-white px-3 py-2.5 text-left shadow-xs transition hover:border-[#4E9B2A]"
                         >
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-sm font-extrabold text-white shadow-xs">
-                            M
-                          </span>
+                          <DeviceLogoBadge ssid={ap.ssid} size="sm" />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-xs font-bold text-[#1E2B30]">{ap.ssid}</p>
                             <p className="text-[11px] text-[#55625C]">{ap.signalPct}%</p>
@@ -780,9 +827,11 @@ export const PairDevicePage: React.FC = () => {
                         onClick={() => setConfirmPairAp(ap)}
                         className="group flex items-center gap-3 rounded-lg border border-[#D4E2CF] bg-white p-3 text-left shadow-xs transition hover:border-[#4E9B2A] hover:bg-[#F8FCF6]"
                       >
-                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-base font-extrabold text-white shadow-sm transition-transform group-hover:scale-105">
-                          M
-                        </span>
+                        <DeviceLogoBadge
+                          ssid={ap.ssid}
+                          size="md"
+                          className="transition-transform group-hover:scale-105"
+                        />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-bold text-[#1E2B30]">{ap.ssid}</p>
                           <div className="mt-0.5 flex items-center gap-1.5">
@@ -966,9 +1015,7 @@ export const PairDevicePage: React.FC = () => {
       >
         {confirmPairAp && (
           <div className="flex items-center gap-3 rounded-lg border border-[#D4E2CF] bg-[#F8FCF6] p-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#21570E] to-[#4E9B2A] text-lg font-extrabold text-white shadow-sm">
-              M
-            </span>
+            <DeviceLogoBadge ssid={confirmPairAp.ssid} size="lg" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold text-[#1E2B30]">{confirmPairAp.ssid}</p>
               <p className="mt-0.5 text-xs text-[#55625C]">
@@ -1024,8 +1071,8 @@ export const PairDevicePage: React.FC = () => {
               <li>
                 <span className="font-semibold text-[#1E2B30]">2. Scan &amp; pair:</span>{' '}
                 Click <strong className="text-[#1E2B30]">Scan Devices</strong> (turn Wi-Fi on if
-                prompted), tap the <strong className="text-[#1E2B30]">M</strong> icon for your
-                device, and click <strong className="text-[#1E2B30]">Pair</strong>.
+                prompted), tap your device icon, and click{' '}
+                <strong className="text-[#1E2B30]">Pair</strong>.
               </li>
               <li>
                 <span className="font-semibold text-[#1E2B30]">3. Enter Wi-Fi details:</span>{' '}
