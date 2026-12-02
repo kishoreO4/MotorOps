@@ -120,6 +120,12 @@ interface AppContextValue {
   assignUserHouse: (systemId: string, houseId: string) => Promise<void>;
   toggleHouseSupply: (systemId: string, houseId: string, drawingWater: boolean) => Promise<void>;
   scanForEsps: () => Promise<DiscoveredEspDevice[]>;
+  enableWifiRadio: () => Promise<{
+    enabled: boolean;
+    message: string;
+    openedSettings?: boolean;
+    status: WifiInterfaceStatus;
+  }>;
   scanWifiDevices: () => Promise<{
     wifiStatus: WifiInterfaceStatus;
     apDevices: ScannedApDevice[];
@@ -1132,6 +1138,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return res.devices;
   }, []);
 
+  const enableWifiRadio = useCallback(async () => {
+    const res = await apiRequest<{
+      enabled: boolean;
+      message: string;
+      openedSettings?: boolean;
+      status: WifiInterfaceStatus;
+    }>('/api/hardware/wifi-enable', { method: 'POST', timeoutMs: 12000 });
+    setWifiStatus(res.status);
+    return res;
+  }, []);
+
   const scanWifiDevices = useCallback(async () => {
     const res = await apiRequest<{
       wifiStatus: WifiInterfaceStatus;
@@ -1814,6 +1831,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     assignUserHouse,
     toggleHouseSupply,
     scanForEsps,
+    enableWifiRadio,
     scanWifiDevices,
     pairWifiDevice,
     provisionWifiRouter,

@@ -47,7 +47,7 @@ export interface RouterNetworkSummary {
 
 export interface WifiDriver {
   getWifiStatus(serverPort: number): Promise<WifiInterfaceStatus>;
-  ensureWifiEnabled(): Promise<{ enabled: boolean; message: string }>;
+  ensureWifiEnabled(): Promise<{ enabled: boolean; message: string; openedSettings?: boolean }>;
   scanMotorOpsAps(): Promise<ScannedApDevice[]>;
   scanRouterNetworks?: () => Promise<RouterNetworkSummary[]>;
   resolveMdnsHost?: (mdnsHost: string) => Promise<string | null>;
@@ -280,7 +280,11 @@ export class WindowsWifiDriver implements WifiDriver {
     }
   }
 
-  public async ensureWifiEnabled(): Promise<{ enabled: boolean; message: string }> {
+  public async ensureWifiEnabled(): Promise<{
+    enabled: boolean;
+    message: string;
+    openedSettings?: boolean;
+  }> {
     const status = await this.getWifiStatus(4000);
     if (!status.supported) {
       return {
@@ -296,26 +300,56 @@ export class WindowsWifiDriver implements WifiDriver {
         timeout: 6000,
       });
     } catch {
-      // ignore — try WinRT Radio fallback
+      // ignore — try WinRT Radio SetStateAsync fallback
     }
     try {
       const psScript =
-        "Add-Type -AssemblyName System.Runtime.WindowsRuntime; " +
-        "$null = [Windows.Devices.Radios.Radio, Windows.System, ContentType=WindowsRuntime]; " +
-        "$op = [Windows.Devices.Radios.Radio]::GetRadiosAsync(); " +
-        "Start-Sleep -Milliseconds 400";
+        'Add-Type -AssemblyName System.Runtime.WindowsRuntime; ' +
+        "$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; " +
+        'function Await($WinRtTask, $ResultType) { ' +
+        '$asTask = $asTaskGeneric.MakeGenericMethod($ResultType); ' +
+        '$netTask = $asTask.Invoke($null, @($WinRtTask)); ' +
+        '$netTask.Wait(-1) | Out-Null; $netTask.Result }; ' +
+        '[Windows.Devices.Radios.Radio, Windows.System, ContentType=WindowsRuntime] | Out-Null; ' +
+        '[Windows.Devices.Radios.RadioState, Windows.System, ContentType=WindowsRuntime] | Out-Null; ' +
+        '$radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]]); ' +
+        "$wifi = $radios | Where-Object { $_.Kind -eq 'WiFi' } | Select-Object -First 1; " +
+        "if ($wifi -and $wifi.State -ne 'On') { " +
+        "Await ($wifi.SetStateAsync([Windows.Devices.Radios.RadioState]::On)) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null; " +
+        'Start-Sleep -Milliseconds 1200 }';
       await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {
-        timeout: 6000,
+        timeout: 9000,
       });
     } catch {
       // ignore if WinRT radio API unavailable
     }
+
     const after = await this.getWifiStatus(4000);
+    if (after.radioOn) {
+      return {
+        enabled: true,
+        message: `Wi-Fi adapter "${after.interfaceName}" enabled.`,
+      };
+    }
+
+    let openedSettings = false;
+    if (this.isWin) {
+      try {
+        await execFileAsync('powershell.exe', ['-NoProfile', '-Command', "Start-Process 'ms-settings:network-wifi'"], {
+          timeout: 4000,
+        });
+        openedSettings = true;
+      } catch {
+        // ignore settings launch error
+      }
+    }
+
     return {
-      enabled: after.radioOn,
-      message: after.radioOn
-        ? `Wi-Fi adapter "${after.interfaceName}" enabled.`
-        : 'Please turn on your laptop Wi-Fi switch in Windows Settings and try again.',
+      enabled: false,
+      openedSettings,
+      message: openedSettings
+        ? 'Opened Windows Wi-Fi Settings — turn Wi-Fi ON and tap Scan Devices again.'
+        : 'Please turn on your device Wi-Fi and try again.',
     };
   }
 
