@@ -451,39 +451,26 @@ export const PairDevicePage: React.FC = () => {
 
                   {/* Smooth staggered expanding sonar waves */}
                   {[0, 0.75, 1.5].map((delay) => (
-                    <motion.span
+                    <span
                       key={delay}
-                      initial={{ scale: 0.28, opacity: 0.65 }}
-                      animate={{ scale: 1.18, opacity: 0 }}
-                      transition={{
-                        duration: 2.25,
-                        repeat: Infinity,
-                        delay,
-                        ease: 'easeOut',
-                      }}
-                      className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#4E9B2A]/45 bg-[#4E9B2A]/10"
+                      style={{ animationDelay: `${delay}s` }}
+                      className="animate-radar-wave pointer-events-none absolute inset-0 rounded-full border-2 border-[#4E9B2A]/45 bg-[#4E9B2A]/10"
                     />
                   ))}
 
                   {/* Outer counter-rotating dashed orbital ring */}
-                  <motion.div
-                    animate={{ rotate: -360 }}
-                    transition={{ duration: 9, repeat: Infinity, ease: 'linear' }}
-                    className="pointer-events-none absolute inset-1.5 rounded-full border border-dashed border-[#4E9B2A]/50"
-                  />
+                  <div className="animate-radar-orbit pointer-events-none absolute inset-1.5 rounded-full border border-dashed border-[#4E9B2A]/50" />
 
-                  {/* Main fast-spinning radar sweep beam + visible leading arm */}
-                  <motion.div
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }}
-                    className="pointer-events-none absolute inset-0 rounded-full"
+                  {/* Main clockwise-spinning radar sweep beam trailing behind the green arm */}
+                  <div
+                    className="animate-radar-sweep pointer-events-none absolute inset-0 rounded-full"
                     style={{
                       background:
-                        'conic-gradient(from 0deg, rgba(78,155,42,0.42) 0deg, rgba(78,155,42,0.12) 55deg, transparent 115deg)',
+                        'conic-gradient(from 0deg, transparent 245deg, rgba(78,155,42,0.12) 305deg, rgba(78,155,42,0.46) 360deg)',
                     }}
                   >
-                    <div className="absolute left-1/2 top-0 h-1/2 w-[3px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#21570E] via-[#4E9B2A] to-transparent shadow-[0_0_8px_rgba(78,155,42,0.65)]" />
-                  </motion.div>
+                    <div className="absolute left-1/2 top-0 h-1/2 w-[3.5px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#21570E] via-[#4E9B2A] to-transparent shadow-[0_0_10px_rgba(45,110,21,0.75)]" />
+                  </div>
 
                   {/* Discovered ESP devices appear on the radar as M icons */}
                   {scannedAps.map((ap, idx) => {

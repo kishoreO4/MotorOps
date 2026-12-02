@@ -106,6 +106,26 @@ select.gsv-select::picker-icon {
   }
 }
 
+@keyframes spin-counter {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes radar-pulse-ring {
+  0% {
+    transform: scale(0.28);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
 .animate-wave-drift {
   animation: wave-drift-slow 5.5s linear infinite;
 }
@@ -113,6 +133,24 @@ select.gsv-select::picker-icon {
 .animate-impeller {
   transform-origin: center;
   animation: spin-impeller 2s linear infinite;
+}
+
+.animate-radar-sweep {
+  transform-origin: center;
+  will-change: transform;
+  animation: spin-impeller 1.8s linear infinite;
+}
+
+.animate-radar-orbit {
+  transform-origin: center;
+  will-change: transform;
+  animation: spin-counter 9s linear infinite;
+}
+
+.animate-radar-wave {
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: radar-pulse-ring 2.25s ease-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
