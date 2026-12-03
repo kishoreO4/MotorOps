@@ -63,6 +63,7 @@ export const LiveOperationsPage: React.FC = () => {
   const [valveLogFilter, setValveLogFilter] = useState<'ALL' | 'VLV-101' | 'VLV-102' | 'VLV-103'>(
     'ALL'
   );
+  const [showAllValveLogs, setShowAllValveLogs] = useState(false);
   const [controlFormError, setControlFormError] = useState('');
   const [controlDraft, setControlDraft] = useState<{
     systemId: string;
@@ -1175,35 +1176,39 @@ export const LiveOperationsPage: React.FC = () => {
       </div>
       )}
 
-      {/* Valve Operations & Full Telemetry Snapshot Log */}
+      {/* Simple Recent Valve Activity List */}
       {!hidden.valveSnapshotLog && (
       <section className="rounded-lg border border-[#D4E2CF] bg-white">
         <div className="gsv-section-head flex flex-wrap items-center justify-between gap-3 rounded-t-[7px] px-4 py-3">
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-[#4E9B2A]" />
             <h2 className="gsv-heading">
-              Valve Snapshot Log
+              Recent Valve Activity
             </h2>
-            <InfoTip
-              title="Valve Event Snapshots"
-              content="Records tank levels, voltage, current, power, pump state, and all valve states at the exact moment a valve is toggled."
-            />
+            <Badge tone="neutral">{filteredValveLogs.length}</Badge>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-md border border-[#E3E9E4] bg-[#F6F8F6] p-0.5">
-              {(['ALL', 'VLV-101', 'VLV-102', 'VLV-103'] as const).map((tag) => (
+              {(
+                [
+                  { id: 'ALL', label: 'All' },
+                  { id: 'VLV-101', label: 'Suction' },
+                  { id: 'VLV-102', label: 'Transfer' },
+                  { id: 'VLV-103', label: 'Outlet' },
+                ] as const
+              ).map((tab) => (
                 <button
-                  key={tag}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setValveLogFilter(tag)}
-                  className={`rounded px-2 py-1 font-mono text-[10.5px] font-medium transition-colors ${
-                    valveLogFilter === tag
+                  onClick={() => setValveLogFilter(tab.id)}
+                  className={`cursor-pointer rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    valveLogFilter === tab.id
                       ? 'bg-white text-[#26343A] shadow-xs'
                       : 'text-[#74817B] hover:text-[#26343A]'
                   }`}
                 >
-                  {tag}
+                  {tab.label}
                 </button>
               ))}
             </div>
@@ -1229,122 +1234,57 @@ export const LiveOperationsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-[#FAFBF9]/50 p-3.5 sm:p-4">
+        <div className="p-3 sm:p-4">
           {filteredValveLogs.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-white px-4 py-8 text-center text-xs text-[#74817B]">
-              No valve events recorded yet. Click any valve on the SCADA diagram above to capture an
-              open/close snapshot.
+            <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-[#FAFBF9] px-4 py-6 text-center text-xs text-[#74817B]">
+              No valve changes yet. Opening or closing a valve will appear here.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredValveLogs.map((entry) => (
-                <article
-                  key={entry.id}
-                  className="flex flex-col justify-between gap-2.5 rounded-lg border border-[#D4E2CF] bg-white p-3.5 shadow-xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs font-semibold text-[#26343A]">
-                          {entry.valveTag}
-                        </span>
-                        <Badge tone={entry.action === 'OPENED' ? 'green' : 'red'} dot>
-                          {entry.action}
-                        </Badge>
-                      </div>
-                      <p className="mt-0.5 truncate text-[11px] text-[#74817B]">
-                        {entry.valveLabel} ({entry.previousState} → {entry.nextState})
-                      </p>
+            <div className="divide-y divide-[#EEF2EE] rounded-lg border border-[#DCE5DA] bg-[#FAFBF9]/60">
+              {(showAllValveLogs ? filteredValveLogs : filteredValveLogs.slice(0, 5)).map((entry) => {
+                const friendlyValve =
+                  entry.valveTag === 'VLV-101'
+                    ? 'Suction Valve'
+                    : entry.valveTag === 'VLV-102'
+                      ? 'Transfer Valve'
+                      : entry.valveTag === 'VLV-103'
+                        ? 'Outlet Valve'
+                        : entry.valveLabel;
+                const isOpened = entry.action === 'OPENED';
+                return (
+                  <div
+                    key={entry.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Badge tone={isOpened ? 'green' : 'red'} dot>
+                        {isOpened ? 'Opened' : 'Closed'}
+                      </Badge>
+                      <span className="font-semibold text-[#1E2B30]">{friendlyValve}</span>
                     </div>
-                    <div className="shrink-0 text-right font-mono">
-                      <p className="text-[11px] font-semibold tabular-nums text-[#26343A]">
+                    <div className="flex items-center gap-2 text-[11px] text-[#74817B]">
+                      <span>{entry.operatorId}</span>
+                      <span>·</span>
+                      <span className="font-mono tabular-nums text-[#26343A]">
                         {entry.timestamp}
-                      </p>
-                      <p className="text-[10px] text-[#74817B]">{entry.operatorId}</p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 rounded-md border border-[#E7EFE4] bg-[#FAFBF9] p-2 font-mono text-[11px]">
-                    <div>
-                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
-                        Tanks 101/102
-                      </span>
-                      <span className="font-semibold tabular-nums text-[#26343A]">
-                        {entry.snapshot.sourceLevelPct.toFixed(0)}% /{' '}
-                        {entry.snapshot.destLevelPct.toFixed(0)}%
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
-                        V / A
-                      </span>
-                      <span className="font-semibold tabular-nums text-[#26343A]">
-                        {entry.snapshot.voltageV}V ·{' '}
-                        <span className="text-[#B04B20]">
-                          {entry.snapshot.currentA.toFixed(1)}A
-                        </span>
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-[9.5px] uppercase tracking-wider text-[#74817B]">
-                        Power (PF)
-                      </span>
-                      <span className="font-semibold tabular-nums text-[#26343A]">
-                        {entry.snapshot.powerKw.toFixed(2)} kW
-                      </span>
-                      <span className="block text-[10px] text-[#74817B]">
-                        PF {entry.snapshot.powerFactor.toFixed(2)}
                       </span>
                     </div>
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF2EE] pt-2 font-mono text-[10.5px]">
-                    <div>
-                      <span
-                        className={`font-semibold ${
-                          entry.snapshot.pumpState === 'RUNNING'
-                            ? 'text-[#3C7B1F]'
-                            : 'text-[#D1602D]'
-                        }`}
-                      >
-                        {entry.snapshot.pumpState}
-                      </span>
-                      <span className="text-[#74817B]"> · {entry.snapshot.operatingMode}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={
-                          entry.snapshot.suctionValve === 'OPEN'
-                            ? 'text-[#3C7B1F]'
-                            : 'text-[#C82820]'
-                        }
-                      >
-                        101:{entry.snapshot.suctionValve === 'OPEN' ? 'OPEN' : 'CLS'}
-                      </span>
-                      <span className="text-[#B6C4BC]">·</span>
-                      <span
-                        className={
-                          entry.snapshot.dischargeValve === 'OPEN'
-                            ? 'text-[#3C7B1F]'
-                            : 'text-[#C82820]'
-                        }
-                      >
-                        102:{entry.snapshot.dischargeValve === 'OPEN' ? 'OPEN' : 'CLS'}
-                      </span>
-                      <span className="text-[#B6C4BC]">·</span>
-                      <span
-                        className={
-                          entry.snapshot.outletValve === 'OPEN'
-                            ? 'text-[#3C7B1F]'
-                            : 'text-[#C82820]'
-                        }
-                      >
-                        103:{entry.snapshot.outletValve === 'OPEN' ? 'OPEN' : 'CLS'}
-                      </span>
-                    </div>
-                  </div>
-                </article>
-              ))}
+                );
+              })}
+              {filteredValveLogs.length > 5 && (
+                <div className="flex justify-center bg-white px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllValveLogs((v) => !v)}
+                    className="cursor-pointer text-xs font-semibold text-[#3C7B1F] hover:underline"
+                  >
+                    {showAllValveLogs
+                      ? 'Show fewer'
+                      : `Show all ${filteredValveLogs.length} events`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
