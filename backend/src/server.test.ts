@@ -96,7 +96,10 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     await store.init();
 
     mockWifi = createMockWifiDriver();
-    const { server, stopTimers } = createMotorOpsServer(store, mockWifi);
+    const { server, stopTimers } = createMotorOpsServer(store, mockWifi, {
+      otaDir: path.join(tmpDir, 'ota'),
+      cloudQueueFile: path.join(tmpDir, 'cloud-queue.json'),
+    });
     await new Promise<void>((resolve) => {
       server.listen(0, '127.0.0.1', () => resolve());
     });
@@ -705,5 +708,64 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       body: JSON.stringify({ voltageLower: 260, voltageUpper: 220 }),
     });
     assert.equal(badProt.status, 400);
+  });
+
+  it('exposes Universal Board HAL, DB status, and OTA capabilities/deploy guards in Node backend', async () => {
+    const boardsRes = await fetch(`${baseUrl}/api/hal/boards`);
+    assert.equal(boardsRes.status, 200);
+    const boardsBody = (await boardsRes.json()) as { boards: Array<{ boardId: string; nativeOtaSupported: boolean }> };
+    const ids = new Set(boardsBody.boards.map((b) => b.boardId));
+    assert.ok(ids.has('ESP32'));
+    assert.ok(ids.has('ESP8266'));
+    assert.ok(ids.has('ARDUINO_UNO'));
+    assert.ok(ids.has('ARDUINO_MEGA'));
+    assert.ok(ids.has('ARDUINO_NANO'));
+
+    const unoCap = await fetch(`${baseUrl}/api/ota/capabilities/ARDUINO_UNO`);
+    assert.equal(unoCap.status, 200);
+    const unoBody = (await unoCap.json()) as { nativeOtaSupported: boolean; requiresExternalModule: boolean };
+    assert.equal(unoBody.nativeOtaSupported, false);
+    assert.equal(unoBody.requiresExternalModule, true);
+
+    const dbRes = await fetch(`${baseUrl}/api/db/status`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(dbRes.status, 200);
+    const dbBody = (await dbRes.json()) as { primaryProvider: string; adapters: unknown[] };
+    assert.equal(dbBody.primaryProvider, 'local');
+    assert.ok(Array.isArray(dbBody.adapters));
+
+    const payload = Buffer.from('ESP32_FIRMWARE_BIN_DATA');
+    const relRes = await fetch(`${baseUrl}/api/ota/releases`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        boardType: 'ESP32',
+        version: '3.0.1',
+        filename: 'esp32_v301.bin',
+        binaryBase64: payload.toString('base64'),
+      }),
+    });
+    assert.equal(relRes.status, 201);
+    const relBody = (await relRes.json()) as { release: { releaseId: string } };
+
+    const depRes = await fetch(`${baseUrl}/api/ota/devices/MOD-ESP-99/deploy`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ releaseId: relBody.release.releaseId, boardType: 'ESP32' }),
+    });
+    assert.equal(depRes.status, 200);
+    const depBody = (await depRes.json()) as { job: { jobId: string; status: string } };
+    assert.equal(depBody.job.status, 'QUEUED');
+
+    const dlRes = await fetch(`${baseUrl}/api/ota/download/${relBody.release.releaseId}`);
+    assert.equal(dlRes.status, 200);
+    assert.equal(Buffer.from(await dlRes.arrayBuffer()).toString('utf8'), 'ESP32_FIRMWARE_BIN_DATA');
   });
 });

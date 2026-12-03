@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Camera, Globe, RotateCcw, Save, Trash2, User } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { getApiBaseUrl, setApiBaseUrlOverride } from '../services/apiClient';
@@ -55,7 +56,19 @@ export const SettingsPage: React.FC = () => {
     pushToast,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<SettingsSection>('Profile');
+  const [searchParams] = useSearchParams();
+  const sections: SettingsSection[] = [
+    'Profile',
+    'General',
+    'Appearance',
+    'Equipment',
+    'Notifications',
+    'Integrations',
+  ];
+  const rawTab = searchParams.get('tab');
+  const activeTab: SettingsSection = sections.includes(rawTab as SettingsSection)
+    ? (rawTab as SettingsSection)
+    : 'Profile';
   const [profileName, setProfileName] = useState(() => currentUser?.username ?? '');
   const [profileAvatar, setProfileAvatar] = useState<string | null>(
     () => currentUser?.avatarUrl ?? null
@@ -81,15 +94,6 @@ export const SettingsPage: React.FC = () => {
       return updater(current);
     });
   };
-
-  const sections: SettingsSection[] = [
-    'Profile',
-    'General',
-    'Appearance',
-    'Equipment',
-    'Notifications',
-    'Integrations',
-  ];
 
   const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -151,11 +155,11 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
-        eyebrow="Preferences"
+        eyebrow={`Preferences · ${activeTab}`}
         title="Settings"
         subtitle="Profile, workspace defaults, guardrails, and backend endpoint."
         infoTitle="Account & Persistence"
-        infoText="Update your display name and profile picture in Profile, or tune thresholds and endpoint settings across the workspace."
+        infoText="Expand Settings in the left navigation bar to switch between Profile, General, Appearance, Equipment, Notifications, and Integrations."
         right={
           <Badge tone={backendStatus === 'connected' ? 'green' : 'neutral'} dot>
             {backendStatus === 'connected' ? 'Synced' : 'Local'}
@@ -163,32 +167,11 @@ export const SettingsPage: React.FC = () => {
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-4">
-        {/* Section Tabs */}
-        <aside className="lg:col-span-3">
-          <nav className="grid grid-cols-2 gap-1 rounded-lg border border-[#E3E9E4] bg-white p-1.5 sm:grid-cols-3 lg:grid-cols-1">
-            {sections.map((section) => (
-              <button
-                key={section}
-                type="button"
-                onClick={() => setActiveTab(section)}
-                className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs font-medium transition-colors ${
-                  activeTab === section
-                    ? 'bg-[#EAF4E4] text-[#26343A]'
-                    : 'text-[#55625C] hover:bg-[#F6F8F6] hover:text-[#26343A]'
-                }`}
-              >
-                {section}
-              </button>
-            ))}
-          </nav>
-        </aside>
-
-        {/* Active Settings Form */}
-        <form
-          onSubmit={handleSave}
-          className="rounded-lg border border-[#D4E2CF] bg-white p-3.5 sm:p-4 lg:col-span-9"
-        >
+      {/* Active Settings Form */}
+      <form
+        onSubmit={handleSave}
+        className="rounded-lg border border-[#D4E2CF] bg-white p-3.5 sm:p-4"
+      >
           {activeTab === 'Profile' && (
             <div className="space-y-3.5">
               <div className="gsv-section-head -mx-3.5 -mt-3.5 mb-3 rounded-t-[7px] px-4 py-2.5 sm:-mx-4 sm:-mt-4">
@@ -603,8 +586,7 @@ export const SettingsPage: React.FC = () => {
                 : 'Save Settings'}
             </Button>
           </div>
-        </form>
-      </div>
+      </form>
     </div>
   );
 };

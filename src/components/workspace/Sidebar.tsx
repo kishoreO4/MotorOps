@@ -10,14 +10,19 @@ import {
   Clock,
   Cpu,
   Droplets,
+  Globe,
   Home,
   LogOut,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Settings,
   ShieldAlert,
+  Sliders,
+  User,
   Wifi,
+  Wrench,
   Zap,
   Check,
 } from 'lucide-react';
@@ -61,11 +66,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   const [facilityMenuOpen, setFacilityMenuOpen] = useState(false);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
-  const [homeMenuOpen, setHomeMenuOpen] = useState<boolean>(true);
+  const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({
+    '/': true,
+    '/settings': false,
+  });
   const activeFacility = facilities.find((f) => f.id === selectedSystemId) ?? facilities[0] ?? null;
 
   const activeAlarmCount = alarms.filter((a) => a.status === 'Active').length;
   const disabledSections = modConfig.disabledSections;
+
+  const isChildRouteActive = (toHref: string) => {
+    if (toHref.includes('?')) {
+      const normalizedSearch =
+        location.search || (location.pathname === '/settings' ? '?tab=Profile' : '');
+      return `${location.pathname}${normalizedSearch}` === toHref;
+    }
+    return location.pathname === toHref || location.pathname.startsWith(`${toHref}/`);
+  };
 
   const rawNavGroups: { title: string; items: NavItem[] }[] = [
     {
@@ -96,7 +113,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     {
       title: 'Setting',
       items: [
-        { to: '/settings', label: 'Settings', icon: Settings },
+        {
+          to: '/settings',
+          label: 'Settings',
+          icon: Settings,
+          children: [
+            { to: '/settings?tab=Profile', label: 'Profile', icon: User },
+            { to: '/settings?tab=General', label: 'General', icon: Sliders },
+            { to: '/settings?tab=Appearance', label: 'Appearance', icon: Palette },
+            { to: '/settings?tab=Equipment', label: 'Equipment', icon: Wrench },
+            { to: '/settings?tab=Notifications', label: 'Notifications', icon: Bell },
+            { to: '/settings?tab=Integrations', label: 'Integrations', icon: Globe },
+          ],
+        },
       ],
     },
     {
@@ -272,16 +301,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   const Icon = item.icon;
                   const hasChildren = Boolean(item.children && item.children.length > 0);
                   const childActive = Boolean(
-                    hasChildren &&
-                      item.children!.some(
-                        (child) =>
-                          location.pathname === child.to ||
-                          location.pathname.startsWith(`${child.to}/`)
-                      )
+                    hasChildren && item.children!.some((child) => isChildRouteActive(child.to))
                   );
 
                   if (hasChildren) {
                     const isExactRoot = location.pathname === item.to;
+                    const isMenuOpen = Boolean(expandedMenus[item.to]);
+                    const toggleMenu = () =>
+                      setExpandedMenus((prev) => ({ ...prev, [item.to]: !prev[item.to] }));
                     return (
                       <div key={item.to} className="space-y-1">
                         <div
@@ -300,15 +327,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                             end
                             onClick={() => {
                               if (isExactRoot) {
-                                setHomeMenuOpen((v) => !v);
+                                toggleMenu();
                               } else {
-                                setHomeMenuOpen(true);
+                                setExpandedMenus((prev) => ({ ...prev, [item.to]: true }));
                               }
                               if (isMobile) onCloseMobile();
                             }}
-                            title={
-                              collapsed ? `${item.label} (Overview, Projects & Equipment)` : undefined
-                            }
+                            title={collapsed ? item.label : undefined}
                             className="flex flex-1 items-center gap-2.5 min-w-0"
                           >
                             <Icon
@@ -326,18 +351,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                             <button
                               type="button"
                               aria-label={
-                                homeMenuOpen ? 'Collapse Home sections' : 'Expand Home sections'
+                                isMenuOpen
+                                  ? `Collapse ${item.label} sections`
+                                  : `Expand ${item.label} sections`
                               }
-                              aria-expanded={homeMenuOpen}
+                              aria-expanded={isMenuOpen}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setHomeMenuOpen((v) => !v);
+                                toggleMenu();
                               }}
                               className="rounded p-0.5 text-[#6B7872] transition-colors hover:bg-[#D5E6CE] hover:text-[#26343A]"
                             >
                               <ChevronDown
                                 className={`h-3.5 w-3.5 transition-transform duration-150 ${
-                                  homeMenuOpen ? 'rotate-180' : ''
+                                  isMenuOpen ? 'rotate-180' : ''
                                 }`}
                               />
                             </button>
@@ -345,7 +372,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                         </div>
 
                         <AnimatePresence initial={false}>
-                          {homeMenuOpen && !collapsed && (
+                          {isMenuOpen && !collapsed && (
                             <motion.div
                               initial={{ opacity: 0, height: 0 }}
                               animate={{ opacity: 1, height: 'auto' }}
@@ -356,31 +383,26 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                               <div className="space-y-0.5 border-l-2 border-[#C8DFBD] pl-2 py-0.5">
                                 {item.children!.map((child) => {
                                   const ChildIcon = child.icon;
+                                  const activeChild = isChildRouteActive(child.to);
                                   return (
                                     <NavLink
                                       key={child.to}
                                       to={child.to}
                                       onClick={isMobile ? onCloseMobile : undefined}
-                                      className={({ isActive }) =>
-                                        `group flex items-center gap-2 rounded-md border px-2 py-1.5 text-[12.5px] transition-colors duration-150 ${
-                                          isActive
-                                            ? 'bg-[#EAF4E4] text-[#26343A] font-semibold border-[#C8DFBD] shadow-[inset_3px_0_0_#4E9B2A]'
-                                            : 'border-transparent text-[#4F5D57] hover:bg-[#E4ECE2] hover:text-[#26343A]'
-                                        }`
-                                      }
+                                      className={`group flex items-center gap-2 rounded-md border px-2 py-1.5 text-[12.5px] transition-colors duration-150 ${
+                                        activeChild
+                                          ? 'bg-[#EAF4E4] text-[#26343A] font-semibold border-[#C8DFBD] shadow-[inset_3px_0_0_#4E9B2A]'
+                                          : 'border-transparent text-[#4F5D57] hover:bg-[#E4ECE2] hover:text-[#26343A]'
+                                      }`}
                                     >
-                                      {({ isActive }) => (
-                                        <>
-                                          <ChildIcon
-                                            className={`h-3.5 w-3.5 shrink-0 ${
-                                              isActive
-                                                ? 'text-[#3C7B1F]'
-                                                : 'text-[#6B7872] group-hover:text-[#26343A]'
-                                            }`}
-                                          />
-                                          <span className="truncate">{child.label}</span>
-                                        </>
-                                      )}
+                                      <ChildIcon
+                                        className={`h-3.5 w-3.5 shrink-0 ${
+                                          activeChild
+                                            ? 'text-[#3C7B1F]'
+                                            : 'text-[#6B7872] group-hover:text-[#26343A]'
+                                        }`}
+                                      />
+                                      <span className="truncate">{child.label}</span>
                                     </NavLink>
                                   );
                                 })}

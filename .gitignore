@@ -11,9 +11,17 @@ node_modules
 dist
 backend/dist
 backend/data/store.json
+backend/data/ota_releases
+backend/data/offline-sync-queue.json
 backups
 .env
 backend/.env
+backend_fastapi/.env
+backend_fastapi/.venv
+backend_fastapi/data
+backend_fastapi/ota_releases
+__pycache__
+.pytest_cache
 *.local
 
 # Editor directories and files

@@ -13,6 +13,9 @@ import {
   syncValveLogToSupabase,
 } from './services/supabaseSync.js';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
+import { MultiCloudDispatcher } from './db/cloudAdapters.js';
+import { BOARD_PROFILES, resolveBoardProfile, validateBoardPins } from './hardware/boardProfiles.js';
+import { OtaService } from './services/otaService.js';
 import {
   FILTER_BY_DEVICE_PREFIX_ONLY,
   MOTOROPS_AP_PREFIX,
@@ -47,7 +50,8 @@ const HARDWARE_DEVICE_KEY = process.env.HARDWARE_DEVICE_KEY?.trim() ?? '';
 
 export function createMotorOpsServer(
   store: StateStore,
-  wifiDriver: WifiDriver = new WindowsWifiDriver()
+  wifiDriver: WifiDriver = new WindowsWifiDriver(),
+  options?: { otaDir?: string; cloudQueueFile?: string }
 ): {
   app: express.Express;
   server: http.Server;
@@ -55,6 +59,8 @@ export function createMotorOpsServer(
   broadcastState: () => void;
   stopTimers: () => void;
 } {
+  const cloudDispatcher = new MultiCloudDispatcher(undefined, options?.cloudQueueFile);
+  const otaService = new OtaService(options?.otaDir);
   let activeApSession: {
     apSsid: string;
     previousSsid?: string;
@@ -1315,10 +1321,190 @@ export function createMotorOpsServer(
       return;
     }
     void syncTelemetrySnapshotToSupabase(updated);
+    void cloudDispatcher.dispatch('telemetry', updated);
     broadcastState();
     const pendingCommands = store.drainCommands(updated.systemId);
     const configBundle = store.getEspConfigBundle(updated.systemId);
     res.json({ ok: true, systemId: updated.systemId, pendingCommands, configBundle });
+  });
+
+  // ======================== UNIVERSAL BOARD HAL, CLOUD DB & OTA ENDPOINTS ========================
+
+  app.get('/api/hal/boards', (_req, res) => {
+    res.json({ boards: Object.values(BOARD_PROFILES) });
+  });
+
+  app.get('/api/hal/boards/:boardType', (req, res) => {
+    res.json({ board: resolveBoardProfile(req.params.boardType) });
+  });
+
+  app.post('/api/hal/validate-pins', requireAuth, (req, res) => {
+    const { boardType, pinAssignments } = req.body as {
+      boardType?: string;
+      pinAssignments?: PinAssignment[];
+    };
+    const result = validateBoardPins(boardType ?? 'ESP32', Array.isArray(pinAssignments) ? pinAssignments : []);
+    res.json(result);
+  });
+
+  app.get(
+    '/api/db/status',
+    requireAuth,
+    asyncHandler(async (_req, res) => {
+      const status = await cloudDispatcher.getStatus();
+      res.json({
+        ...status,
+        supabaseConfigured: isSupabaseConfigured(),
+      });
+    })
+  );
+
+  app.post(
+    '/api/db/flush-offline',
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const result = await cloudDispatcher.flushOfflineQueue();
+      res.json(result);
+    })
+  );
+
+  app.get('/api/ota/capabilities/:boardType', (req, res) => {
+    const profile = resolveBoardProfile(req.params.boardType);
+    res.json({
+      boardId: profile.boardId,
+      displayName: profile.displayName,
+      nativeOtaSupported: profile.nativeOtaSupported,
+      requiresExternalModule: profile.requiresExternalModuleForOta,
+      otaMethod: profile.otaMethod,
+      recommendedExternalBridge: profile.recommendedExternalBridge,
+    });
+  });
+
+  app.get('/api/ota/releases', requireAuth, (req, res) => {
+    const boardType = typeof req.query.boardType === 'string' ? req.query.boardType : undefined;
+    res.json({ releases: otaService.listReleases(boardType) });
+  });
+
+  app.post('/api/ota/releases', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
+    const body = req.body as {
+      boardType?: string;
+      version?: string;
+      filename?: string;
+      binaryBase64?: string;
+      releaseNotes?: string;
+    };
+    if (!body.version?.trim() || !body.binaryBase64?.trim()) {
+      res.status(400).json({ error: 'version and binaryBase64 firmware payload are required.' });
+      return;
+    }
+    try {
+      const buf = Buffer.from(body.binaryBase64, 'base64');
+      const release = otaService.registerRelease({
+        boardType: body.boardType ?? 'ESP32',
+        version: body.version,
+        filename: body.filename ?? 'firmware.bin',
+        binaryBuffer: buf,
+        createdBy: req.authUser!.operatorId,
+        releaseNotes: body.releaseNotes,
+      });
+      res.status(201).json({ release });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid firmware release.' });
+    }
+  });
+
+  app.get('/api/ota/download/:releaseId', requireDeviceKey, (req, res) => {
+    const release = otaService.getRelease(String(req.params.releaseId));
+    if (!release || !fs.existsSync(release.storedPath)) {
+      res.status(404).json({ error: 'Firmware release not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${release.filename}"`);
+    res.setHeader('X-Checksum-SHA256', release.sha256);
+    res.setHeader('X-Firmware-Version', release.version);
+    res.sendFile(release.storedPath);
+  });
+
+  app.post('/api/ota/devices/:deviceId/deploy', requireAuth, requireAdmin, (req, res) => {
+    const deviceId = String(req.params.deviceId);
+    const body = req.body as {
+      releaseId?: string;
+      boardType?: string;
+      useExternalBridge?: boolean;
+    };
+    if (!body.releaseId) {
+      res.status(400).json({ error: 'releaseId is required.' });
+      return;
+    }
+    const dev = (store.db.discoveredEsps ?? []).find(
+      (d) =>
+        d.deviceId.toUpperCase() === deviceId.toUpperCase() ||
+        d.pairingCode.toUpperCase() === deviceId.toUpperCase()
+    );
+    const boardType = body.boardType ?? dev?.firmwareVersion ?? 'ESP32';
+    try {
+      const job = otaService.deployRelease({
+        deviceId: dev?.deviceId ?? deviceId,
+        deviceBoardType: boardType,
+        releaseId: body.releaseId,
+        useExternalBridge: Boolean(body.useExternalBridge),
+      });
+      if (dev?.pairedSystemId) {
+        sendHardwareCommand(dev.pairedSystemId, {
+          id: job.jobId,
+          systemId: dev.pairedSystemId,
+          createdAt: job.updatedAt,
+          kind: 'OTA_UPDATE',
+          payload: job,
+        });
+      }
+      res.json({ job });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'OTA deploy failed.' });
+    }
+  });
+
+  app.post('/api/ota/devices/:deviceId/progress', requireDeviceKey, (req, res) => {
+    const deviceId = String(req.params.deviceId);
+    const body = req.body as {
+      jobId?: string;
+      status?: 'QUEUED' | 'DOWNLOADING' | 'FLASHING' | 'VERIFIED' | 'FAILED';
+      progressPct?: number;
+      errorMessage?: string;
+      firmwareVersion?: string;
+    };
+    if (!body.jobId || !body.status) {
+      res.status(400).json({ error: 'jobId and status are required.' });
+      return;
+    }
+    try {
+      const job = otaService.updateProgress({
+        deviceId,
+        jobId: body.jobId,
+        status: body.status,
+        progressPct: body.progressPct ?? 0,
+        errorMessage: body.errorMessage,
+      });
+      if (body.status === 'VERIFIED') {
+        const dev = (store.db.discoveredEsps ?? []).find(
+          (d) => d.deviceId.toUpperCase() === deviceId.toUpperCase()
+        );
+        if (dev) {
+          dev.firmwareVersion = body.firmwareVersion ?? job.targetVersion;
+          store.persist();
+        }
+      }
+      res.json({ job });
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'OTA job not found.' });
+    }
+  });
+
+  app.get('/api/ota/jobs', requireAuth, (req, res) => {
+    const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId : undefined;
+    res.json({ jobs: otaService.listJobs(deviceId) });
   });
 
   // Central error handler for clean JSON responses on malformed bodies or unexpected errors
