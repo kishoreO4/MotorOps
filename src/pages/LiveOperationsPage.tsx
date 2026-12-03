@@ -56,6 +56,7 @@ export const LiveOperationsPage: React.FC = () => {
   const [pendingValveRole, setPendingValveRole] = useState<ValveRole | null>(null);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const [addHouseOpen, setAddHouseOpen] = useState(false);
+  const [showConfigure, setShowConfigure] = useState(false);
   const [valveLogFilter, setValveLogFilter] = useState<'ALL' | 'VLV-101' | 'VLV-102' | 'VLV-103'>(
     'ALL'
   );
@@ -201,12 +202,24 @@ export const LiveOperationsPage: React.FC = () => {
             {activeScadaSystem.dataSource === 'LIVE_HARDWARE' && (
               <Badge tone="green">Live Hardware</Badge>
             )}
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-expanded={showConfigure}
+              onClick={() => setShowConfigure((prev) => !prev)}
+              className={showConfigure ? '!border-[#C8DFBD] !bg-[#EAF4E4] !text-[#21570E]' : ''}
+            >
+              <Sliders className="h-3.5 w-3.5 text-[#3A841E]" />
+              Configure
+            </Button>
           </div>
         }
       />
 
-      {/* Block Selector Strip with Add / Remove Controls */}
-      <div className="overflow-hidden rounded-lg border border-[#B7D6AA] bg-white shadow-[0_2px_6px_rgba(38,52,58,0.05)]">
+      {showConfigure && (
+        <>
+          {/* Block Selector Strip with Add / Remove Controls */}
+          <div className="overflow-hidden rounded-lg border border-[#B7D6AA] bg-white shadow-[0_2px_6px_rgba(38,52,58,0.05)]">
         <div className="gsv-section-head flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4 text-[#2D6E15]" />
@@ -427,6 +440,8 @@ export const LiveOperationsPage: React.FC = () => {
           </Button>
         </div>
       </div>
+        </>
+      )}
 
       {/* Polished Motor Electrical Parameters & Water Level Cells */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
