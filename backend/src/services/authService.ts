@@ -7,6 +7,7 @@ export interface JwtPayload {
   operatorId: string;
   userTier: 'Admin' | 'User';
   role: AuthUser['role'];
+  modUnlocked?: boolean;
   iat: number;
   exp: number;
 }

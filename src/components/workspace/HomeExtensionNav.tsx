@@ -3,8 +3,10 @@ import { NavLink } from 'react-router-dom';
 import { Clock, Cpu, Droplets, Home } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 
+import type { AppSectionKey } from '../../types/domain';
+
 export const HomeExtensionNav: React.FC = () => {
-  const { equipment, scadaSystems } = useApp();
+  const { equipment, scadaSystems, modConfig } = useApp();
   const blocks = Object.values(scadaSystems);
   const totalHouses = blocks.reduce(
     (sum, b) => sum + b.destinationTank.floorUsers.length,
@@ -40,6 +42,7 @@ export const HomeExtensionNav: React.FC = () => {
       icon: Droplets,
       end: false,
       alertTone: cutoffCount > 0,
+      sectionKey: 'waterUsage' as AppSectionKey,
     },
     {
       to: '/schedules',
@@ -47,6 +50,7 @@ export const HomeExtensionNav: React.FC = () => {
       meta: `${enabledValveSchedules} Auto`,
       icon: Clock,
       end: false,
+      sectionKey: 'schedules' as AppSectionKey,
     },
     {
       to: '/equipment',
@@ -54,8 +58,9 @@ export const HomeExtensionNav: React.FC = () => {
       meta: `${equipment.length}`,
       icon: Cpu,
       end: false,
+      sectionKey: 'equipment' as AppSectionKey,
     },
-  ];
+  ].filter((t) => !('sectionKey' in t && t.sectionKey && modConfig.disabledSections[t.sectionKey]));
 
   return (
     <div

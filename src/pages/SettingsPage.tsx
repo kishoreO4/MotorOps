@@ -64,8 +64,23 @@ export const SettingsPage: React.FC = () => {
   const [profileError, setProfileError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [draft, setDraft] = useState(settings);
+  const [draftOverride, setDraftOverride] = useState<Partial<typeof settings> | null>(null);
+  const [telemetryOverride, setTelemetryOverride] = useState<string | null>(null);
+  const [tankLowOverride, setTankLowOverride] = useState<string | null>(null);
+  const [tankHighOverride, setTankHighOverride] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState('');
   const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
+
+  const draft = draftOverride ? { ...settings, ...draftOverride } : settings;
+  const telemetryInput = telemetryOverride ?? String(settings.telemetryIntervalSec);
+  const tankLowInput = tankLowOverride ?? String(settings.tankLowWarningPct);
+  const tankHighInput = tankHighOverride ?? String(settings.tankHighWarningPct);
+  const setDraft = (updater: (prev: typeof settings) => typeof settings) => {
+    setDraftOverride((prev) => {
+      const current = prev ? { ...settings, ...prev } : settings;
+      return updater(current);
+    });
+  };
 
   const sections: SettingsSection[] = [
     'Profile',
@@ -113,7 +128,24 @@ export const SettingsPage: React.FC = () => {
       void handleSaveProfile(e);
       return;
     }
-    updateSettings(draft);
+    setSettingsError('');
+    const intervalSec = Math.min(60, Math.max(1, Math.round(Number(telemetryInput) || 2)));
+    const lowPct = Math.round(Number(tankLowInput));
+    const highPct = Math.round(Number(tankHighInput));
+    if (!Number.isFinite(lowPct) || !Number.isFinite(highPct) || lowPct < 5 || highPct > 98 || lowPct >= highPct) {
+      setSettingsError('Low tank marker (%) must be below High tank marker (%) within 5–98%.');
+      return;
+    }
+    updateSettings({
+      ...draft,
+      telemetryIntervalSec: intervalSec,
+      tankLowWarningPct: lowPct,
+      tankHighWarningPct: highPct,
+    });
+    setDraftOverride(null);
+    setTelemetryOverride(null);
+    setTankLowOverride(null);
+    setTankHighOverride(null);
   };
 
   return (
@@ -266,9 +298,9 @@ export const SettingsPage: React.FC = () => {
                   <input
                     type="text"
                     value={draft.organizationName}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, organizationName: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setDraft((d) => ({ ...d, organizationName: e.target.value }));
+                    }}
                     className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                   />
                 </div>
@@ -280,9 +312,9 @@ export const SettingsPage: React.FC = () => {
                     size="md"
                     wrapperClassName="mt-1 w-full"
                     value={draft.defaultFacilityId}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, defaultFacilityId: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setDraft((d) => ({ ...d, defaultFacilityId: e.target.value }));
+                    }}
                     className="font-normal"
                   >
                     {facilities.length === 0 ? (
@@ -303,14 +335,11 @@ export const SettingsPage: React.FC = () => {
                   <input
                     type="number"
                     min={1}
-                    max={15}
-                    value={draft.telemetryIntervalSec}
-                    onChange={(e) =>
-                      setDraft((d) => ({
-                        ...d,
-                        telemetryIntervalSec: Math.max(1, Number(e.target.value) || 2),
-                      }))
-                    }
+                    max={60}
+                    value={telemetryInput}
+                    onChange={(e) => {
+                      setTelemetryOverride(e.target.value);
+                    }}
                     className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                   />
                 </div>
@@ -381,11 +410,11 @@ export const SettingsPage: React.FC = () => {
                   <input
                     type="number"
                     min={5}
-                    max={45}
-                    value={draft.tankLowWarningPct}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, tankLowWarningPct: Number(e.target.value) || 20 }))
-                    }
+                    max={90}
+                    value={tankLowInput}
+                    onChange={(e) => {
+                      setTankLowOverride(e.target.value);
+                    }}
                     className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                   />
                 </div>
@@ -395,15 +424,12 @@ export const SettingsPage: React.FC = () => {
                   </label>
                   <input
                     type="number"
-                    min={55}
+                    min={10}
                     max={98}
-                    value={draft.tankHighWarningPct}
-                    onChange={(e) =>
-                      setDraft((d) => ({
-                        ...d,
-                        tankHighWarningPct: Number(e.target.value) || 90,
-                      }))
-                    }
+                    value={tankHighInput}
+                    onChange={(e) => {
+                      setTankHighOverride(e.target.value);
+                    }}
                     className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                   />
                 </div>
@@ -558,6 +584,12 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {settingsError && activeTab !== 'Profile' && (
+            <div className="mt-3 rounded-md border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
+              {settingsError}
             </div>
           )}
 

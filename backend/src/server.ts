@@ -26,6 +26,8 @@ import type {
   FlowDirection,
   HardwareProtectionConfig,
   HardwareTelemetryPacket,
+  ModConfig,
+  ModEspModuleSettings,
   OperatingMode,
   PinAssignment,
   ProjectItem,
@@ -216,6 +218,25 @@ export function createMotorOpsServer(
   function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
     if (req.authUser?.userTier !== 'Admin') {
       res.status(403).json({ error: 'Administrator privileges are required for this action.' });
+      return;
+    }
+    next();
+  }
+
+  function requireModUnlocked(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+    const rawModToken = req.headers['x-mod-token'];
+    if (typeof rawModToken !== 'string' || !rawModToken.trim()) {
+      res.status(403).json({ error: 'Admin Mod authentication required. Enter Admin User ID and password.' });
+      return;
+    }
+    const claims = verifyJwt(rawModToken.trim(), store.getJwtSecret());
+    if (!claims || claims.modUnlocked !== true || claims.userTier !== 'Admin') {
+      res.status(403).json({ error: 'Mod session expired or unauthorized. Re-enter Admin User ID and password.' });
+      return;
+    }
+    const adminRec = store.findUserById(claims.sub);
+    if (!adminRec || adminRec.userTier !== 'Admin') {
+      res.status(403).json({ error: 'Admin account required for Mod access.' });
       return;
     }
     next();
@@ -484,6 +505,10 @@ export function createMotorOpsServer(
       res.status(404).json({ error: `System ${id} not found` });
       return;
     }
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
     sendHardwareCommand(id, result.command);
     void syncValveLogToSupabase(result.logEntry);
     broadcastState();
@@ -501,6 +526,10 @@ export function createMotorOpsServer(
     const result = store.setPumpState(id, state, actor.operatorId, actor.userTier);
     if (!result) {
       res.status(404).json({ error: `System ${id} not found` });
+      return;
+    }
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
       return;
     }
     sendHardwareCommand(id, result.command);
@@ -553,6 +582,10 @@ export function createMotorOpsServer(
       res.status(404).json({ error: `System ${id} not found` });
       return;
     }
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
     sendHardwareCommand(id, result.command);
     broadcastState();
     res.json(result);
@@ -565,6 +598,10 @@ export function createMotorOpsServer(
     const result = store.updateProtectionConfig(id, patch, actor.operatorId, actor.userTier);
     if (!result) {
       res.status(404).json({ error: `System ${id} not found` });
+      return;
+    }
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
       return;
     }
     sendHardwareCommand(id, result.command);
@@ -780,9 +817,185 @@ export function createMotorOpsServer(
       res.status(result.status).json({ error: result.error });
       return;
     }
+    const { device, command } = result as { device: { pairedSystemId?: string }; command?: unknown };
+    if (command && device.pairedSystemId) {
+      sendHardwareCommand(device.pairedSystemId, command);
+    }
     broadcastState();
-    res.json({ ok: true, ...result });
+    res.json({ ok: true, device });
   });
+
+  // ======================== ADMIN MOD CONSOLE ENDPOINTS ========================
+
+  app.post('/api/mod/unlock', requireAuth, (req: AuthenticatedRequest, res) => {
+    const body = req.body as { username?: string; userId?: string; password?: string };
+    const lookupName = (body.username ?? body.userId ?? '').trim();
+    if (!lookupName || !body.password) {
+      res.status(400).json({ error: 'Admin User ID and password are required.' });
+      return;
+    }
+    const record = store.authenticateUser({
+      username: lookupName,
+      password: body.password,
+    });
+    if (!record) {
+      res.status(401).json({ error: 'Invalid User ID or password.' });
+      return;
+    }
+    if (record.userTier !== 'Admin') {
+      res.status(403).json({ error: 'Only Admin credentials can unlock the Mod section.' });
+      return;
+    }
+    const modToken = signJwt(
+      {
+        sub: record.id,
+        username: record.username,
+        operatorId: record.operatorId,
+        userTier: record.userTier,
+        role: record.role,
+        modUnlocked: true,
+      },
+      store.getJwtSecret(),
+      2 * 60 * 60
+    );
+    store.addActivity(record.operatorId, 'Unlocked Admin Mod console', 'Security Gate', 'system');
+    store.persist();
+    res.json({ ok: true, modToken, admin: store.toPublicAuthUser(record) });
+  });
+
+  app.get('/api/mod/state', requireAuth, requireAdmin, requireModUnlocked, (_req, res) => {
+    res.json({
+      modConfig: store.getModConfig(),
+      discoveredEsps: store.db.discoveredEsps ?? [],
+      systems: Object.values(store.db.scadaSystems),
+    });
+  });
+
+  app.put('/api/mod/config', requireAuth, requireAdmin, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const patch = req.body as Partial<ModConfig>;
+    const result = store.updateModConfig(patch, req.authUser!.operatorId);
+    for (const item of result.commands) {
+      sendHardwareCommand(item.systemId, item.command);
+    }
+    broadcastState();
+    res.json({ ok: true, modConfig: result.modConfig });
+  });
+
+  app.put('/api/mod/modules', requireAuth, requireAdmin, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const body = req.body as {
+      moduleId?: string;
+      name?: string;
+      boardType?: ModEspModuleSettings['boardType'];
+      enabled?: boolean;
+      systemId?: string;
+      ipAddress?: string;
+      macAddress?: string;
+      features?: Partial<ModEspModuleSettings['features']>;
+      pinAssignments?: PinAssignment[];
+    };
+    if (!body.name?.trim() && !body.moduleId?.trim()) {
+      res.status(400).json({ error: 'Module name or ID is required.' });
+      return;
+    }
+    const result = store.upsertModEspModule(
+      {
+        moduleId: body.moduleId,
+        name: body.name ?? body.moduleId ?? 'ESP-MODULE',
+        boardType: body.boardType,
+        enabled: body.enabled,
+        systemId: body.systemId,
+        ipAddress: body.ipAddress,
+        macAddress: body.macAddress,
+        features: body.features,
+        pinAssignments: body.pinAssignments,
+      },
+      req.authUser!.operatorId
+    );
+    for (const item of result.commands) {
+      sendHardwareCommand(item.systemId, item.command);
+    }
+    broadcastState();
+    res.json({ ok: true, module: result.module, device: result.device, modConfig: result.modConfig });
+  });
+
+  app.delete('/api/mod/modules/:moduleId', requireAuth, requireAdmin, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const result = store.removeModEspModule(req.params.moduleId, req.authUser!.operatorId);
+    broadcastState();
+    res.json({ ok: true, modConfig: result.modConfig });
+  });
+
+  app.put('/api/mod/devices/:pairingCode/pins', requireAuth, requireAdmin, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const { pinAssignments } = req.body as { pinAssignments?: PinAssignment[] };
+    if (!Array.isArray(pinAssignments)) {
+      res.status(400).json({ error: 'pinAssignments array is required.' });
+      return;
+    }
+    const result = store.assignDevicePins(req.authUser!, req.params.pairingCode, pinAssignments);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    const { device, command } = result as { device: { pairedSystemId?: string }; command?: unknown };
+    if (command && device.pairedSystemId) {
+      sendHardwareCommand(device.pairedSystemId, command);
+    }
+    broadcastState();
+    res.json({ ok: true, device });
+  });
+
+  app.post(
+    '/api/mod/modules/:moduleId/command',
+    requireAuth,
+    requireAdmin,
+    requireModUnlocked,
+    asyncHandler(async (req, res) => {
+      const moduleId = req.params.moduleId.trim().toUpperCase();
+      const { action, ipAddress } = req.body as { action?: 'REBOOT' | 'SYNC_CONFIG'; ipAddress?: string };
+      const mod = store.getModConfig().espModules[moduleId];
+      const dev = (store.db.discoveredEsps ?? []).find(
+        (d) => d.pairingCode.toUpperCase() === moduleId || d.deviceId.toUpperCase() === moduleId
+      );
+      const targetIp = (ipAddress || mod?.ipAddress || dev?.ipAddress || '').trim();
+      const linkedSystemId = mod?.systemId || dev?.pairedSystemId;
+
+      if (action === 'REBOOT' && targetIp) {
+        const cleanBase = targetIp.startsWith('http') ? targetIp : `http://${targetIp}`;
+        try {
+          const rebootRes = await fetch(`${cleanBase}/reboot?force=1`, {
+            method: 'POST',
+            signal: AbortSignal.timeout(3000),
+          });
+          if (!rebootRes.ok) {
+            await fetch(`${cleanBase}/reboot?force=1`, { signal: AbortSignal.timeout(3000) });
+          }
+          res.json({ ok: true, message: `Reboot triggered on ${cleanBase}` });
+          return;
+        } catch (err) {
+          if (!linkedSystemId) {
+            res.status(502).json({
+              error: `Could not reach device at ${cleanBase}: ${err instanceof Error ? err.message : 'Timeout'}`,
+            });
+            return;
+          }
+        }
+      }
+
+      if (linkedSystemId && store.db.scadaSystems[linkedSystemId]) {
+        const bundle = store.getEspConfigBundle(linkedSystemId) ?? {};
+        sendHardwareCommand(linkedSystemId, {
+          id: `MOD-${Date.now()}`,
+          systemId: linkedSystemId,
+          createdAt: new Date().toISOString(),
+          kind: action === 'REBOOT' ? 'ESP_MODULE_CONFIG' : 'PIN_ASSIGNMENT',
+          payload: { ...bundle, requestedAction: action ?? 'SYNC_CONFIG' },
+        });
+        res.json({ ok: true, message: `Queued ${action ?? 'SYNC_CONFIG'} for ${linkedSystemId}` });
+        return;
+      }
+
+      res.status(400).json({ error: 'Assign module to a Block or provide device IP address first.' });
+    })
+  );
 
   app.get(
     '/api/hardware/wifi-status',

@@ -6,6 +6,7 @@ import type {
   ActivityItem,
   AlarmItem,
   AppSettings,
+  ModConfig,
   NotificationItem,
   PersistedDatabase,
   ProjectItem,
@@ -18,6 +19,32 @@ import type {
 import type { MotorOpsRepository } from './repository.js';
 
 export const CURRENT_SCHEMA_VERSION = 6;
+
+export function createDefaultModConfig(): ModConfig {
+  return {
+    disabledSections: {
+      waterUsage: false,
+      schedules: false,
+      equipment: false,
+      pairDevice: false,
+      energy: false,
+      analytics: false,
+      alerts: false,
+      reports: false,
+    },
+    hiddenOptions: {
+      routerSetupBanner: false,
+      configureToolbar: false,
+      valveSnapshotLog: false,
+      energySectionOnOps: false,
+      trendChartOnOps: false,
+      pumpTimingCard: false,
+      manualMotorControls: false,
+      houseQuotaActions: false,
+    },
+    espModules: {},
+  };
+}
 
 export function createDefaultDatabase(): PersistedDatabase {
   const nowIso = new Date().toISOString();
@@ -66,6 +93,7 @@ export function createDefaultDatabase(): PersistedDatabase {
       notifyModeChanges: true,
       notifyOfflineControllers: true,
     },
+    modConfig: createDefaultModConfig(),
     discoveredEsps: [],
     trendHistory: [],
     blockTrends: {},
@@ -98,6 +126,7 @@ function normalizeDatabase(raw: Partial<PersistedDatabase>): { db: PersistedData
   });
 
   const migrated = raw.schemaVersion !== CURRENT_SCHEMA_VERSION || cleanedLegacyEsp;
+  const defaultMod = createDefaultModConfig();
   const db: PersistedDatabase = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     authSecret: raw.authSecret || defaults.authSecret,
@@ -110,6 +139,19 @@ function normalizeDatabase(raw: Partial<PersistedDatabase>): { db: PersistedData
     activities,
     notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
     settings: { ...defaults.settings, ...(raw.settings ?? {}) },
+    modConfig: {
+      disabledSections: {
+        ...defaultMod.disabledSections,
+        ...(raw.modConfig?.disabledSections ?? {}),
+      },
+      hiddenOptions: {
+        ...defaultMod.hiddenOptions,
+        ...(raw.modConfig?.hiddenOptions ?? {}),
+      },
+      espModules: raw.modConfig?.espModules && typeof raw.modConfig.espModules === 'object'
+        ? raw.modConfig.espModules
+        : {},
+    },
     discoveredEsps: Array.isArray(raw.discoveredEsps) ? raw.discoveredEsps : [],
     trendHistory: Array.isArray(raw.trendHistory) ? raw.trendHistory : [],
     blockTrends: raw.blockTrends && typeof raw.blockTrends === 'object' ? raw.blockTrends : {},

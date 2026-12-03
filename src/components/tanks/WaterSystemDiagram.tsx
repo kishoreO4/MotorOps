@@ -7,6 +7,7 @@ import { Badge } from '../ui/Badge';
 interface WaterSystemDiagramProps {
   system: ScadaSystemSnapshot;
   reducedMotionOverride?: boolean;
+  readOnlyControls?: boolean;
   onToggleValve: (role: ValveRole) => void;
   onTogglePump: (nextState: PumpRunState) => void;
   onToggleDirection: (nextDir: FlowDirection) => void;
@@ -412,6 +413,7 @@ const DISCHARGE_PTS: [number, number][] = [
 export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
   system,
   reducedMotionOverride = false,
+  readOnlyControls = false,
   onToggleValve,
   onTogglePump,
   onToggleDirection,
@@ -425,6 +427,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
   const hoverClearTimer = useRef<number | null>(null);
 
   const startHover = (target: HoverTarget) => {
+    if (readOnlyControls) return;
     if (hoverClearTimer.current) {
       window.clearTimeout(hoverClearTimer.current);
       hoverClearTimer.current = null;
@@ -939,7 +942,9 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                   isHovered={hovered === 'outlet'}
                   onHoverStart={() => startHover('outlet')}
                   onHoverEnd={scheduleHoverEnd}
-                  onClick={() => onToggleValve('outlet')}
+                  onClick={() => {
+                    if (!readOnlyControls) onToggleValve('outlet');
+                  }}
                 />
               </>
             )}
@@ -951,7 +956,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               onMouseLeave={scheduleHoverEnd}
               onClick={(e) => {
                 e.currentTarget.blur();
-                onTogglePump(isPumpRunning ? 'STOPPED' : 'RUNNING');
+                if (!readOnlyControls) onTogglePump(isPumpRunning ? 'STOPPED' : 'RUNNING');
               }}
               role="button"
               tabIndex={0}
@@ -1106,7 +1111,9 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               isHovered={hovered === 'suction'}
               onHoverStart={() => startHover('suction')}
               onHoverEnd={scheduleHoverEnd}
-              onClick={() => onToggleValve('suction')}
+              onClick={() => {
+                if (!readOnlyControls) onToggleValve('suction');
+              }}
             />
 
             <InteractiveValveSvg
@@ -1119,7 +1126,9 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               isHovered={hovered === 'discharge'}
               onHoverStart={() => startHover('discharge')}
               onHoverEnd={scheduleHoverEnd}
-              onClick={() => onToggleValve('discharge')}
+              onClick={() => {
+                if (!readOnlyControls) onToggleValve('discharge');
+              }}
             />
 
             {/* Tank 1 Organized Telemetry Callout */}
@@ -1176,7 +1185,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
           </svg>
 
           {/* Compact Slim Hover Quick-Control Pill (positioned in open space, never blocking hardware) */}
-          {hovered && (
+          {hovered && !readOnlyControls && (
             <div
               onMouseEnter={() => startHover(hovered)}
               onMouseLeave={scheduleHoverEnd}

@@ -43,6 +43,53 @@ export interface PinAssignment {
   pin: string;
   role: string;
   label?: string;
+  activeLow?: boolean;
+  enabled?: boolean;
+}
+
+export type AppSectionKey =
+  | 'waterUsage'
+  | 'schedules'
+  | 'equipment'
+  | 'pairDevice'
+  | 'energy'
+  | 'analytics'
+  | 'alerts'
+  | 'reports';
+
+export interface ModHiddenOptions {
+  routerSetupBanner: boolean;
+  configureToolbar: boolean;
+  valveSnapshotLog: boolean;
+  energySectionOnOps: boolean;
+  trendChartOnOps: boolean;
+  pumpTimingCard: boolean;
+  manualMotorControls: boolean;
+  houseQuotaActions: boolean;
+}
+
+export interface ModEspModuleSettings {
+  moduleId: string;
+  name: string;
+  boardType: 'ESP32' | 'ESP8266' | 'RP2040-W';
+  enabled: boolean;
+  systemId?: string;
+  ipAddress?: string;
+  macAddress?: string;
+  features: {
+    ultrasonic: boolean;
+    flowSensor: boolean;
+    voltageCurrent: boolean;
+    relays: boolean;
+    valves: boolean;
+    eepromSync: boolean;
+  };
+}
+
+export interface ModConfig {
+  disabledSections: Record<AppSectionKey, boolean>;
+  hiddenOptions: ModHiddenOptions;
+  espModules: Record<string, ModEspModuleSettings>;
 }
 
 export interface DiscoveredEspDevice {

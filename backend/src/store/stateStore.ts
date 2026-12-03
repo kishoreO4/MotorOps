@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import { hashPassword, verifyPassword } from '../services/authService.js';
-import { createDefaultDatabase, JsonMotorOpsRepository } from '../db/jsonRepository.js';
+import {
+  createDefaultDatabase,
+  createDefaultModConfig,
+  JsonMotorOpsRepository,
+} from '../db/jsonRepository.js';
 import type { MotorOpsRepository } from '../db/repository.js';
 import type {
   ActivityItem,
@@ -18,6 +22,8 @@ import type {
   HardwareSystemStatus,
   HardwareTelemetryPacket,
   HardwareTelemetryState,
+  ModConfig,
+  ModEspModuleSettings,
   NotificationItem,
   OperatingMode,
   PersistedDatabase,
@@ -639,10 +645,55 @@ export class StateStore {
     return cmd;
   }
 
+  public getModConfig(): ModConfig {
+    const defaults = createDefaultModConfig();
+    if (!this.db.modConfig) {
+      this.db.modConfig = defaults;
+    }
+    return {
+      disabledSections: {
+        ...defaults.disabledSections,
+        ...(this.db.modConfig.disabledSections ?? {}),
+      },
+      hiddenOptions: {
+        ...defaults.hiddenOptions,
+        ...(this.db.modConfig.hiddenOptions ?? {}),
+      },
+      espModules: this.db.modConfig.espModules ?? {},
+    };
+  }
+
+  public getLinkedModModuleForSystem(systemId: string): {
+    module?: ModEspModuleSettings;
+    device?: DiscoveredEspDevice;
+  } {
+    const sys = this.db.scadaSystems[systemId];
+    const mod = this.getModConfig();
+    const devices = this.db.discoveredEsps ?? [];
+    const device = devices.find(
+      (d) =>
+        d.pairedSystemId === systemId ||
+        (sys && (d.deviceId === sys.controllerTag || d.pairingCode === sys.controllerTag))
+    );
+    const modEntry = Object.values(mod.espModules).find(
+      (m) =>
+        m.systemId === systemId ||
+        (device && (m.moduleId === device.pairingCode || m.moduleId === device.deviceId)) ||
+        (sys && m.moduleId === sys.controllerTag)
+    );
+    return { module: modEntry, device };
+  }
+
+  public isSystemModuleDisabled(systemId: string): boolean {
+    const { module } = this.getLinkedModModuleForSystem(systemId);
+    return Boolean(module && module.enabled === false);
+  }
+
   public getEspConfigBundle(systemId: string): Record<string, unknown> | null {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return null;
     const protection = sys.hardware?.protection ?? defaultProtectionConfig();
+    const { module, device } = this.getLinkedModModuleForSystem(systemId);
     return {
       systemId: sys.systemId,
       configVersion: sys.eepromSync?.configVersion ?? 1,
@@ -678,6 +729,9 @@ export class StateStore {
       seqMotorOrder: sys.autoControl.seqMotorOrder ?? [0, 1, 2],
       programSlots: sys.autoControl.programSlots ?? [],
       protection,
+      moduleEnabled: module ? module.enabled : true,
+      espModule: module ?? null,
+      pinAssignments: device?.pinAssignments ?? [],
     };
   }
 
@@ -911,10 +965,18 @@ export class StateStore {
   }
 
   public stepSimulationTick(activeSystemId?: string): void {
+    const tickSec = Math.max(1, this.db.settings.telemetryIntervalSec || 2);
     for (const [sysId, prev] of Object.entries(this.db.scadaSystems)) {
       if (this.isHardwareLive(sysId)) {
         prev.dataSource = 'LIVE_HARDWARE';
         prev.isDemo = false;
+        continue;
+      }
+
+      if (this.isSystemModuleDisabled(sysId)) {
+        prev.dataSource = 'CONFIGURED';
+        prev.isDemo = false;
+        prev.controllerHealth = 'Disabled by Admin Mod';
         continue;
       }
 
@@ -944,19 +1006,116 @@ export class StateStore {
         }
       }
 
-      if (
+      const valvesOpenForTransfer = nextSuction === 'OPEN' && nextDischarge === 'OPEN';
+      let nextPumpState = prev.pumpState;
+      let nextPhase = prev.autoControl.cyclePhase;
+      let nextRemSec = prev.autoControl.cycleRemainingSec;
+      let nextAutoAction = prev.autoControl.lastAutoAction;
+      const timingMode = prev.autoControl.timingMode ?? 'WLC';
+      const combineWlc = prev.autoControl.combineWlcWithTimers ?? true;
+
+      if (prev.operatingMode === 'AUTO' && timingMode !== 'MANUAL') {
+        const wlcLowCutoffHit =
+          prev.flowDirection === 'FORWARD'
+            ? prev.sourceTank.levelPercent <= prev.autoControl.sourceLowCutoffPct
+            : prev.destinationTank.levelPercent <= prev.autoControl.destLowStartPct;
+        const wlcHighTargetHit =
+          prev.flowDirection === 'FORWARD'
+            ? prev.destinationTank.levelPercent >= prev.autoControl.destHighStopPct
+            : prev.sourceTank.levelPercent >= 90;
+
+        if (!valvesOpenForTransfer) {
+          nextPumpState = 'STOPPED';
+          nextAutoAction = 'Valve closed -> IRL Motor Relay OFF';
+        } else if (timingMode === 'CYCLIC') {
+          nextRemSec = nextRemSec - tickSec;
+          if (nextRemSec <= 0) {
+            if (nextPhase === 'RUN') {
+              nextPhase = 'REST';
+              nextRemSec = Math.max(4, prev.autoControl.cyclicRestSec);
+            } else {
+              nextPhase = 'RUN';
+              nextRemSec = Math.max(4, prev.autoControl.cyclicRunSec);
+            }
+          }
+          if (combineWlc && (wlcLowCutoffHit || wlcHighTargetHit)) {
+            nextPumpState = 'STOPPED';
+            nextAutoAction = wlcHighTargetHit
+              ? `Cyclic paused by WLC: ${prev.destinationTank.tag} reached ${prev.autoControl.destHighStopPct}%`
+              : `Cyclic paused by WLC: ${prev.sourceTank.tag} dry cutoff`;
+          } else {
+            nextPumpState = nextPhase === 'RUN' ? 'RUNNING' : 'STOPPED';
+            nextAutoAction = `Cyclic ${nextPhase} phase · ${nextRemSec}s remaining`;
+          }
+        } else if (timingMode === 'SCHEDULE') {
+          const inWindow = isNowInScheduleWindow(
+            prev.autoControl.scheduleOnTime,
+            prev.autoControl.scheduleOffTime
+          );
+          if (!inWindow) {
+            nextPumpState = 'STOPPED';
+            nextAutoAction = `Outside daily schedule (${prev.autoControl.scheduleOnTime}–${prev.autoControl.scheduleOffTime})`;
+          } else if (combineWlc && (wlcLowCutoffHit || wlcHighTargetHit)) {
+            nextPumpState = 'STOPPED';
+            nextAutoAction = `Schedule active · WLC cutoff at limit`;
+          } else {
+            nextPumpState = 'RUNNING';
+            nextAutoAction = `Daily schedule active (${prev.autoControl.scheduleOnTime}–${prev.autoControl.scheduleOffTime})`;
+          }
+        } else if (timingMode === 'SEQUENTIAL') {
+          nextRemSec = nextRemSec - tickSec;
+          if (nextRemSec <= 0) {
+            nextRemSec = Math.max(4, prev.autoControl.seqDurationsSec?.[0] ?? prev.autoControl.cyclicRunSec ?? 15);
+          }
+          if (combineWlc && (wlcLowCutoffHit || wlcHighTargetHit)) {
+            nextPumpState = 'STOPPED';
+            nextAutoAction = `Sequential paused by WLC safety cutoff`;
+          } else {
+            nextPumpState = 'RUNNING';
+            nextAutoAction = `Sequential relay rotation active · ${nextRemSec}s step`;
+          }
+        } else {
+          // WLC Auto
+          const needsStart =
+            prev.destinationTank.levelPercent <= prev.autoControl.destLowStartPct &&
+            prev.sourceTank.levelPercent > prev.autoControl.sourceLowCutoffPct;
+          if (wlcLowCutoffHit || wlcHighTargetHit) {
+            nextPumpState = 'STOPPED';
+            nextAutoAction = wlcHighTargetHit
+              ? `WLC Auto stopped: ${prev.destinationTank.tag} ≥ ${prev.autoControl.destHighStopPct}%`
+              : `WLC Auto dry cutoff: ${prev.sourceTank.tag} ≤ ${prev.autoControl.sourceLowCutoffPct}%`;
+          } else if (needsStart && prev.sourceTank.levelPercent > 0) {
+            nextPumpState = 'RUNNING';
+            nextAutoAction = `WLC Auto active (${prev.autoControl.destLowStartPct}%–${prev.autoControl.destHighStopPct}%)`;
+          }
+        }
+      }
+
+      const changed =
         nextSuction !== prev.suctionValveState ||
         nextDischarge !== prev.dischargeValveState ||
-        nextOutlet !== prev.outletValveState
-      ) {
-        const valvesOpen = nextSuction === 'OPEN' && nextDischarge === 'OPEN';
+        nextOutlet !== prev.outletValveState ||
+        nextPumpState !== prev.pumpState ||
+        nextPhase !== prev.autoControl.cyclePhase ||
+        nextRemSec !== prev.autoControl.cycleRemainingSec ||
+        nextAutoAction !== prev.autoControl.lastAutoAction;
+
+      if (changed) {
+        const irlOn = nextPumpState === 'RUNNING' && valvesOpenForTransfer;
         this.db.scadaSystems[sysId] = {
           ...prev,
           suctionValveState: nextSuction,
           dischargeValveState: nextDischarge,
           outletValveState: nextOutlet,
-          irlRelayState: prev.pumpState === 'RUNNING' && valvesOpen ? 'ON' : 'OFF',
-          motorState: prev.pumpState === 'RUNNING' && valvesOpen ? 'ENERGIZED' : 'IDLE',
+          pumpState: nextPumpState,
+          irlRelayState: irlOn ? 'ON' : 'OFF',
+          motorState: irlOn ? 'ENERGIZED' : 'IDLE',
+          autoControl: {
+            ...prev.autoControl,
+            cyclePhase: nextPhase,
+            cycleRemainingSec: nextRemSec,
+            lastAutoAction: nextAutoAction,
+          },
         };
       }
     }
@@ -1041,9 +1200,12 @@ export class StateStore {
     nextState: ValveState,
     operatorId: string,
     userTier?: 'Admin' | 'User'
-  ): { system: ScadaSystemSnapshot; logEntry: ValveEventLogEntry; command: HardwareCommand } | null {
+  ): { system: ScadaSystemSnapshot; logEntry: ValveEventLogEntry; command: HardwareCommand } | { error: string; status: number } | null {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return null;
+    if (this.isSystemModuleDisabled(systemId)) {
+      return { error: 'Controller module is disabled in Admin Mod.', status: 409 };
+    }
 
     const valveTag =
       valveRole === 'suction' ? 'VLV-101' : valveRole === 'discharge' ? 'VLV-102' : 'VLV-103';
@@ -1135,9 +1297,12 @@ export class StateStore {
     nextState: PumpRunState,
     operatorId: string,
     userTier?: 'Admin' | 'User'
-  ): { system: ScadaSystemSnapshot; command: HardwareCommand } | null {
+  ): { system: ScadaSystemSnapshot; command: HardwareCommand } | { error: string; status: number } | null {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return null;
+    if (nextState === 'RUNNING' && this.isSystemModuleDisabled(systemId)) {
+      return { error: 'Controller module is disabled in Admin Mod.', status: 409 };
+    }
 
     this.checkAdminOverride(sys, 'pumpControl', `Motor/Pump Drive (${nextState})`, operatorId, userTier);
 
@@ -1242,9 +1407,18 @@ export class StateStore {
     patch: Partial<AutoControlConfig>,
     operatorId = 'Operator',
     userTier?: 'Admin' | 'User'
-  ): { system: ScadaSystemSnapshot; command: HardwareCommand } | null {
+  ): { system: ScadaSystemSnapshot; command: HardwareCommand } | { error: string; status: number } | null {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return null;
+
+    const mergedStart = patch.destLowStartPct ?? sys.autoControl.destLowStartPct;
+    const mergedStop = patch.destHighStopPct ?? sys.autoControl.destHighStopPct;
+    if (mergedStart >= mergedStop) {
+      return { error: 'WLC Start (%) must be lower than WLC Stop (%).', status: 400 };
+    }
+    if ((patch.cyclicRunSec ?? sys.autoControl.cyclicRunSec) < 4 || (patch.cyclicRestSec ?? sys.autoControl.cyclicRestSec) < 4) {
+      return { error: 'Cyclic Run and Rest timers must be at least 4 seconds.', status: 400 };
+    }
 
     const changedKeys: string[] = [];
     if (patch.valveSchedules) changedKeys.push('valveSchedules');
@@ -1291,9 +1465,21 @@ export class StateStore {
     patch: Partial<HardwareProtectionConfig>,
     operatorId: string,
     userTier?: 'Admin' | 'User'
-  ): { system: ScadaSystemSnapshot; command: HardwareCommand } | null {
+  ): { system: ScadaSystemSnapshot; command: HardwareCommand } | { error: string; status: number } | null {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return null;
+
+    const baseProt = sys.hardware?.protection ?? defaultProtectionConfig();
+    const nextProtection: HardwareProtectionConfig = {
+      ...baseProt,
+      ...patch,
+    };
+    if (nextProtection.voltageLower >= nextProtection.voltageUpper) {
+      return { error: 'Voltage Low limit (V) must be below Voltage High limit (V).', status: 400 };
+    }
+    if (nextProtection.currentUpper <= 0) {
+      return { error: 'Max Current (A) must be greater than 0.', status: 400 };
+    }
 
     this.checkAdminOverride(sys, 'protection', 'Hardware V/I Protection & Calibration', operatorId, userTier);
 
@@ -1303,10 +1489,6 @@ export class StateStore {
       motorRelays: { motor1On: false, motor2On: false, motor3On: false },
       wlcSubMode: sys.autoControl.wlcSubMode ?? 'ULTRASONIC',
       protection: defaultProtectionConfig(),
-    };
-    const nextProtection: HardwareProtectionConfig = {
-      ...prevHw.protection,
-      ...patch,
     };
 
     const updated: ScadaSystemSnapshot = {
@@ -1657,9 +1839,11 @@ export class StateStore {
     activities: ActivityItem[];
     notifications: NotificationItem[];
     settings: AppSettings;
+    modConfig: ModConfig;
     blockDirectory: ReturnType<StateStore['getBlocksDirectory']>;
   } {
     const blockDirectory = this.getBlocksDirectory();
+    const modConfig = this.getModConfig();
     if (user.userTier === 'Admin') {
       return {
         scadaSystems: this.db.scadaSystems,
@@ -1672,6 +1856,7 @@ export class StateStore {
         activities: this.db.activities,
         notifications: this.db.notifications,
         settings: this.db.settings,
+        modConfig,
         blockDirectory,
       };
     }
@@ -1710,6 +1895,7 @@ export class StateStore {
       }),
       notifications: this.db.notifications,
       settings: this.db.settings,
+      modConfig,
       blockDirectory,
     };
   }
@@ -1914,7 +2100,7 @@ export class StateStore {
     user: AuthUser,
     pairingCode: string,
     pinAssignments: PinAssignment[]
-  ): { device: DiscoveredEspDevice } | { error: string; status: number } {
+  ): { device: DiscoveredEspDevice; command?: HardwareCommand } | { error: string; status: number } {
     const code = pairingCode.trim().toUpperCase();
     const device = (this.db.discoveredEsps ?? []).find(
       (d) => d.pairingCode.toUpperCase() === code || d.deviceId.toUpperCase() === code
@@ -1924,8 +2110,9 @@ export class StateStore {
       return { error: 'Only the device owner or Admin can change pin functions.', status: 403 };
     }
     device.pinAssignments = pinAssignments;
+    let queuedCommand: HardwareCommand | undefined;
     if (device.pairedSystemId) {
-      this.queueHardwareCommand(device.pairedSystemId, 'PIN_ASSIGNMENT', {
+      queuedCommand = this.queueHardwareCommand(device.pairedSystemId, 'PIN_ASSIGNMENT', {
         deviceId: device.deviceId,
         pairingCode: device.pairingCode,
         macAddress: device.macAddress,
@@ -1944,6 +2131,187 @@ export class StateStore {
       }
     );
     this.persist();
-    return { device };
+    return { device, command: queuedCommand };
+  }
+
+  public updateModConfig(
+    patch: {
+      disabledSections?: Partial<ModConfig['disabledSections']>;
+      hiddenOptions?: Partial<ModConfig['hiddenOptions']>;
+      espModules?: Record<string, ModEspModuleSettings>;
+    },
+    operatorId: string
+  ): { modConfig: ModConfig; commands: Array<{ systemId: string; command: HardwareCommand }> } {
+    const current = this.getModConfig();
+    const next: ModConfig = {
+      disabledSections: {
+        ...current.disabledSections,
+        ...(patch.disabledSections ?? {}),
+      },
+      hiddenOptions: {
+        ...current.hiddenOptions,
+        ...(patch.hiddenOptions ?? {}),
+      },
+      espModules: patch.espModules ?? current.espModules,
+    };
+    this.db.modConfig = next;
+
+    const commands: Array<{ systemId: string; command: HardwareCommand }> = [];
+    for (const mod of Object.values(next.espModules)) {
+      if (mod.systemId && this.db.scadaSystems[mod.systemId]) {
+        const sys = this.db.scadaSystems[mod.systemId];
+        if (!mod.enabled && sys.pumpState === 'RUNNING') {
+          this.db.scadaSystems[mod.systemId] = {
+            ...sys,
+            pumpState: 'STOPPED',
+            motorState: 'IDLE',
+            irlRelayState: 'OFF',
+            controllerHealth: 'Disabled by Admin Mod',
+          };
+        }
+        const cmd = this.queueHardwareCommand(mod.systemId, 'ESP_MODULE_CONFIG', {
+          moduleId: mod.moduleId,
+          enabled: mod.enabled,
+          boardType: mod.boardType,
+          features: mod.features,
+        });
+        commands.push({ systemId: mod.systemId, command: cmd });
+      }
+    }
+
+    this.addActivity(operatorId, 'Updated Admin Mod configuration', 'Workspace & Hardware Policy', 'system', {
+      visibility: 'COMPLEX',
+    });
+    this.persist();
+    return { modConfig: next, commands };
+  }
+
+  public upsertModEspModule(
+    input: {
+      moduleId?: string;
+      name: string;
+      boardType?: ModEspModuleSettings['boardType'];
+      enabled?: boolean;
+      systemId?: string;
+      ipAddress?: string;
+      macAddress?: string;
+      features?: Partial<ModEspModuleSettings['features']>;
+      pinAssignments?: PinAssignment[];
+    },
+    operatorId: string
+  ): {
+    module: ModEspModuleSettings;
+    device: DiscoveredEspDevice;
+    modConfig: ModConfig;
+    commands: Array<{ systemId: string; command: HardwareCommand }>;
+  } {
+    const modConfig = this.getModConfig();
+    const cleanId =
+      input.moduleId?.trim().toUpperCase() ||
+      `ESP-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+    const prevMod = modConfig.espModules[cleanId];
+    const cleanSystemId = input.systemId?.trim() || prevMod?.systemId || '';
+
+    const nextModule: ModEspModuleSettings = {
+      moduleId: cleanId,
+      name: input.name.trim() || prevMod?.name || cleanId,
+      boardType: input.boardType ?? prevMod?.boardType ?? 'ESP32',
+      enabled: input.enabled ?? prevMod?.enabled ?? true,
+      systemId: cleanSystemId || undefined,
+      ipAddress: input.ipAddress?.trim() || prevMod?.ipAddress,
+      macAddress: input.macAddress?.trim() || prevMod?.macAddress,
+      features: {
+        ultrasonic: input.features?.ultrasonic ?? prevMod?.features.ultrasonic ?? true,
+        flowSensor: input.features?.flowSensor ?? prevMod?.features.flowSensor ?? true,
+        voltageCurrent: input.features?.voltageCurrent ?? prevMod?.features.voltageCurrent ?? true,
+        relays: input.features?.relays ?? prevMod?.features.relays ?? true,
+        valves: input.features?.valves ?? prevMod?.features.valves ?? true,
+        eepromSync: input.features?.eepromSync ?? prevMod?.features.eepromSync ?? true,
+      },
+    };
+    modConfig.espModules[cleanId] = nextModule;
+    this.db.modConfig = modConfig;
+
+    const list = this.db.discoveredEsps ?? [];
+    let device = list.find(
+      (d) => d.pairingCode.toUpperCase() === cleanId || d.deviceId.toUpperCase() === cleanId
+    );
+    if (!device) {
+      device = {
+        pairingCode: cleanId,
+        deviceId: nextModule.name,
+        macAddress: nextModule.macAddress,
+        ipAddress: nextModule.ipAddress,
+        firmwareVersion: nextModule.boardType,
+        lastSeenAt: new Date().toISOString(),
+        pairedSystemId: nextModule.systemId,
+        scope: 'BLOCK',
+        pinAssignments: input.pinAssignments ?? [
+          { pin: 'GPIO14 (D5)', role: 'MOTOR_1_RELAY', enabled: true, activeLow: false },
+          { pin: 'GPIO27', role: 'ULTRASONIC_TRIG', enabled: true, activeLow: false },
+          { pin: 'GPIO26', role: 'ULTRASONIC_ECHO', enabled: true, activeLow: false },
+        ],
+      };
+      list.unshift(device);
+    } else {
+      device.deviceId = nextModule.name;
+      device.macAddress = nextModule.macAddress ?? device.macAddress;
+      device.ipAddress = nextModule.ipAddress ?? device.ipAddress;
+      device.firmwareVersion = nextModule.boardType;
+      device.pairedSystemId = nextModule.systemId;
+      device.lastSeenAt = new Date().toISOString();
+      if (input.pinAssignments) {
+        device.pinAssignments = input.pinAssignments;
+      }
+    }
+    this.db.discoveredEsps = list.slice(0, 64);
+
+    const commands: Array<{ systemId: string; command: HardwareCommand }> = [];
+    if (nextModule.systemId && this.db.scadaSystems[nextModule.systemId]) {
+      const sys = this.db.scadaSystems[nextModule.systemId];
+      this.db.scadaSystems[nextModule.systemId] = {
+        ...sys,
+        controllerTag: device.deviceId,
+        pumpState: nextModule.enabled ? sys.pumpState : 'STOPPED',
+        motorState: nextModule.enabled ? sys.motorState : 'IDLE',
+        irlRelayState: nextModule.enabled ? sys.irlRelayState : 'OFF',
+        controllerHealth: nextModule.enabled ? sys.controllerHealth : 'Disabled by Admin Mod',
+      };
+      commands.push({
+        systemId: nextModule.systemId,
+        command: this.queueHardwareCommand(nextModule.systemId, 'ESP_MODULE_CONFIG', {
+          moduleId: nextModule.moduleId,
+          enabled: nextModule.enabled,
+          boardType: nextModule.boardType,
+          features: nextModule.features,
+          pinAssignments: device.pinAssignments ?? [],
+        }),
+      });
+    }
+
+    this.addActivity(
+      operatorId,
+      `Configured ESP module ${nextModule.moduleId}`,
+      `${nextModule.boardType} · ${nextModule.enabled ? 'ENABLED' : 'DISABLED'}`,
+      'system',
+      { systemId: nextModule.systemId, visibility: 'COMPLEX' }
+    );
+    this.persist();
+    return { module: nextModule, device, modConfig, commands };
+  }
+
+  public removeModEspModule(moduleId: string, operatorId: string): { modConfig: ModConfig } {
+    const cleanId = moduleId.trim().toUpperCase();
+    const modConfig = this.getModConfig();
+    delete modConfig.espModules[cleanId];
+    this.db.modConfig = modConfig;
+    this.db.discoveredEsps = (this.db.discoveredEsps ?? []).filter(
+      (d) => d.pairingCode.toUpperCase() !== cleanId && d.deviceId.toUpperCase() !== cleanId
+    );
+    this.addActivity(operatorId, `Removed ESP module ${cleanId}`, 'Admin Mod', 'system', {
+      visibility: 'COMPLEX',
+    });
+    this.persist();
+    return { modConfig };
   }
 }

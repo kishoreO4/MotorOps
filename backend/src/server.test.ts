@@ -569,4 +569,141 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       await new Promise<void>((resolve, reject) => mockFirmware.close((err) => (err ? reject(err) : resolve())));
     }
   });
+
+  it('gates Admin Mod behind Admin credentials and applies section, module, pin, and timing rules', async () => {
+    // Non-admin user cannot unlock Mod
+    const userUnlock = await fetch(`${baseUrl}/api/mod/unlock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ username: 'resident', password: 'user123' }),
+    });
+    assert.equal(userUnlock.status, 403);
+
+    // Wrong password returns 401
+    const badUnlock = await fetch(`${baseUrl}/api/mod/unlock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ username: 'manager', password: 'wrong' }),
+    });
+    assert.equal(badUnlock.status, 401);
+
+    // Valid Admin User ID + password unlocks Mod
+    const okUnlock = await fetch(`${baseUrl}/api/mod/unlock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ username: 'manager', password: 'admin123' }),
+    });
+    assert.equal(okUnlock.status, 200);
+    const { modToken } = (await okUnlock.json()) as { modToken: string };
+    assert.ok(modToken);
+
+    // Mod endpoints reject requests without X-Mod-Token
+    const lockedState = await fetch(`${baseUrl}/api/mod/state`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(lockedState.status, 403);
+
+    // Toggle Hide Options & Disable Sections
+    const cfgRes = await fetch(`${baseUrl}/api/mod/config`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        disabledSections: { reports: true, analytics: true },
+        hiddenOptions: { configureToolbar: true },
+      }),
+    });
+    assert.equal(cfgRes.status, 200);
+    const cfgBody = (await cfgRes.json()) as {
+      modConfig: { disabledSections: { reports: boolean }; hiddenOptions: { configureToolbar: boolean } };
+    };
+    assert.equal(cfgBody.modConfig.disabledSections.reports, true);
+    assert.equal(cfgBody.modConfig.hiddenOptions.configureToolbar, true);
+
+    // Register & disable an ESP module linked to systemId, then verify pump start is blocked
+    const modUpsert = await fetch(`${baseUrl}/api/mod/modules`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        moduleId: 'MOD-ESP-99',
+        name: 'ESP32-TEST-MOD',
+        boardType: 'ESP32',
+        enabled: false,
+        systemId,
+        ipAddress: '192.168.1.99',
+      }),
+    });
+    assert.equal(modUpsert.status, 200);
+
+    const blockedPump = await fetch(`${baseUrl}/api/systems/${systemId}/pump`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ state: 'RUNNING' }),
+    });
+    assert.equal(blockedPump.status, 409);
+
+    // Assign GPIO pin via Mod & verify esp-config reflects module + pin assignments
+    const pinSave = await fetch(`${baseUrl}/api/mod/devices/MOD-ESP-99/pins`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        pinAssignments: [{ pin: 'GPIO25', role: 'MOTOR_1_RELAY', enabled: true, activeLow: true }],
+      }),
+    });
+    assert.equal(pinSave.status, 200);
+
+    const espCfgRes = await fetch(`${baseUrl}/api/systems/${systemId}/esp-config`);
+    assert.equal(espCfgRes.status, 200);
+    const espCfg = (await espCfgRes.json()) as {
+      moduleEnabled: boolean;
+      pinAssignments: Array<{ pin: string; role: string; activeLow?: boolean }>;
+    };
+    assert.equal(espCfg.moduleEnabled, false);
+    assert.equal(espCfg.pinAssignments[0]?.pin, 'GPIO25');
+    assert.equal(espCfg.pinAssignments[0]?.activeLow, true);
+
+    // Invalid WLC / Voltage ranges rejected cleanly with 400
+    const badAuto = await fetch(`${baseUrl}/api/systems/${systemId}/auto-control`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ destLowStartPct: 90, destHighStopPct: 50 }),
+    });
+    assert.equal(badAuto.status, 400);
+
+    const badProt = await fetch(`${baseUrl}/api/systems/${systemId}/protection`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ voltageLower: 260, voltageUpper: 220 }),
+    });
+    assert.equal(badProt.status, 400);
+  });
 });

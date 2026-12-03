@@ -103,15 +103,17 @@ export async function apiRequest<T>(
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const token = getAuthToken();
 
+  const { headers: customHeaders, timeoutMs: _tm, signal: customSignal, ...restOptions } = options ?? {};
+
   try {
     const res = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...restOptions,
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options?.headers ?? {}),
+        ...(customHeaders ?? {}),
       },
-      ...options,
-      signal: options?.signal ?? controller.signal,
+      signal: customSignal ?? controller.signal,
     });
     if (!res.ok) {
       let msg = `API ${res.status} on ${path}`;

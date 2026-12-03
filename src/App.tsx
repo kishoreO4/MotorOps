@@ -18,6 +18,31 @@ import { AlertsPage } from './pages/AlertsPage';
 import { PairDevicePage } from './pages/PairDevicePage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ModPage } from './pages/ModPage';
+import { Lock } from 'lucide-react';
+import type { AppSectionKey } from './types/domain';
+
+const SectionGuard: React.FC<{
+  section: AppSectionKey;
+  title: string;
+  children: React.ReactElement;
+}> = ({ section, title, children }) => {
+  const { modConfig } = useApp();
+  if (modConfig.disabledSections[section]) {
+    return (
+      <div className="mx-auto max-w-lg rounded-xl border border-[#F3C4C1] bg-white p-6 text-center shadow-xs">
+        <Lock className="mx-auto h-8 w-8 text-[#C82820]" />
+        <h2 className="mt-3 text-sm font-bold text-[#1E2B30]">
+          {title} Disabled by Admin Mod
+        </h2>
+        <p className="mt-1 text-xs text-[#66756F]">
+          This workspace section has been disabled in the Mod console. Re-enable it in Mod to restore access.
+        </p>
+      </div>
+    );
+  }
+  return children;
+};
 
 const AppRoutes: React.FC = () => {
   const { currentUser } = useApp();
@@ -35,19 +60,83 @@ const AppRoutes: React.FC = () => {
     <Routes>
       <Route element={<AppShell />}>
         <Route path="/" element={<HomePage />} />
-        <Route path="/water-usage" element={<WaterUsagePage />} />
-        <Route path="/schedules" element={<ValveSchedulesPage />} />
+        <Route
+          path="/water-usage"
+          element={
+            <SectionGuard section="waterUsage" title="Water Usage & Limits">
+              <WaterUsagePage />
+            </SectionGuard>
+          }
+        />
+        <Route
+          path="/schedules"
+          element={
+            <SectionGuard section="schedules" title="Scheduled Valves">
+              <ValveSchedulesPage />
+            </SectionGuard>
+          }
+        />
         <Route path="/projects" element={<Navigate to="/water-usage" replace />} />
-        <Route path="/equipment" element={<EquipmentPage />} />
-        <Route path="/equipment/:id" element={<EquipmentDetailPage />} />
+        <Route
+          path="/equipment"
+          element={
+            <SectionGuard section="equipment" title="Equipment & Nodes">
+              <EquipmentPage />
+            </SectionGuard>
+          }
+        />
+        <Route
+          path="/equipment/:id"
+          element={
+            <SectionGuard section="equipment" title="Equipment & Nodes">
+              <EquipmentDetailPage />
+            </SectionGuard>
+          }
+        />
         <Route path="/operations" element={<LiveOperationsPage />} />
-        <Route path="/energy" element={<EnergyMonitoringPage />} />
-        <Route path="/analytics" element={<AnalyticsPage />} />
-        <Route path="/alerts" element={<AlertsPage />} />
-        <Route path="/pair-device" element={<PairDevicePage />} />
-        <Route path="/reports" element={<ReportsPage />} />
+        <Route
+          path="/energy"
+          element={
+            <SectionGuard section="energy" title="Energy Monitor">
+              <EnergyMonitoringPage />
+            </SectionGuard>
+          }
+        />
+        <Route
+          path="/analytics"
+          element={
+            <SectionGuard section="analytics" title="Analytics">
+              <AnalyticsPage />
+            </SectionGuard>
+          }
+        />
+        <Route
+          path="/alerts"
+          element={
+            <SectionGuard section="alerts" title="Alerts">
+              <AlertsPage />
+            </SectionGuard>
+          }
+        />
+        <Route
+          path="/pair-device"
+          element={
+            <SectionGuard section="pairDevice" title="Add / Pair Device">
+              <PairDevicePage />
+            </SectionGuard>
+          }
+        />
+        <Route
+          path="/reports"
+          element={
+            <SectionGuard section="reports" title="Reports">
+              <ReportsPage />
+            </SectionGuard>
+          }
+        />
         <Route path="/documents" element={<Navigate to="/reports" replace />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/mod" element={<ModPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

@@ -16,6 +16,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/alerts': 'Alerts & Warnings',
   '/reports': 'Reports',
   '/settings': 'Settings',
+  '/mod': 'Mod Console',
 };
 
 interface TopbarProps {

@@ -13,6 +13,7 @@ import {
   Plus,
   Power,
   RotateCcw,
+  Save,
   Sliders,
   ToggleLeft,
   ToggleRight,
@@ -50,9 +51,11 @@ export const LiveOperationsPage: React.FC = () => {
     alarms,
     settings,
     updateSettings,
+    modConfig,
     pushToast,
   } = useApp();
 
+  const hidden = modConfig.hiddenOptions;
   const [pendingValveRole, setPendingValveRole] = useState<ValveRole | null>(null);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const [addHouseOpen, setAddHouseOpen] = useState(false);
@@ -60,6 +63,22 @@ export const LiveOperationsPage: React.FC = () => {
   const [valveLogFilter, setValveLogFilter] = useState<'ALL' | 'VLV-101' | 'VLV-102' | 'VLV-103'>(
     'ALL'
   );
+  const [controlFormError, setControlFormError] = useState('');
+  const [controlDraft, setControlDraft] = useState<{
+    systemId: string;
+    destLowStartPct: string;
+    destHighStopPct: string;
+    sourceLowCutoffPct: string;
+    cyclicRunSec: string;
+    cyclicRestSec: string;
+    scheduleOnTime: string;
+    scheduleOffTime: string;
+    combineWlcWithTimers: boolean;
+    voltageLower: string;
+    voltageUpper: string;
+    currentUpper: string;
+    dirty: boolean;
+  } | null>(null);
 
   const filteredValveLogs = useMemo(
     () =>
@@ -186,6 +205,109 @@ export const LiveOperationsPage: React.FC = () => {
     setPendingValveRole(null);
   };
 
+  const draftValues =
+    controlDraft && controlDraft.systemId === activeScadaSystem.systemId
+      ? controlDraft
+      : {
+          systemId: activeScadaSystem.systemId,
+          destLowStartPct: String(activeScadaSystem.autoControl.destLowStartPct),
+          destHighStopPct: String(activeScadaSystem.autoControl.destHighStopPct),
+          sourceLowCutoffPct: String(activeScadaSystem.autoControl.sourceLowCutoffPct),
+          cyclicRunSec: String(activeScadaSystem.autoControl.cyclicRunSec),
+          cyclicRestSec: String(activeScadaSystem.autoControl.cyclicRestSec),
+          scheduleOnTime: activeScadaSystem.autoControl.scheduleOnTime,
+          scheduleOffTime: activeScadaSystem.autoControl.scheduleOffTime,
+          combineWlcWithTimers: activeScadaSystem.autoControl.combineWlcWithTimers,
+          voltageLower: String(activeScadaSystem.hardware?.protection.voltageLower ?? 180),
+          voltageUpper: String(activeScadaSystem.hardware?.protection.voltageUpper ?? 250),
+          currentUpper: String(activeScadaSystem.hardware?.protection.currentUpper ?? 15),
+          dirty: false,
+        };
+
+  const handleSaveControlDraft = (e: React.FormEvent) => {
+    e.preventDefault();
+    setControlFormError('');
+    const startPct = Number(draftValues.destLowStartPct);
+    const stopPct = Number(draftValues.destHighStopPct);
+    const dryPct = Number(draftValues.sourceLowCutoffPct);
+    const runSec = Number(draftValues.cyclicRunSec);
+    const restSec = Number(draftValues.cyclicRestSec);
+    const vLow = Number(draftValues.voltageLower);
+    const vHigh = Number(draftValues.voltageUpper);
+    const iMax = Number(draftValues.currentUpper);
+
+    if (
+      !Number.isFinite(startPct) ||
+      !Number.isFinite(stopPct) ||
+      !Number.isFinite(dryPct) ||
+      startPct < 5 ||
+      stopPct > 98 ||
+      startPct >= stopPct
+    ) {
+      setControlFormError('WLC Start (%) must be lower than WLC Stop (%) within 5–98%.');
+      return;
+    }
+    if (dryPct < 0 || dryPct > 60) {
+      setControlFormError('Dry Cutoff (%) must be between 0% and 60%.');
+      return;
+    }
+    if (!Number.isFinite(runSec) || !Number.isFinite(restSec) || runSec < 4 || restSec < 4) {
+      setControlFormError('Cyclic Run and Rest timers must be at least 4 seconds.');
+      return;
+    }
+    if (
+      userTier === 'Admin' &&
+      (!Number.isFinite(vLow) || !Number.isFinite(vHigh) || vLow <= 0 || vLow >= vHigh)
+    ) {
+      setControlFormError('Voltage Low (V) must be positive and below Voltage High (V).');
+      return;
+    }
+    if (userTier === 'Admin' && (!Number.isFinite(iMax) || iMax <= 0)) {
+      setControlFormError('I Max (A) must be greater than 0.');
+      return;
+    }
+
+    updateAutoControl(activeScadaSystem.systemId, {
+      destLowStartPct: Math.round(startPct),
+      destHighStopPct: Math.round(stopPct),
+      sourceLowCutoffPct: Math.round(dryPct),
+      cyclicRunSec: Math.round(runSec),
+      cyclicRestSec: Math.round(restSec),
+      scheduleOnTime: draftValues.scheduleOnTime || '06:00',
+      scheduleOffTime: draftValues.scheduleOffTime || '22:00',
+      combineWlcWithTimers: draftValues.combineWlcWithTimers,
+    });
+
+    if (userTier === 'Admin') {
+      updateProtectionConfig(activeScadaSystem.systemId, {
+        voltageLower: Math.round(vLow),
+        voltageUpper: Math.round(vHigh),
+        currentUpper: Number(iMax.toFixed(1)),
+      });
+    }
+
+    setControlDraft((prev) => (prev ? { ...prev, dirty: false } : null));
+  };
+
+  const handleResetControlDraft = () => {
+    setControlFormError('');
+    setControlDraft({
+      systemId: activeScadaSystem.systemId,
+      destLowStartPct: String(activeScadaSystem.autoControl.destLowStartPct),
+      destHighStopPct: String(activeScadaSystem.autoControl.destHighStopPct),
+      sourceLowCutoffPct: String(activeScadaSystem.autoControl.sourceLowCutoffPct),
+      cyclicRunSec: String(activeScadaSystem.autoControl.cyclicRunSec),
+      cyclicRestSec: String(activeScadaSystem.autoControl.cyclicRestSec),
+      scheduleOnTime: activeScadaSystem.autoControl.scheduleOnTime,
+      scheduleOffTime: activeScadaSystem.autoControl.scheduleOffTime,
+      combineWlcWithTimers: activeScadaSystem.autoControl.combineWlcWithTimers,
+      voltageLower: String(activeScadaSystem.hardware?.protection.voltageLower ?? 180),
+      voltageUpper: String(activeScadaSystem.hardware?.protection.voltageUpper ?? 250),
+      currentUpper: String(activeScadaSystem.hardware?.protection.currentUpper ?? 15),
+      dirty: false,
+    });
+  };
+
   return (
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
@@ -202,21 +324,23 @@ export const LiveOperationsPage: React.FC = () => {
             {activeScadaSystem.dataSource === 'LIVE_HARDWARE' && (
               <Badge tone="green">Live Hardware</Badge>
             )}
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-expanded={showConfigure}
-              onClick={() => setShowConfigure((prev) => !prev)}
-              className={showConfigure ? '!border-[#C8DFBD] !bg-[#EAF4E4] !text-[#21570E]' : ''}
-            >
-              <Sliders className="h-3.5 w-3.5 text-[#3A841E]" />
-              Configure
-            </Button>
+            {!hidden.configureToolbar && (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-expanded={showConfigure}
+                onClick={() => setShowConfigure((prev) => !prev)}
+                className={showConfigure ? '!border-[#C8DFBD] !bg-[#EAF4E4] !text-[#21570E]' : ''}
+              >
+                <Sliders className="h-3.5 w-3.5 text-[#3A841E]" />
+                Configure
+              </Button>
+            )}
           </div>
         }
       />
 
-      {showConfigure && (
+      {showConfigure && !hidden.configureToolbar && (
         <>
           {/* Block Selector Strip with Add / Remove Controls */}
           <div className="overflow-hidden rounded-lg border border-[#B7D6AA] bg-white shadow-[0_2px_6px_rgba(38,52,58,0.05)]">
@@ -388,46 +512,50 @@ export const LiveOperationsPage: React.FC = () => {
             <span>Confirm Valve Click</span>
           </button>
 
-          <Button
-            size="sm"
-            variant={isPumpRunning ? 'danger' : 'primary'}
-            onClick={() =>
-              setPumpState(
-                activeScadaSystem.systemId,
-                isPumpRunning ? 'STOPPED' : 'RUNNING'
-              )
-            }
-          >
-            <Power className="h-3.5 w-3.5" />
-            {isPumpRunning ? 'Stop Motor' : 'Start Motor'}
-          </Button>
+          {!hidden.manualMotorControls && (
+            <>
+              <Button
+                size="sm"
+                variant={isPumpRunning ? 'danger' : 'primary'}
+                onClick={() =>
+                  setPumpState(
+                    activeScadaSystem.systemId,
+                    isPumpRunning ? 'STOPPED' : 'RUNNING'
+                  )
+                }
+              >
+                <Power className="h-3.5 w-3.5" />
+                {isPumpRunning ? 'Stop Motor' : 'Start Motor'}
+              </Button>
 
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              setFlowDirection(
-                activeScadaSystem.systemId,
-                activeScadaSystem.flowDirection === 'FORWARD' ? 'REVERSE' : 'FORWARD'
-              )
-            }
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5 text-[#D1602D]" />
-            Flow: {activeScadaSystem.flowDirection}
-          </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  setFlowDirection(
+                    activeScadaSystem.systemId,
+                    activeScadaSystem.flowDirection === 'FORWARD' ? 'REVERSE' : 'FORWARD'
+                  )
+                }
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 text-[#D1602D]" />
+                Flow: {activeScadaSystem.flowDirection}
+              </Button>
 
-          <Button
-            size="sm"
-            variant={activeScadaSystem.dischargeValveState === 'OPEN' ? 'secondary' : 'warning'}
-            onClick={() => handleValveToggle('discharge')}
-          >
-            {activeScadaSystem.dischargeValveState === 'OPEN' ? (
-              <ToggleRight className="h-3.5 w-3.5 text-[#4E9B2A]" />
-            ) : (
-              <ToggleLeft className="h-3.5 w-3.5 text-[#C82820]" />
-            )}
-            VLV-102: {activeScadaSystem.dischargeValveState}
-          </Button>
+              <Button
+                size="sm"
+                variant={activeScadaSystem.dischargeValveState === 'OPEN' ? 'secondary' : 'warning'}
+                onClick={() => handleValveToggle('discharge')}
+              >
+                {activeScadaSystem.dischargeValveState === 'OPEN' ? (
+                  <ToggleRight className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                ) : (
+                  <ToggleLeft className="h-3.5 w-3.5 text-[#C82820]" />
+                )}
+                VLV-102: {activeScadaSystem.dischargeValveState}
+              </Button>
+            </>
+          )}
 
           <Button
             size="sm"
@@ -521,14 +649,20 @@ export const LiveOperationsPage: React.FC = () => {
       <WaterSystemDiagram
         system={activeScadaSystem}
         reducedMotionOverride={settings.reducedMotionOverride}
+        readOnlyControls={hidden.manualMotorControls}
         onToggleValve={handleValveToggle}
         onTogglePump={(nextState) => setPumpState(activeScadaSystem.systemId, nextState)}
         onToggleDirection={(nextDir) => setFlowDirection(activeScadaSystem.systemId, nextDir)}
-        onAddHouse={() => setAddHouseOpen(true)}
-        onRemoveHouse={(houseId) => void removeHouse(activeScadaSystem.systemId, houseId)}
+        onAddHouse={!hidden.houseQuotaActions ? () => setAddHouseOpen(true) : undefined}
+        onRemoveHouse={
+          !hidden.houseQuotaActions
+            ? (houseId) => void removeHouse(activeScadaSystem.systemId, houseId)
+            : undefined
+        }
       />
 
       {/* Block Energy Monitoring Section */}
+      {!hidden.energySectionOnOps && (
       <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
         <div className="gsv-section-head -mx-4 -mt-4 mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
           <div className="flex items-center gap-2">
@@ -598,11 +732,18 @@ export const LiveOperationsPage: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
 
       {/* Lower Row: Live Trend Chart + Automatic Control Logic & Sensor Health */}
+      {(!hidden.trendChartOnOps || !hidden.pumpTimingCard) && (
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Live Trend Chart */}
-        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-7">
+        {!hidden.trendChartOnOps && (
+        <section
+          className={`rounded-lg border border-[#D4E2CF] bg-white p-4 ${
+            hidden.pumpTimingCard ? 'lg:col-span-12' : 'lg:col-span-7'
+          }`}
+        >
           <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
             <div className="flex items-center gap-2">
               <h2 className="gsv-heading">
@@ -656,9 +797,15 @@ export const LiveOperationsPage: React.FC = () => {
             ]}
           />
         </section>
+        )}
 
         {/* Automatic Motor Control + Combined Timing Modes */}
-        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-5 space-y-3.5">
+        {!hidden.pumpTimingCard && (
+        <section
+          className={`rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5 ${
+            hidden.trendChartOnOps ? 'lg:col-span-12' : 'lg:col-span-5'
+          }`}
+        >
           <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
             <div className="flex items-center gap-2">
               <Sliders className="h-4 w-4 text-[#2D6E15]" />
@@ -741,238 +888,295 @@ export const LiveOperationsPage: React.FC = () => {
           </div>
 
           {/* Combined Timing Parameters */}
-          <div className="grid grid-cols-3 gap-2.5 text-xs">
-            <div>
-              <label className="block text-[10.5px] text-[#74817B]">WLC Start (≤%)</label>
-              <input
-                type="number"
-                min={10}
-                max={60}
-                value={activeScadaSystem.autoControl.destLowStartPct}
-                onChange={(e) =>
-                  updateAutoControl(activeScadaSystem.systemId, {
-                    destLowStartPct: Number(e.target.value) || 35,
-                  })
-                }
-                className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10.5px] text-[#74817B]">WLC Stop (≥%)</label>
-              <input
-                type="number"
-                min={50}
-                max={95}
-                value={activeScadaSystem.autoControl.destHighStopPct}
-                onChange={(e) =>
-                  updateAutoControl(activeScadaSystem.systemId, {
-                    destHighStopPct: Number(e.target.value) || 85,
-                  })
-                }
-                className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10.5px] text-[#74817B]">Dry Cutoff (%)</label>
-              <input
-                type="number"
-                min={5}
-                max={40}
-                value={activeScadaSystem.autoControl.sourceLowCutoffPct}
-                onChange={(e) =>
-                  updateAutoControl(activeScadaSystem.systemId, {
-                    sourceLowCutoffPct: Number(e.target.value) || 20,
-                  })
-                }
-                className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <div>
-              <label className="block text-[10.5px] text-[#74817B]">Cyclic Run / Rest (sec)</label>
-              <div className="mt-1 flex items-center gap-1.5">
+          <form onSubmit={handleSaveControlDraft} className="space-y-3">
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <div>
+                <label className="block text-[10.5px] text-[#74817B]">WLC Start (≤%)</label>
                 <input
                   type="number"
-                  min={4}
-                  max={3600}
-                  value={activeScadaSystem.autoControl.cyclicRunSec}
+                  min={5}
+                  max={90}
+                  value={draftValues.destLowStartPct}
                   onChange={(e) =>
-                    updateAutoControl(activeScadaSystem.systemId, {
-                      cyclicRunSec: Math.max(4, Number(e.target.value) || 24),
+                    setControlDraft({
+                      ...draftValues,
+                      destLowStartPct: e.target.value,
+                      dirty: true,
                     })
                   }
-                  className="h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                  aria-label="Cyclic Run Seconds"
+                  className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                 />
-                <span className="text-[#74817B]">/</span>
+              </div>
+              <div>
+                <label className="block text-[10.5px] text-[#74817B]">WLC Stop (≥%)</label>
                 <input
                   type="number"
-                  min={4}
-                  max={3600}
-                  value={activeScadaSystem.autoControl.cyclicRestSec}
+                  min={10}
+                  max={98}
+                  value={draftValues.destHighStopPct}
                   onChange={(e) =>
-                    updateAutoControl(activeScadaSystem.systemId, {
-                      cyclicRestSec: Math.max(4, Number(e.target.value) || 16),
+                    setControlDraft({
+                      ...draftValues,
+                      destHighStopPct: e.target.value,
+                      dirty: true,
                     })
                   }
-                  className="h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                  aria-label="Cyclic Rest Seconds"
+                  className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                 />
               </div>
-            </div>
-            <div>
-              <label className="block text-[10.5px] text-[#74817B]">Daily Schedule (ON – OFF)</label>
-              <div className="mt-1 flex items-center gap-1.5">
+              <div>
+                <label className="block text-[10.5px] text-[#74817B]">Dry Cutoff (%)</label>
                 <input
-                  type="time"
-                  value={activeScadaSystem.autoControl.scheduleOnTime}
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={draftValues.sourceLowCutoffPct}
                   onChange={(e) =>
-                    updateAutoControl(activeScadaSystem.systemId, {
-                      scheduleOnTime: e.target.value,
+                    setControlDraft({
+                      ...draftValues,
+                      sourceLowCutoffPct: e.target.value,
+                      dirty: true,
                     })
                   }
-                  className="h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-1.5 font-mono text-[11px] text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                  aria-label="Schedule Start Time"
-                />
-                <input
-                  type="time"
-                  value={activeScadaSystem.autoControl.scheduleOffTime}
-                  onChange={(e) =>
-                    updateAutoControl(activeScadaSystem.systemId, {
-                      scheduleOffTime: e.target.value,
-                    })
-                  }
-                  className="h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-1.5 font-mono text-[11px] text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                  aria-label="Schedule Stop Time"
+                  className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                 />
               </div>
             </div>
-          </div>
 
-          <label className="flex cursor-pointer items-center gap-2 rounded border border-[#EEF2EE] bg-[#FAFBF9] px-2.5 py-1.5 text-[11px] text-[#55625C]">
-            <input
-              type="checkbox"
-              checked={activeScadaSystem.autoControl.combineWlcWithTimers}
-              onChange={(e) =>
-                updateAutoControl(activeScadaSystem.systemId, {
-                  combineWlcWithTimers: e.target.checked,
-                })
-              }
-              className="accent-[#4E9B2A]"
-            />
-            Combine WLC Tank Safety Cutoff with Cyclic &amp; Schedule Timers
-          </label>
-
-          {/* Quick Valve Toggles */}
-          <div className="border-t border-[#EEF2EE] pt-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-2">
-                {(['suction', 'discharge', 'outlet'] as const).map((role) => {
-                  const state = getValveStateForRole(role);
-                  return (
-                    <button
-                      key={role}
-                      type="button"
-                      onClick={() => handleValveToggle(role)}
-                      className={`min-w-[116px] cursor-pointer rounded border px-2.5 py-1 font-mono text-[10.5px] font-semibold transition-colors ${
-                        state === 'OPEN'
-                          ? 'border-[#C8DFBD] bg-[#EAF4E4] text-[#3C7B1F] hover:bg-[#DCEFD2]'
-                          : 'border-[#F3C4C1] bg-[#FDECEA] text-[#A82019] hover:bg-[#FADBD8]'
-                      }`}
-                    >
-                      {getValveTagForRole(role).split(' ')[0]}: {state}
-                    </button>
-                  );
-                })}
-              </div>
-              <Link
-                to="/schedules"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4E9B2A] hover:underline"
-              >
-                <Clock className="h-3 w-3" />
-                Scheduled Valves →
-              </Link>
-            </div>
-
-            {/* Hardware V/I Trip Limits & 3-Relay State */}
-            <div className="rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-2.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-[#26343A]">
-                  Hardware Protection &amp; Relays
-                </span>
-                <div className="flex items-center gap-1.5 font-mono text-[10px]">
-                  <Badge
-                    tone={
-                      activeScadaSystem.hardware?.status === 'TRIP'
-                        ? 'red'
-                        : activeScadaSystem.hardware?.status === 'NO_INPUT'
-                          ? 'orange'
-                          : 'green'
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div>
+                <label className="block text-[10.5px] text-[#74817B]">Cyclic Run / Rest (sec)</label>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={4}
+                    max={3600}
+                    value={draftValues.cyclicRunSec}
+                    onChange={(e) =>
+                      setControlDraft({
+                        ...draftValues,
+                        cyclicRunSec: e.target.value,
+                        dirty: true,
+                      })
                     }
-                  >
-                    {activeScadaSystem.hardware?.status ?? 'NORMAL'}
-                  </Badge>
-                  <span className="text-[#55625C]">
-                    M1:{activeScadaSystem.hardware?.motorRelays.motor1On ? 'ON' : 'OFF'} · M2:
-                    {activeScadaSystem.hardware?.motorRelays.motor2On ? 'ON' : 'OFF'} · M3:
-                    {activeScadaSystem.hardware?.motorRelays.motor3On ? 'ON' : 'OFF'}
-                  </span>
+                    className="h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                    aria-label="Cyclic Run Seconds"
+                  />
+                  <span className="text-[#74817B]">/</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={3600}
+                    value={draftValues.cyclicRestSec}
+                    onChange={(e) =>
+                      setControlDraft({
+                        ...draftValues,
+                        cyclicRestSec: e.target.value,
+                        dirty: true,
+                      })
+                    }
+                    className="h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                    aria-label="Cyclic Rest Seconds"
+                  />
                 </div>
               </div>
-
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <label className="text-[10.5px] text-[#74817B]">
-                  <span>V Low (V)</span>
+              <div>
+                <label className="block text-[10.5px] text-[#74817B]">Daily Schedule (ON – OFF)</label>
+                <div className="mt-1 flex items-center gap-1.5">
                   <input
-                    type="number"
-                    disabled={userTier !== 'Admin'}
-                    value={activeScadaSystem.hardware?.protection.voltageLower ?? 180}
+                    type="time"
+                    value={draftValues.scheduleOnTime}
                     onChange={(e) =>
-                      updateProtectionConfig(activeScadaSystem.systemId, {
-                        voltageLower: Number(e.target.value) || 180,
+                      setControlDraft({
+                        ...draftValues,
+                        scheduleOnTime: e.target.value,
+                        dirty: true,
                       })
                     }
-                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
+                    className="h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-1.5 font-mono text-[11px] text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                    aria-label="Schedule Start Time"
                   />
-                </label>
-                <label className="text-[10.5px] text-[#74817B]">
-                  <span>V High (V)</span>
                   <input
-                    type="number"
-                    disabled={userTier !== 'Admin'}
-                    value={activeScadaSystem.hardware?.protection.voltageUpper ?? 250}
+                    type="time"
+                    value={draftValues.scheduleOffTime}
                     onChange={(e) =>
-                      updateProtectionConfig(activeScadaSystem.systemId, {
-                        voltageUpper: Number(e.target.value) || 250,
+                      setControlDraft({
+                        ...draftValues,
+                        scheduleOffTime: e.target.value,
+                        dirty: true,
                       })
                     }
-                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
+                    className="h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-1.5 font-mono text-[11px] text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                    aria-label="Schedule Stop Time"
                   />
-                </label>
-                <label className="text-[10.5px] text-[#74817B]">
-                  <span>I Max (A)</span>
-                  <input
-                    type="number"
-                    step="0.5"
-                    disabled={userTier !== 'Admin'}
-                    value={activeScadaSystem.hardware?.protection.currentUpper ?? 15}
-                    onChange={(e) =>
-                      updateProtectionConfig(activeScadaSystem.systemId, {
-                        currentUpper: Number(e.target.value) || 15,
-                      })
-                    }
-                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
-                  />
-                </label>
+                </div>
               </div>
             </div>
-          </div>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded border border-[#EEF2EE] bg-[#FAFBF9] px-2.5 py-1.5 text-[11px] text-[#55625C]">
+              <input
+                type="checkbox"
+                checked={draftValues.combineWlcWithTimers}
+                onChange={(e) =>
+                  setControlDraft({
+                    ...draftValues,
+                    combineWlcWithTimers: e.target.checked,
+                    dirty: true,
+                  })
+                }
+                className="accent-[#4E9B2A]"
+              />
+              Combine WLC Tank Safety Cutoff with Cyclic &amp; Schedule Timers
+            </label>
+
+            {/* Quick Valve Toggles & Hardware V/I Trip Limits */}
+            <div className="space-y-3 border-t border-[#EEF2EE] pt-3">
+              {!hidden.manualMotorControls && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {(['suction', 'discharge', 'outlet'] as const).map((role) => {
+                      const state = getValveStateForRole(role);
+                      return (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => handleValveToggle(role)}
+                          className={`min-w-[116px] cursor-pointer rounded border px-2.5 py-1 font-mono text-[10.5px] font-semibold transition-colors ${
+                            state === 'OPEN'
+                              ? 'border-[#C8DFBD] bg-[#EAF4E4] text-[#3C7B1F] hover:bg-[#DCEFD2]'
+                              : 'border-[#F3C4C1] bg-[#FDECEA] text-[#A82019] hover:bg-[#FADBD8]'
+                          }`}
+                        >
+                          {getValveTagForRole(role).split(' ')[0]}: {state}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Link
+                    to="/schedules"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4E9B2A] hover:underline"
+                  >
+                    <Clock className="h-3 w-3" />
+                    Scheduled Valves →
+                  </Link>
+                </div>
+              )}
+
+              {/* Hardware V/I Trip Limits & 3-Relay State */}
+              <div className="space-y-2 rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-[#26343A]">
+                    Hardware Protection &amp; Relays
+                  </span>
+                  <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                    <Badge
+                      tone={
+                        activeScadaSystem.hardware?.status === 'TRIP'
+                          ? 'red'
+                          : activeScadaSystem.hardware?.status === 'NO_INPUT'
+                            ? 'orange'
+                            : 'green'
+                      }
+                    >
+                      {activeScadaSystem.hardware?.status ?? 'NORMAL'}
+                    </Badge>
+                    <span className="text-[#55625C]">
+                      M1:{activeScadaSystem.hardware?.motorRelays.motor1On ? 'ON' : 'OFF'} · M2:
+                      {activeScadaSystem.hardware?.motorRelays.motor2On ? 'ON' : 'OFF'} · M3:
+                      {activeScadaSystem.hardware?.motorRelays.motor3On ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <label className="text-[10.5px] text-[#74817B]">
+                    <span>V Low (V)</span>
+                    <input
+                      type="number"
+                      disabled={userTier !== 'Admin'}
+                      value={draftValues.voltageLower}
+                      onChange={(e) =>
+                        setControlDraft({
+                          ...draftValues,
+                          voltageLower: e.target.value,
+                          dirty: true,
+                        })
+                      }
+                      className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
+                    />
+                  </label>
+                  <label className="text-[10.5px] text-[#74817B]">
+                    <span>V High (V)</span>
+                    <input
+                      type="number"
+                      disabled={userTier !== 'Admin'}
+                      value={draftValues.voltageUpper}
+                      onChange={(e) =>
+                        setControlDraft({
+                          ...draftValues,
+                          voltageUpper: e.target.value,
+                          dirty: true,
+                        })
+                      }
+                      className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
+                    />
+                  </label>
+                  <label className="text-[10.5px] text-[#74817B]">
+                    <span>I Max (A)</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      disabled={userTier !== 'Admin'}
+                      value={draftValues.currentUpper}
+                      onChange={(e) =>
+                        setControlDraft({
+                          ...draftValues,
+                          currentUpper: e.target.value,
+                          dirty: true,
+                        })
+                      }
+                      className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A] disabled:opacity-60"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {controlFormError && (
+              <div className="rounded border border-[#F3C4C1] bg-[#FDECEA] px-2.5 py-1.5 text-[11px] text-[#A82019]">
+                {controlFormError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-[#74817B]">
+                {draftValues.dirty ? 'Unsaved parameter changes' : 'Parameters synced'}
+              </span>
+              <div className="flex items-center gap-2">
+                {draftValues.dirty && (
+                  <Button type="button" size="sm" variant="ghost" onClick={handleResetControlDraft}>
+                    Reset
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="primary"
+                  disabled={!draftValues.dirty}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Save Timing &amp; Limits
+                </Button>
+              </div>
+            </div>
+          </form>
         </section>
+        )}
       </div>
+      )}
 
       {/* Valve Operations & Full Telemetry Snapshot Log */}
+      {!hidden.valveSnapshotLog && (
       <section className="rounded-lg border border-[#D4E2CF] bg-white">
         <div className="gsv-section-head flex flex-wrap items-center justify-between gap-3 rounded-t-[7px] px-4 py-3">
           <div className="flex items-center gap-2">
@@ -1145,6 +1349,7 @@ export const LiveOperationsPage: React.FC = () => {
           )}
         </div>
       </section>
+      )}
 
       {/* Optional Confirmation Modal for Valve State Change */}
       <Modal

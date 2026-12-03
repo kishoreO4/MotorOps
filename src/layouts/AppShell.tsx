@@ -1,21 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Activity, Bell, Cpu, Home, Router, Settings, X } from 'lucide-react';
+import { Activity, Bell, Cpu, Home, Router, Settings, ShieldAlert, X } from 'lucide-react';
 import { Sidebar } from '../components/workspace/Sidebar';
 import { Topbar } from '../components/workspace/Topbar';
 import { CommandPalette } from '../components/workspace/CommandPalette';
 import { ToastContainer } from '../components/ui/ToastContainer';
 import { useApp } from '../app/AppContext';
+import type { AppSectionKey } from '../types/domain';
 
 const ROUTER_HINT_STORAGE_KEY = 'motorops_router_guide_seen_v1';
 
-const MOBILE_TABS = [
+const MOBILE_TABS: Array<{
+  to: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  sectionKey?: AppSectionKey;
+}> = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/operations', label: 'Live Ops', icon: Activity },
-  { to: '/pair-device', label: 'Pair', icon: Cpu },
-  { to: '/alerts', label: 'Alerts', icon: Bell },
+  { to: '/pair-device', label: 'Pair', icon: Cpu, sectionKey: 'pairDevice' },
+  { to: '/alerts', label: 'Alerts', icon: Bell, sectionKey: 'alerts' },
   { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/mod', label: 'Mod', icon: ShieldAlert },
 ];
 
 export const AppShell: React.FC = () => {
@@ -29,8 +36,11 @@ export const AppShell: React.FC = () => {
   });
   const location = useLocation();
   const navigate = useNavigate();
-  const { settings, alarms } = useApp();
+  const { settings, alarms, modConfig } = useApp();
   const activeAlarmCount = alarms.filter((a) => a.status === 'Active').length;
+  const visibleMobileTabs = MOBILE_TABS.filter(
+    (tab) => !tab.sectionKey || !modConfig.disabledSections[tab.sectionKey]
+  ).slice(0, 5);
 
   const dismissRouterHint = () => {
     setShowRouterHint(false);
@@ -56,7 +66,7 @@ export const AppShell: React.FC = () => {
 
         <main className="min-w-0 flex-1 overflow-x-clip px-2 pt-2 pb-16 sm:px-3 sm:pt-3 md:pb-4 lg:px-4">
           <div className="w-full space-y-2.5 sm:space-y-3">
-            {showRouterHint && (
+            {showRouterHint && !modConfig.hiddenOptions.routerSetupBanner && (
               <div
                 role="status"
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-[#5CA630] bg-gradient-to-r from-[#F4FBEF] via-white to-[#FFF9EE] px-3 py-2 text-xs shadow-sm"
@@ -111,9 +121,9 @@ export const AppShell: React.FC = () => {
       {/* Mobile App Bottom Tab Bar (<768px) with iOS/Android safe-area inset */}
       <nav
         aria-label="Mobile quick navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[#DCE5DA] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-flow-col auto-cols-fr border-t border-[#DCE5DA] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs md:hidden"
       >
-        {MOBILE_TABS.map((tab) => {
+        {visibleMobileTabs.map((tab) => {
           const Icon = tab.icon;
           return (
             <NavLink

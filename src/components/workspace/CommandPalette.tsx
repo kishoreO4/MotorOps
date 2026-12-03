@@ -3,24 +3,26 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Cpu, FolderKanban, LayoutGrid, Search, Activity } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
+import type { AppSectionKey } from '../../types/domain';
 
-const PAGE_ENTRIES = [
+const PAGE_ENTRIES: Array<{ label: string; to: string; sectionKey?: AppSectionKey }> = [
   { label: 'Home — Complex Overview & House Totals', to: '/' },
-  { label: 'Water Usage & Limits', to: '/water-usage' },
-  { label: 'Scheduled Valves & WLC Control', to: '/schedules' },
+  { label: 'Water Usage & Limits', to: '/water-usage', sectionKey: 'waterUsage' },
+  { label: 'Scheduled Valves & WLC Control', to: '/schedules', sectionKey: 'schedules' },
   { label: 'Live Operations — Dual-Tank SCADA', to: '/operations' },
-  { label: 'Energy Monitoring — Voltage, Power & kWh', to: '/energy' },
-  { label: 'Equipment Inventory & Nodes', to: '/equipment' },
-  { label: 'Add / Pair Device', to: '/pair-device' },
-  { label: 'Alerts & Warnings', to: '/alerts' },
-  { label: 'Analytics — Water & Energy Efficiency', to: '/analytics' },
-  { label: 'Reports & Violation Notices', to: '/reports' },
+  { label: 'Energy Monitoring — Voltage, Power & kWh', to: '/energy', sectionKey: 'energy' },
+  { label: 'Equipment Inventory & Nodes', to: '/equipment', sectionKey: 'equipment' },
+  { label: 'Add / Pair Device', to: '/pair-device', sectionKey: 'pairDevice' },
+  { label: 'Alerts & Warnings', to: '/alerts', sectionKey: 'alerts' },
+  { label: 'Analytics — Water & Energy Efficiency', to: '/analytics', sectionKey: 'analytics' },
+  { label: 'Reports & Violation Notices', to: '/reports', sectionKey: 'reports' },
   { label: 'Settings', to: '/settings' },
+  { label: 'Mod — Admin Control & Hardware Policy', to: '/mod' },
 ];
 
 export const CommandPalette: React.FC = () => {
   const navigate = useNavigate();
-  const { commandPaletteOpen, setCommandPaletteOpen, equipment, projects } = useApp();
+  const { commandPaletteOpen, setCommandPaletteOpen, equipment, projects, modConfig } = useApp();
   const [query, setQuery] = useState('');
 
   const closePalette = () => {
@@ -42,7 +44,11 @@ export const CommandPalette: React.FC = () => {
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const pages = PAGE_ENTRIES.filter((p) => p.label.toLowerCase().includes(q)).map((p) => ({
+    const pages = PAGE_ENTRIES.filter(
+      (p) =>
+        (!p.sectionKey || !modConfig.disabledSections[p.sectionKey]) &&
+        p.label.toLowerCase().includes(q)
+    ).map((p) => ({
       id: p.to,
       title: p.label,
       subtitle: 'Page',
@@ -82,7 +88,7 @@ export const CommandPalette: React.FC = () => {
       }));
 
     return [...pages.slice(0, 5), ...eq.slice(0, 5), ...prj.slice(0, 3)];
-  }, [equipment, projects, query]);
+  }, [equipment, modConfig.disabledSections, projects, query]);
 
   const handleSelect = (to: string) => {
     closePalette();

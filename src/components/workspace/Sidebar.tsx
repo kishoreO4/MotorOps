@@ -10,18 +10,19 @@ import {
   Clock,
   Cpu,
   Droplets,
-  FileBarChart2,
   Home,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Settings,
+  ShieldAlert,
   Wifi,
   Zap,
   Check,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
+import type { AppSectionKey } from '../../types/domain';
 import { AddBlockModal } from './BlockHouseModals';
 import { BrandMark } from './BrandMark';
 
@@ -30,6 +31,7 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   badgeCount?: number;
+  sectionKey?: AppSectionKey;
   children?: Omit<NavItem, 'children'>[];
 }
 
@@ -50,6 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     setSelectedSystemId,
     scadaSystems,
     alarms,
+    modConfig,
     sidebarCollapsed,
     setSidebarCollapsed,
   } = useApp();
@@ -62,8 +65,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const activeFacility = facilities.find((f) => f.id === selectedSystemId) ?? facilities[0] ?? null;
 
   const activeAlarmCount = alarms.filter((a) => a.status === 'Active').length;
+  const disabledSections = modConfig.disabledSections;
 
-  const navGroups: { title: string; items: NavItem[] }[] = [
+  const rawNavGroups: { title: string; items: NavItem[] }[] = [
     {
       title: 'Workspace',
       items: [
@@ -72,31 +76,50 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           label: 'Home',
           icon: Home,
           children: [
-            { to: '/water-usage', label: 'Water Usage & Limits', icon: Droplets },
-            { to: '/schedules', label: 'Scheduled Valves', icon: Clock },
-            { to: '/equipment', label: 'Equipment & Nodes', icon: Cpu },
+            { to: '/water-usage', label: 'Water Usage & Limits', icon: Droplets, sectionKey: 'waterUsage' },
+            { to: '/schedules', label: 'Scheduled Valves', icon: Clock, sectionKey: 'schedules' },
+            { to: '/equipment', label: 'Equipment & Nodes', icon: Cpu, sectionKey: 'equipment' },
           ],
         },
-        { to: '/pair-device', label: 'Add / Pair Device', icon: Wifi },
+        { to: '/pair-device', label: 'Add / Pair Device', icon: Wifi, sectionKey: 'pairDevice' },
       ],
     },
     {
       title: 'SCADA & Telemetry',
       items: [
         { to: '/operations', label: 'Live Operations', icon: Activity },
-        { to: '/energy', label: 'Energy Monitor', icon: Zap },
-        { to: '/analytics', label: 'Analytics', icon: BarChart3 },
-        { to: '/alerts', label: 'Alerts', icon: Bell, badgeCount: activeAlarmCount },
+        { to: '/energy', label: 'Energy Monitor', icon: Zap, sectionKey: 'energy' },
+        { to: '/analytics', label: 'Analytics', icon: BarChart3, sectionKey: 'analytics' },
+        { to: '/alerts', label: 'Alerts', icon: Bell, badgeCount: activeAlarmCount, sectionKey: 'alerts' },
       ],
     },
     {
-      title: 'System & Reports',
+      title: 'Setting',
       items: [
-        { to: '/reports', label: 'Reports', icon: FileBarChart2 },
         { to: '/settings', label: 'Settings', icon: Settings },
       ],
     },
+    {
+      title: 'Mod',
+      items: [
+        { to: '/mod', label: 'Mod', icon: ShieldAlert },
+      ],
+    },
   ];
+
+  const navGroups = rawNavGroups
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => !item.sectionKey || !disabledSections[item.sectionKey])
+        .map((item) => ({
+          ...item,
+          children: item.children?.filter(
+            (child) => !child.sectionKey || !disabledSections[child.sectionKey]
+          ),
+        })),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const renderContent = (isMobile = false) => {
     const collapsed = isMobile ? false : sidebarCollapsed;
