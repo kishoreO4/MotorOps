@@ -18,7 +18,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "7.1.3"
+#define STAGE7_FW_VERSION        "7.1.4"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 
 const char* WIFI_SSID   = "YOUR_WIFI_SSID";
@@ -3245,6 +3245,9 @@ void reportOtaJobProgress(const String& jobId, const char* status, int pct, cons
   String origin = getBackendOriginUrl();
   if (origin.length() == 0) return;
   String endpoint = origin + "/api/ota/devices/" + String(activeDeviceId) + "/progress";
+  // Declare clients before HTTPClient so HTTPClient::end()/~HTTPClient() never outlives them
+  WiFiClientSecure secClient;
+  WiFiClient plainClient;
   HTTPClient http;
   http.setTimeout(2500);
   JsonDocument doc;
@@ -3255,15 +3258,14 @@ void reportOtaJobProgress(const String& jobId, const char* status, int pct, cons
   if (fwVer.length() > 0) doc["firmwareVersion"] = fwVer;
   String body;
   serializeJson(doc, body);
+  bool begun = false;
   if (endpoint.startsWith("https://")) {
-    WiFiClientSecure client;
-    client.setInsecure();
-    http.begin(client, endpoint);
-    http.addHeader("Content-Type", "application/json");
-    http.POST(body);
-    http.end();
+    secClient.setInsecure();
+    begun = http.begin(secClient, endpoint);
   } else {
-    http.begin(endpoint);
+    begun = http.begin(plainClient, endpoint);
+  }
+  if (begun) {
     http.addHeader("Content-Type", "application/json");
     http.POST(body);
     http.end();
@@ -3344,11 +3346,12 @@ bool checkAndApplyOta(const String& overrideUrl = "", bool force = false, const 
   Serial.printf("[MotorOps OTA] Checking manifest %s\n", srcUrl.c_str());
   snprintf(lastOtaStatus, sizeof(lastOtaStatus), "CHECKING");
 
+  // Declare clients before HTTPClient so HTTPClient never holds a dangling client pointer on destruction
+  WiFiClientSecure secClient;
+  WiFiClient plainClient;
   HTTPClient http;
   http.setTimeout(5000);
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-  WiFiClientSecure secClient;
-  WiFiClient plainClient;
 
   bool begun = false;
   if (srcUrl.startsWith("https://")) {
@@ -3684,7 +3687,7 @@ volatile bool httpRespReady = false;
 volatile int httpRespCode = 0;
 char httpReqUrl[160] = "";
 char httpReqPayload[1280] = "";
-char httpRespBody[4096] = "";
+char httpRespBody[8192] = "";
 void httpSyncWorkerTask(void* param);
 
 void setup() {
@@ -3938,11 +3941,12 @@ void httpSyncWorkerTask(void* param) {
   (void)param;
   for (;;) {
     if (xSemaphoreTake(httpSyncSem, portMAX_DELAY) == pdTRUE) {
+      // Declare clients before HTTPClient so ~HTTPClient() always runs while plainClient/secClient are still alive
+      WiFiClientSecure secClient;
+      WiFiClient plainClient;
       HTTPClient http;
       http.setConnectTimeout(600);
       http.setTimeout(1500);
-      WiFiClientSecure secClient;
-      WiFiClient plainClient;
       bool begun = false;
       if (strncmp(httpReqUrl, "https://", 8) == 0) {
         secClient.setInsecure();

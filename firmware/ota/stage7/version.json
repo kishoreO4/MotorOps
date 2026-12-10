@@ -1,10 +1,11 @@
 {
-  "version": "7.1.3",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.3/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "316dcd6bb67dbe540c16662b8e5c58acf6e514f3ed5540ec7c567c3780466e67",
-  "sizeBytes": 1244512,
-  "publishedAt": "2026-12-10T11:09:02Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "7.1.4",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.4/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "4aca6fdd919d3753721fc0c0b1f65085ddfe76d9a673b55a9b4eee567e977130",
+    "sizeBytes":  1169680,
+    "publishedAt":  "2026-12-10T11:53:56Z",
+    "notes":  "Stage 7 v7.1.4: fix HTTPClient client destruction order causing lwIP/heap crash and expand HTTP response buffer to 8KB"
 }
