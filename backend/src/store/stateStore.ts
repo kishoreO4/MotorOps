@@ -2722,7 +2722,9 @@ export class StateStore {
 
     const voltage = voltageCurrentOn ? Number(pkt.voltageV.toFixed(1)) : 0;
     const current = voltageCurrentOn ? Number(pkt.currentA.toFixed(2)) : 0;
-    const pf = voltageCurrentOn ? (pkt.powerFactor ?? prev.powerFactor ?? 0.85) : 0;
+    const pf = voltageCurrentOn
+      ? (pkt.powerFactor ?? (prev.powerFactor > 0 ? prev.powerFactor : 0.85))
+      : 0;
     const powerKw = !voltageCurrentOn
       ? 0
       : typeof pkt.powerKw === 'number'

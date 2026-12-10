@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
+import { formatLitersDisplay, resolveBlockWaterMetrics } from '../utils/waterMetrics';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
@@ -68,15 +69,11 @@ export const WaterUsagePage: React.FC = () => {
 
   const totalHousesCount = blocks.reduce((s, b) => s + b.destinationTank.floorUsers.length, 0);
   const totalComplexLiters = blocks.reduce(
-    (sum, b) => sum + b.destinationTank.floorUsers.reduce((hs, h) => hs + h.dailyLiters, 0),
+    (sum, b) => sum + resolveBlockWaterMetrics(b).consumedLiters,
     0
   );
   const activeFlowLpm = blocks.reduce(
-    (sum, b) =>
-      sum +
-      (b.outletValveState === 'OPEN'
-        ? b.destinationTank.floorUsers.reduce((hs, h) => hs + (h.cutoffActive ? 0 : h.flowRateLpm), 0)
-        : 0),
+    (sum, b) => sum + resolveBlockWaterMetrics(b).liveFlowLpm,
     0
   );
   const quotaAssignedCount = rows.filter((r) => r.house.assignedLimitLiters !== null).length;
@@ -122,7 +119,7 @@ export const WaterUsagePage: React.FC = () => {
             <Droplets className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
           </div>
           <p className="mt-1 font-mono text-lg sm:text-2xl font-semibold tabular-nums text-[#26343A]">
-            {Math.round(totalComplexLiters).toLocaleString()}{' '}
+            {formatLitersDisplay(totalComplexLiters)}{' '}
             <span className="text-xs sm:text-sm font-normal text-[#74817B]">L</span>
           </p>
         </div>

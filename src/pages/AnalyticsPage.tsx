@@ -15,6 +15,7 @@ import { Badge } from '../components/ui/Badge';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
+import { formatLitersDisplay, resolveBlockWaterMetrics } from '../utils/waterMetrics';
 
 type MetricChoice = 'levels' | 'electrical' | 'flow';
 
@@ -39,19 +40,25 @@ export const AnalyticsPage: React.FC = () => {
     let cutoffHouses = 0;
 
     for (const blk of blocks) {
+      const m = resolveBlockWaterMetrics(blk);
       totalDailyKwh += blk.energy?.dailyEnergyKwh ?? 0;
-      totalRoofCapacityL += blk.destinationTank.capacityLiters;
-      totalRoofStoredL +=
-        (blk.destinationTank.levelPercent / 100) * blk.destinationTank.capacityLiters;
+      totalRoofCapacityL += m.roofCapacityLiters;
+      totalRoofStoredL += m.roofStoredLiters;
+      totalConsumedL += m.consumedLiters;
+      if (blk.destinationTank.floorUsers.length === 0) {
+        totalFlowLpm += m.liveFlowLpm;
+      }
       for (const h of blk.destinationTank.floorUsers) {
         totalHouses += 1;
-        totalConsumedL += h.dailyLiters;
         if (h.cutoffActive) {
           cutoffHouses += 1;
         } else if (blk.outletValveState === 'OPEN' && h.drawingWater) {
           totalFlowLpm += h.flowRateLpm;
           activeHouses += 1;
         }
+      }
+      if (blk.destinationTank.floorUsers.length > 0 && (blk.hardware?.flowRateLpm ?? 0) > 0 && totalFlowLpm === 0) {
+        totalFlowLpm += blk.hardware?.flowRateLpm ?? 0;
       }
     }
 
@@ -74,13 +81,10 @@ export const AnalyticsPage: React.FC = () => {
   const blockComparisonData = useMemo(
     () =>
       blocks.map((blk) => {
-        const consumedL = blk.destinationTank.floorUsers.reduce(
-          (sum, h) => sum + h.dailyLiters,
-          0
-        );
+        const m = resolveBlockWaterMetrics(blk);
         return {
           block: `${blk.blockCode}`,
-          consumedL: Math.round(consumedL),
+          consumedL: Number(m.consumedLiters.toFixed(1)),
           energyKwh: Number((blk.energy?.dailyEnergyKwh ?? 0).toFixed(2)),
           roofPct: Number(blk.destinationTank.levelPercent.toFixed(1)),
         };
@@ -162,7 +166,7 @@ export const AnalyticsPage: React.FC = () => {
             <Droplets className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
           </div>
           <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
-            {Math.round(totals.totalConsumedL).toLocaleString()}{' '}
+            {formatLitersDisplay(totals.totalConsumedL)}{' '}
             <span className="text-xs sm:text-sm font-normal text-[#74817B]">L</span>
           </p>
         </div>

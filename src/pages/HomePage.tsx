@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
+import { formatLitersDisplay, resolveBlockWaterMetrics } from '../utils/waterMetrics';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
@@ -50,7 +51,7 @@ export const HomePage: React.FC = () => {
   const totalHouses = blocks.reduce((sum, b) => sum + b.destinationTank.floorUsers.length, 0);
   const totalDailyKwh = blocks.reduce((acc, b) => acc + (b.energy?.dailyEnergyKwh ?? 0), 0);
   const totalWaterConsumedL = blocks.reduce(
-    (sum, b) => sum + b.destinationTank.floorUsers.reduce((hs, h) => hs + h.dailyLiters, 0),
+    (sum, b) => sum + resolveBlockWaterMetrics(b).consumedLiters,
     0
   );
   const cutoffHousesCount = blocks.reduce(
@@ -126,7 +127,9 @@ export const HomePage: React.FC = () => {
                 title="Total Complex Water Used"
                 content={
                   totalHouses === 0
-                    ? 'No houses configured yet.'
+                    ? totalWaterConsumedL > 0
+                      ? 'Measured from live ESP32 flow sensor.'
+                      : 'No houses configured yet.'
                     : cutoffHousesCount > 0
                       ? `${cutoffHousesCount} house cutoff active across ${totalHouses} houses.`
                       : `All ${totalHouses} houses within quota.`
@@ -136,7 +139,7 @@ export const HomePage: React.FC = () => {
             <Droplets className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
           </div>
           <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
-            {Math.round(totalWaterConsumedL).toLocaleString()}{' '}
+            {formatLitersDisplay(totalWaterConsumedL)}{' '}
             <span className="text-xs font-normal text-[#74817B]">L</span>
           </p>
         </div>
