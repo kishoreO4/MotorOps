@@ -1930,6 +1930,10 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const tel2Body = (await tel2.json()) as {
       pendingCommands: Array<{ kind: string; payload: { url?: string; otaAutoEnabled?: boolean; force?: boolean } }>;
     };
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(tel2Body), 'utf8') < 3800,
+      'OTA command delivery payload must fit comfortably inside ESP32 4KB HTTP buffer'
+    );
     assert.ok(tel2Body.pendingCommands.some((c) => c.kind === 'OTA_CONFIG' && c.payload.otaAutoEnabled === false));
     assert.ok(
       tel2Body.pendingCommands.some(

@@ -1851,8 +1851,33 @@ export function createMotorOpsServer(
     void cloudDispatcher.dispatch('telemetry', updated);
     broadcastState();
     const pendingCommands = store.drainCommands(updated.systemId);
-    const configBundle = store.getEspConfigBundle(updated.systemId);
-    res.json({ ok: true, systemId: updated.systemId, pendingCommands, configBundle });
+    const rawBundle = store.getEspConfigBundle(updated.systemId);
+    let responsePayload: {
+      ok: boolean;
+      systemId: string;
+      pendingCommands: ReturnType<typeof store.drainCommands>;
+      configBundle: ReturnType<typeof store.getEspConfigBundle>;
+    } = { ok: true, systemId: updated.systemId, pendingCommands, configBundle: rawBundle };
+    if (
+      !pkt.supportsGpioIo &&
+      pendingCommands.length > 0 &&
+      rawBundle &&
+      Buffer.byteLength(JSON.stringify(responsePayload), 'utf8') > 3200
+    ) {
+      const compactBundle = { ...rawBundle };
+      delete compactBundle.plcChannels;
+      delete compactBundle.valveSchedules;
+      delete compactBundle.pinAssignments;
+      delete compactBundle.customValves;
+      delete compactBundle.programSlots;
+      responsePayload = {
+        ok: true,
+        systemId: updated.systemId,
+        pendingCommands,
+        configBundle: compactBundle,
+      };
+    }
+    res.json(responsePayload);
   });
 
   // ======================== UNIVERSAL BOARD HAL, CLOUD DB & OTA ENDPOINTS ========================
