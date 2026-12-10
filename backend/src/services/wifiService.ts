@@ -37,6 +37,7 @@ export interface EspApInfoResponse {
   brand?: string;
   deviceId: string;
   pairingCode: string;
+  boardType?: string;
   macAddress?: string;
   mdnsHost?: string;
   firmwareVersion?: string;
@@ -101,7 +102,12 @@ function detectLanServerUrl(port: number): string {
   return candidates[0] ? `http://${candidates[0]}:${port}` : `http://localhost:${port}`;
 }
 
-function buildWlanProfileXml(ssid: string, password?: string, authentication?: string): string {
+function buildWlanProfileXml(
+  ssid: string,
+  password?: string,
+  authentication?: string,
+  forceWpa2 = false
+): string {
   const escaped = escapeXml(ssid);
   const hexSsid = Buffer.from(ssid, 'utf8').toString('hex').toUpperCase();
   if (!password) {
@@ -128,7 +134,8 @@ function buildWlanProfileXml(ssid: string, password?: string, authentication?: s
 </WLANProfile>`;
   }
 
-  const authType = /wpa3/i.test(authentication ?? '') ? 'WPA3SAE' : 'WPA2PSK';
+  const useWpa3 = !forceWpa2 && /wpa3/i.test(authentication ?? '');
+  const authType = useWpa3 ? 'WPA3SAE' : 'WPA2PSK';
   return `<?xml version="1.0"?>
 <WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
   <name>${escaped}</name>
@@ -306,7 +313,10 @@ export class WindowsWifiDriver implements WifiDriver {
     }
   }
 
-  public async getWifiStatus(serverPort: number): Promise<WifiInterfaceStatus> {
+  public async getWifiStatus(
+    serverPort: number,
+    skipWinRtFallback = false
+  ): Promise<WifiInterfaceStatus> {
     const lanServerUrl = detectLanServerUrl(serverPort);
     if (!this.isWin) {
       return {
@@ -337,7 +347,7 @@ export class WindowsWifiDriver implements WifiDriver {
       const connected = rawState === 'connected' && !radioOff;
 
       // Some Realtek/Intel drivers omit Radio status when Wi-Fi is toggled off; confirm via WinRT when not connected
-      if (!connected && !radioOff) {
+      if (!skipWinRtFallback && !connected && !radioOff && !/associating|authenticating/i.test(rawState)) {
         const winRtState = await this.getWinRtWifiRadioState();
         if (winRtState === 'Off') {
           radioOff = true;
@@ -493,7 +503,7 @@ export class WindowsWifiDriver implements WifiDriver {
 
           const rawAuth = (item.auth ?? '').toLowerCase();
           const authentication =
-            rawAuth === 'open80211' || rawAuth === 'none'
+            rawAuth === 'open80211' || rawAuth === 'open' || rawAuth === 'none'
               ? 'Open'
               : rawAuth.includes('wpa3')
                 ? 'WPA3-Personal'
@@ -620,6 +630,38 @@ export class WindowsWifiDriver implements WifiDriver {
     }
   }
 
+  private async getWifiGatewayIp(): Promise<string | null> {
+    if (!this.isWin) return null;
+    try {
+      const { stdout } = await execFileAsync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-Command',
+          "Get-NetIPConfiguration | Where-Object { $_.InterfaceAlias -match 'Wi-?Fi|WLAN' -and $_.IPv4DefaultGateway } | Select-Object -First 1 -ExpandProperty IPv4DefaultGateway | Select-Object -ExpandProperty NextHop",
+        ],
+        { timeout: 3500 }
+      );
+      const ip = stdout.trim();
+      if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) && !ip.startsWith('169.254.')) {
+        return ip;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async waitForWifiGateway(maxWaitMs = 3000): Promise<string | null> {
+    const deadline = Date.now() + maxWaitMs;
+    while (Date.now() < deadline) {
+      const gw = await this.getWifiGatewayIp();
+      if (gw) return gw;
+      await new Promise((r) => setTimeout(r, 450));
+    }
+    return null;
+  }
+
   public async connectToAp(ssid: string, password?: string, authentication?: string): Promise<void> {
     if (!this.isWin) {
       throw new Error('SoftAP switching is supported only on a Windows host.');
@@ -636,29 +678,35 @@ export class WindowsWifiDriver implements WifiDriver {
     const savedProfiles = await this.getSavedProfiles();
     const hasSavedProfile = savedProfiles.has(ssid);
     const xmlPath = path.join(os.tmpdir(), `motorops-ap-${Date.now()}.xml`);
+    const tryAddProfile = async (forceWpa2: boolean): Promise<boolean> => {
+      fs.writeFileSync(xmlPath, buildWlanProfileXml(ssid, password, authentication, forceWpa2), 'utf8');
+      for (const scope of ['user=all', 'user=current'] as const) {
+        try {
+          await execFileAsync('netsh', ['wlan', 'add', 'profile', `filename=${xmlPath}`, scope], {
+            timeout: 6000,
+          });
+          return true;
+        } catch {
+          // try next scope or WPA2 fallback
+        }
+      }
+      return false;
+    };
+
     try {
-      // If Windows already has this profile (e.g. "All User Profile" with Connect Automatically)
-      // and no new password was entered, connect directly without touching or colliding on profiles.
+      // If a password was supplied (including overriding a stale saved profile) or no profile exists, write/update it
       if (!hasSavedProfile || password) {
         const shouldWriteProfile = Boolean(password) || /open/i.test(authentication ?? '') || !hasSavedProfile;
         if (shouldWriteProfile) {
-          fs.writeFileSync(xmlPath, buildWlanProfileXml(ssid, password, authentication), 'utf8');
-          let added = false;
-          // Try user=all first (matches Windows default system profiles without user=current collision)
-          try {
-            await execFileAsync('netsh', ['wlan', 'add', 'profile', `filename=${xmlPath}`, 'user=all'], {
-              timeout: 6000,
-            });
-            added = true;
-          } catch {
-            if (!hasSavedProfile) {
-              await execFileAsync('netsh', ['wlan', 'add', 'profile', `filename=${xmlPath}`, 'user=current'], {
-                timeout: 6000,
-              });
-              added = true;
-            }
+          if (hasSavedProfile && password) {
+            await execFileAsync('netsh', ['wlan', 'delete', 'profile', `name=${ssid}`], {
+              timeout: 4000,
+            }).catch(() => {});
           }
-          // If updating an existing saved All-User profile failed for policy reasons, fall through cleanly to connect with it.
+          let added = await tryAddProfile(false);
+          if (!added && /wpa3/i.test(authentication ?? '')) {
+            added = await tryAddProfile(true);
+          }
           if (!added && !hasSavedProfile) {
             throw new Error(`Could not save Wi-Fi profile for "${ssid}".`);
           }
@@ -669,11 +717,12 @@ export class WindowsWifiDriver implements WifiDriver {
         timeout: 8000,
       });
 
-      // Wait briefly for Windows WLAN interface to confirm association
-      for (let i = 0; i < 12; i++) {
+      // Wait briefly for Windows WLAN interface to confirm association + DHCP gateway
+      for (let i = 0; i < 18; i++) {
         await new Promise((r) => setTimeout(r, 500));
-        const st = await this.getWifiStatus(4000);
+        const st = await this.getWifiStatus(4000, true);
         if (st.connectedSsid === ssid) {
+          await this.waitForWifiGateway(2500);
           return;
         }
       }
@@ -683,67 +732,82 @@ export class WindowsWifiDriver implements WifiDriver {
     }
   }
 
-  public async fetchApInfo(gatewayUrl = DEFAULT_ESP_AP_GATEWAY, attempts = 5): Promise<EspApInfoResponse> {
+  public async fetchApInfo(gatewayUrl?: string, attempts = 5): Promise<EspApInfoResponse> {
+    const candidates: string[] = [];
+    if (gatewayUrl) {
+      candidates.push(gatewayUrl.replace(/\/+$/, ''));
+    } else {
+      const detectedGw = await this.getWifiGatewayIp();
+      if (detectedGw) {
+        candidates.push(`http://${detectedGw}`);
+      }
+      if (!candidates.includes(DEFAULT_ESP_AP_GATEWAY)) {
+        candidates.push(DEFAULT_ESP_AP_GATEWAY);
+      }
+    }
+
     let lastErr: unknown;
     for (let attempt = 0; attempt < attempts; attempt++) {
-      // 1. Try MotorOps native /info
-      {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 1400);
-        try {
-          const res = await fetch(`${gatewayUrl}/info`, { signal: controller.signal });
-          if (res.ok) {
-            const data = (await res.json()) as EspApInfoResponse;
-            return { ...data, protocol: 'motorops' };
+      for (const baseUrl of candidates) {
+        // 1. Try MotorOps native /info
+        {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 1100);
+          try {
+            const res = await fetch(`${baseUrl}/info`, { signal: controller.signal });
+            if (res.ok) {
+              const data = (await res.json()) as EspApInfoResponse;
+              return { ...data, protocol: 'motorops' };
+            }
+            lastErr = new Error(`Device AP /info returned HTTP ${res.status}`);
+          } catch (err) {
+            lastErr = err;
+          } finally {
+            clearTimeout(timer);
           }
-          lastErr = new Error(`Device AP /info returned HTTP ${res.status}`);
-        } catch (err) {
-          lastErr = err;
-        } finally {
-          clearTimeout(timer);
         }
-      }
 
-      // 2. Fallback to esp32_firmware_v4 GET /api/device endpoint
-      {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 1500);
-        try {
-          const devRes = await fetch(`${gatewayUrl}/api/device`, { signal: controller.signal });
-          if (devRes.ok) {
-            const dev = (await devRes.json()) as {
-              device_id?: string;
-              device_name?: string;
-              mac_address?: string;
-              firmware_version?: string;
-              wifi_ssid?: string;
-            };
-            const macHex = (dev.mac_address ?? '').replace(/[^A-Fa-f0-9]/g, '').toUpperCase();
-            const suffix = macHex.length >= 4 ? macHex.slice(-4) : 'VARM';
-            return {
-              brand: dev.device_name || 'V-VARMA Controller',
-              deviceId: dev.device_id || `CTRL-${suffix}`,
-              pairingCode: `GSV-${suffix}`,
-              macAddress: dev.mac_address,
-              mdnsHost: 'vvarma-rfid.local',
-              firmwareVersion: dev.firmware_version,
-              apSsid: dev.wifi_ssid || undefined,
-              protocol: 'varma_v4',
-            };
+        // 2. Fallback to esp32_firmware_v4 GET /api/device endpoint
+        {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 1100);
+          try {
+            const devRes = await fetch(`${baseUrl}/api/device`, { signal: controller.signal });
+            if (devRes.ok) {
+              const dev = (await devRes.json()) as {
+                device_id?: string;
+                device_name?: string;
+                mac_address?: string;
+                firmware_version?: string;
+                wifi_ssid?: string;
+              };
+              const macHex = (dev.mac_address ?? '').replace(/[^A-Fa-f0-9]/g, '').toUpperCase();
+              const suffix = macHex.length >= 4 ? macHex.slice(-4) : 'VARM';
+              return {
+                brand: dev.device_name || 'V-VARMA Controller',
+                deviceId: dev.device_id || `CTRL-${suffix}`,
+                pairingCode: `GSV-${suffix}`,
+                macAddress: dev.mac_address,
+                mdnsHost: 'vvarma-rfid.local',
+                firmwareVersion: dev.firmware_version,
+                apSsid: dev.wifi_ssid || undefined,
+                protocol: 'varma_v4',
+              };
+            }
+          } catch (err) {
+            lastErr = err;
+          } finally {
+            clearTimeout(timer);
           }
-        } catch (err) {
-          lastErr = err;
-        } finally {
-          clearTimeout(timer);
         }
       }
 
       if (attempt < attempts - 1) {
-        await new Promise((r) => setTimeout(r, 700));
+        await new Promise((r) => setTimeout(r, 550));
       }
     }
     throw new Error(
-      `Joined Wi-Fi AP, but could not reach controller at ${gatewayUrl} (${
+      `Joined Wi-Fi AP, but no controller firmware responded at ${candidates.join(' or ')} (${
         lastErr instanceof Error ? lastErr.message : 'timeout'
       }).`
     );

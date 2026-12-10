@@ -1,7 +1,50 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeftRight, Plus, Power, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  TransformComponent,
+  TransformWrapper,
+  type ReactZoomPanPinchContentRef,
+} from 'react-zoom-pan-pinch';
+import {
+  Plus,
+  Power,
+  RotateCcw,
+  ToggleLeft,
+  ToggleRight,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import type { ValveRole } from '../../app/AppContext';
-import type { FlowDirection, PumpRunState, ScadaSystemSnapshot, ValveState } from '../../types/domain';
+import type {
+  CustomTankFlowItem,
+  FlowDirection,
+  PumpRunState,
+  ScadaSystemSnapshot,
+  ValveState,
+} from '../../types/domain';
+
+const SCHEMATIC_WHEEL_CONFIG = {
+  step: 0.0025,
+  wheelDisabled: false,
+  touchPadDisabled: false,
+  activationKeys: (keys: string[]) => keys.includes('Control') || keys.includes('Meta'),
+};
+
+const SCHEMATIC_PINCH_CONFIG = {
+  step: 5,
+  disabled: false,
+  allowPanning: true,
+};
+
+const SCHEMATIC_DOUBLE_CLICK_CONFIG = { disabled: true };
+
+const SCHEMATIC_ZOOM_ANIMATION_CONFIG = { size: 0.15, animationTime: 160 };
+
+const SCHEMATIC_CONTENT_STYLE: React.CSSProperties = { width: '100%' };
+import {
+  getTankModelsForCount,
+  resolveTankModel,
+} from '../../utils/tankModels';
 import { Badge } from '../ui/Badge';
 
 interface WaterSystemDiagramProps {
@@ -9,13 +52,24 @@ interface WaterSystemDiagramProps {
   reducedMotionOverride?: boolean;
   readOnlyControls?: boolean;
   onToggleValve: (role: ValveRole) => void;
+  onToggleCustomValve?: (valveId: string, nextState: ValveState) => void;
   onTogglePump: (nextState: PumpRunState) => void;
   onToggleDirection: (nextDir: FlowDirection) => void;
   onAddHouse?: () => void;
   onRemoveHouse?: (houseId: string) => void;
 }
 
-type HoverTarget = 'suction' | 'discharge' | 'outlet' | 'motor' | null;
+type HoverTarget =
+  | { kind: 'suction' }
+  | { kind: 'discharge' }
+  | { kind: 'outlet' }
+  | { kind: 'customValve'; valveId: string }
+  | { kind: 'motor' }
+  | { kind: 'sourceTank' }
+  | { kind: 'reserveTank' }
+  | { kind: 'destTank' }
+  | { kind: 'house'; houseId: string }
+  | null;
 
 interface TankGeometryProps {
   x: number;
@@ -29,6 +83,10 @@ interface TankGeometryProps {
   animateWave: boolean;
   highMarkerPct?: number;
   lowMarkerPct?: number;
+  isHovered?: boolean;
+  onHoverStart?: () => void;
+  onHoverEnd?: () => void;
+  onTapInspect?: () => void;
 }
 
 const IndustrialTankSvg: React.FC<TankGeometryProps> = ({
@@ -43,6 +101,10 @@ const IndustrialTankSvg: React.FC<TankGeometryProps> = ({
   animateWave,
   highMarkerPct = 85,
   lowMarkerPct = 20,
+  isHovered = false,
+  onHoverStart,
+  onHoverEnd,
+  onTapInspect,
 }) => {
   const clamped = Math.max(0, Math.min(100, levelPercent));
   const innerX = x + 4;
@@ -56,7 +118,23 @@ const IndustrialTankSvg: React.FC<TankGeometryProps> = ({
   const lowY = innerY + innerH * (1 - lowMarkerPct / 100);
 
   return (
-    <g>
+    <g
+      onMouseEnter={onHoverStart}
+      onMouseLeave={onHoverEnd}
+      onClick={(e) => {
+        e.currentTarget.blur();
+        onTapInspect?.();
+      }}
+      className="cursor-pointer"
+    >
+      <rect
+        x={x - 12}
+        y={y - 22}
+        width={width + 24}
+        height={height + 50}
+        rx={6}
+        fill="transparent"
+      />
       <defs>
         <clipPath id={clipId}>
           <rect x={innerX} y={innerY} width={innerW} height={innerH} rx={3} />
@@ -142,8 +220,8 @@ const IndustrialTankSvg: React.FC<TankGeometryProps> = ({
           Z
         `}
         fill="none"
-        stroke="#26343A"
-        strokeWidth={2.2}
+        stroke={isHovered ? '#4E9B2A' : '#26343A'}
+        strokeWidth={isHovered ? 2.8 : 2.2}
         strokeLinejoin="round"
       />
 
@@ -192,9 +270,9 @@ const IndustrialTankSvg: React.FC<TankGeometryProps> = ({
 
       {/* Vessel tag + live level inside top header plaque */}
       <rect
-        x={x + width / 2 - 44}
+        x={x + width / 2 - 53}
         y={y + 24}
-        width={88}
+        width={106}
         height={22}
         rx={3.5}
         fill="#FFFFFF"
@@ -204,9 +282,9 @@ const IndustrialTankSvg: React.FC<TankGeometryProps> = ({
       />
       <text
         x={x + width / 2}
-        y={y + 39}
+        y={y + 38.5}
         textAnchor="middle"
-        className="fill-[#26343A] font-mono text-[11px] font-bold"
+        className="fill-[#26343A] font-mono text-[10.5px] font-bold"
       >
         {tag} · {clamped.toFixed(0)}%
       </text>
@@ -221,6 +299,7 @@ interface InteractiveValveProps {
   label: string;
   state: ValveState;
   labelPlacement: 'top' | 'bottom';
+  calloutOffsetXOverride?: number;
   calloutOffsetYOverride?: number;
   compactRadius?: boolean;
   isHovered: boolean;
@@ -236,6 +315,7 @@ const InteractiveValveSvg: React.FC<InteractiveValveProps> = ({
   label,
   state,
   labelPlacement,
+  calloutOffsetXOverride,
   calloutOffsetYOverride,
   compactRadius = false,
   isHovered,
@@ -244,6 +324,7 @@ const InteractiveValveSvg: React.FC<InteractiveValveProps> = ({
   onClick,
 }) => {
   const isOpen = state === 'OPEN';
+  const calloutOffsetX = calloutOffsetXOverride ?? -58;
   const calloutOffsetY =
     calloutOffsetYOverride ?? (labelPlacement === 'top' ? -92 : 40);
   const ringR = compactRadius ? (isHovered ? 24 : 21) : isHovered ? 33 : 29;
@@ -340,7 +421,7 @@ const InteractiveValveSvg: React.FC<InteractiveValveProps> = ({
       )}
 
       {/* Compact Valve Callout */}
-      <g transform={`translate(-58, ${calloutOffsetY})`}>
+      <g transform={`translate(${calloutOffsetX}, ${calloutOffsetY})`}>
         <rect
           x={0}
           y={0}
@@ -399,24 +480,14 @@ function samplePolyline(points: [number, number][], t: number): { x: number; y: 
   return { x: points[0][0], y: points[0][1] };
 }
 
-const SUCTION_PTS: [number, number][] = [
-  [212, 304],
-  [334, 304],
-];
-const DISCHARGE_PTS: [number, number][] = [
-  [356, 280],
-  [356, 122],
-  [688, 122],
-  [688, 178],
-];
-
 export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
   system,
   reducedMotionOverride = false,
   readOnlyControls = false,
   onToggleValve,
+  onToggleCustomValve,
   onTogglePump,
-  onToggleDirection,
+  onToggleDirection: _onToggleDirection,
   onAddHouse,
   onRemoveHouse,
 }) => {
@@ -424,10 +495,66 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
   const uid = useId().replace(/:/g, '');
 
   const [hovered, setHovered] = useState<HoverTarget>(null);
+  const [zoom, setZoom] = useState<number>(1);
+  const isZoomedRef = useRef<boolean>(false);
+  const zoomWrapperRef = useRef<ReactZoomPanPinchContentRef | null>(null);
+  const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
+  const zoomSyncTimerRef = useRef<number | null>(null);
   const hoverClearTimer = useRef<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const isZoomed = zoom > 1.01;
+  const panningConfig = useMemo(
+    () => ({
+      disabled: !isZoomed,
+      releaseAtBounds: true,
+      velocityDisabled: true,
+      suppressClickAfterPan: true,
+    }),
+    [isZoomed],
+  );
+  const wrapperStyle = useMemo<React.CSSProperties>(
+    () => ({
+      width: '100%',
+      maxWidth: '1120px',
+      touchAction: isZoomed ? 'none' : 'pan-y',
+      cursor: isZoomed ? 'grab' : 'default',
+    }),
+    [isZoomed],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (zoomSyncTimerRef.current) {
+        window.clearTimeout(zoomSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  const syncZoomIndicator = (scale: number) => {
+    const rounded = scale <= 1.01 ? 1 : Number(scale.toFixed(2));
+    if (zoomReadoutRef.current) {
+      zoomReadoutRef.current.textContent = `${Math.round(rounded * 100)}%`;
+    }
+    if (zoomSyncTimerRef.current) {
+      window.clearTimeout(zoomSyncTimerRef.current);
+      zoomSyncTimerRef.current = null;
+    }
+    // Sync React state immediately when crossing the 100% threshold so pan/Reset activate at once
+    const nextIsZoomed = rounded > 1.01;
+    if (nextIsZoomed !== isZoomedRef.current) {
+      isZoomedRef.current = nextIsZoomed;
+      setZoom(rounded);
+      return;
+    }
+    zoomSyncTimerRef.current = window.setTimeout(() => {
+      zoomSyncTimerRef.current = null;
+      isZoomedRef.current = rounded > 1.01;
+      setZoom(rounded);
+    }, 80);
+  };
 
   const startHover = (target: HoverTarget) => {
-    if (readOnlyControls) return;
     if (hoverClearTimer.current) {
       window.clearTimeout(hoverClearTimer.current);
       hoverClearTimer.current = null;
@@ -435,11 +562,37 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
     setHovered(target);
   };
 
+  const toggleTapHover = (target: Exclude<HoverTarget, null>) => {
+    setHovered((prev) => {
+      if (!prev || prev.kind !== target.kind) return target;
+      if (prev.kind === 'house' && target.kind === 'house' && prev.houseId !== target.houseId) {
+        return target;
+      }
+      if (
+        prev.kind === 'customValve' &&
+        target.kind === 'customValve' &&
+        prev.valveId !== target.valveId
+      ) {
+        return target;
+      }
+      return null;
+    });
+  };
+
+  useEffect(() => {
+    if (!hovered) return;
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setHovered(null);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, [hovered]);
+
   const scheduleHoverEnd = () => {
-    if (hoverClearTimer.current) window.clearTimeout(hoverClearTimer.current);
-    hoverClearTimer.current = window.setTimeout(() => {
-      setHovered(null);
-    }, 160);
+    // Keep the inspector bar visible when moving the mouse down to its controls;
+    // it only closes when clicking away on blank spaces.
   };
 
   const isSuctionOpen = system.suctionValveState === 'OPEN';
@@ -447,8 +600,34 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
   const isOutletOpen = system.outletValveState === 'OPEN';
   const isPumpRunning = system.pumpState === 'RUNNING';
   const isReverse = system.flowDirection === 'REVERSE';
+  const customValves = system.customValves ?? [];
+  const hasActiveCustomFlow = customValves.some((v) => v.state === 'OPEN' && v.flowRateLpm > 0);
 
-  const isTransferFlowTarget = isPumpRunning && isSuctionOpen && isDischargeOpen;
+  const tankCount: 1 | 2 | 3 =
+    system.tankCount === 1 || system.tankCount === 3 ? system.tankCount : 2;
+  const tankModel = resolveTankModel(tankCount, system.tankModel);
+  const tankModelMeta =
+    getTankModelsForCount(tankCount).find((m) => m.id === tankModel) ??
+    getTankModelsForCount(tankCount)[0];
+  const isSingleMainPumpValve =
+    tankModel === 'ONE_VALVE_FILL' ||
+    tankModel === 'FILL_WITH_BYPASS' ||
+    tankModel === 'DUAL_SINGLE_VALVE' ||
+    tankModel === 'DUAL_BYPASS_FEED';
+  const showSuctionValve = !isSingleMainPumpValve;
+  const isRiserMainValve = isSingleMainPumpValve;
+  const isBypassValveOnVlv102 =
+    tankModel === 'FILL_WITH_BYPASS' || tankModel === 'DUAL_BYPASS_FEED';
+  const showBypassPipe =
+    isBypassValveOnVlv102 || tankModel === 'TRIPLE_BYPASS_LOOP';
+  const isSplitHeader = tankModel === 'TRIPLE_DIRECT_SPLIT';
+  const showCascadeBridge = tankCount === 3 && !isSplitHeader;
+  const reserveTank = system.reserveTank;
+
+  const isPumpValvesOpen = isSingleMainPumpValve
+    ? isSuctionOpen
+    : isSuctionOpen && isDischargeOpen;
+  const isTransferFlowTarget = isPumpRunning && isPumpValvesOpen;
 
   // Fluid mechanics smooth acceleration/deceleration & centered spinning + impeller
   const [animState, setAnimState] = useState({
@@ -456,7 +635,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
     wavefront: isTransferFlowTarget ? 1 : 0,
     phase: 0,
     impellerAngle: 0,
-    outletVelocity: isOutletOpen ? 1 : 0,
+    outletVelocity: isOutletOpen || hasActiveCustomFlow ? 1 : 0,
     outletPhase: 0,
   });
 
@@ -464,7 +643,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
     transferActive: isTransferFlowTarget,
     pumpRunning: isPumpRunning,
     reverse: isReverse,
-    outletActive: isOutletOpen,
+    outletActive: isOutletOpen || hasActiveCustomFlow,
     reduceMotion,
   });
 
@@ -473,10 +652,10 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
       transferActive: isTransferFlowTarget,
       pumpRunning: isPumpRunning,
       reverse: isReverse,
-      outletActive: isOutletOpen,
+      outletActive: isOutletOpen || hasActiveCustomFlow,
       reduceMotion,
     };
-  }, [isOutletOpen, isPumpRunning, isReverse, isTransferFlowTarget, reduceMotion]);
+  }, [hasActiveCustomFlow, isOutletOpen, isPumpRunning, isReverse, isTransferFlowTarget, reduceMotion]);
 
   useEffect(() => {
     let rafId = 0;
@@ -564,41 +743,376 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, []);
 
-  const suctionPath = 'M 212 304 L 334 304';
-  const dischargePath = 'M 356 280 L 356 122 L 688 122 L 688 178';
+  const layout =
+    tankCount === 1
+      ? {
+          srcTankX: 0,
+          srcTankW: 0,
+          resTankX: 0,
+          resTankW: 0,
+          dstTankX: 448,
+          dstTankW: 160,
+          suctionStartX: 52,
+          vlv101X: 148,
+          pumpSkidX: 224,
+          riserX: 252,
+          vlv102X: 392,
+          dropX: 528,
+          chevronXs: [316, 466],
+        }
+      : tankCount === 3
+        ? {
+            srcTankX: 52,
+            srcTankW: 152,
+            resTankX: 496,
+            resTankW: 152,
+            dstTankX: 748,
+            dstTankW: 152,
+            suctionStartX: 204,
+            vlv101X: 258,
+            pumpSkidX: 310,
+            riserX: 338,
+            vlv102X: 430,
+            dropX: 572,
+            chevronXs: [378, 506],
+          }
+        : {
+            srcTankX: 52,
+            srcTankW: 160,
+            resTankX: 0,
+            resTankW: 0,
+            dstTankX: 608,
+            dstTankW: 160,
+            suctionStartX: 212,
+            vlv101X: 272,
+            pumpSkidX: 328,
+            riserX: 356,
+            vlv102X: 522,
+            dropX: 688,
+            chevronXs: [430, 614],
+          };
+
+  const dstTankRight = layout.dstTankX + layout.dstTankW;
+  const suctionPts: [number, number][] = [
+    [layout.suctionStartX, 304],
+    [layout.pumpSkidX + 6, 304],
+  ];
+  const dischargePts: [number, number][] = [
+    [layout.riserX, 280],
+    [layout.riserX, 122],
+    [layout.dropX, 122],
+    [layout.dropX, 178],
+  ];
+  const bridgeStartX = layout.resTankX + layout.resTankW;
+  const bridgeEndX = layout.dstTankX;
+  const bridgePts: [number, number][] = [
+    [bridgeStartX, 232],
+    [bridgeEndX, 232],
+  ];
+
+  const splitDropX = layout.dstTankX + 76;
+  const splitBranchPts: [number, number][] = [
+    [layout.dropX, 122],
+    [splitDropX, 122],
+    [splitDropX, 178],
+  ];
+
+  const bypassPts: [number, number][] =
+    tankCount === 1
+      ? [
+          [layout.suctionStartX + 44, 304],
+          [layout.suctionStartX + 44, 70],
+          [506, 70],
+          [506, 152],
+        ]
+      : tankCount === 3
+        ? [
+            [layout.srcTankX + 82, 152],
+            [layout.srcTankX + 82, 70],
+            [840, 70],
+            [840, 152],
+          ]
+        : [
+            [layout.srcTankX + layout.srcTankW, 200],
+            [layout.riserX - 14, 200],
+            [layout.riserX - 7, 187],
+            [layout.riserX + 7, 187],
+            [layout.riserX + 14, 200],
+            [layout.dstTankX, 200],
+          ];
+  const bypassValvePos =
+    tankCount === 1 ? { x: 96, y: 184 } : { x: 522, y: 200 };
+
+  const suctionPath = `M ${layout.suctionStartX} 304 L ${layout.pumpSkidX + 6} 304`;
+  const dischargePath = `M ${layout.riserX} 280 L ${layout.riserX} 122 L ${layout.dropX} 122 L ${layout.dropX} 178`;
+  const bridgePath = `M ${bridgeStartX} 232 L ${bridgeEndX} 232`;
+  const splitBranchPath = `M ${layout.dropX} 122 L ${splitDropX} 122 L ${splitDropX} 178`;
+  const bypassPath = `M ${bypassPts.map(([px, py]) => `${px} ${py}`).join(' L ')}`;
+  const isRiserOpen = isSingleMainPumpValve ? isSuctionOpen : isDischargeOpen;
+  const bypassPipeOpen = isBypassValveOnVlv102 ? isDischargeOpen : isPumpValvesOpen;
+  const bypassPipeFlowing = isBypassValveOnVlv102 ? isDischargeOpen : isTransferFlowTarget;
 
   const sourceLiters = Math.round(
     (system.sourceTank.levelPercent / 100) * system.sourceTank.capacityLiters
   );
+  const reserveLiters = reserveTank
+    ? Math.round((reserveTank.levelPercent / 100) * reserveTank.capacityLiters)
+    : 0;
   const destLiters = Math.round(
     (system.destinationTank.levelPercent / 100) * system.destinationTank.capacityLiters
   );
 
-  // Configured houses connected to the roof tank (empty by default until added)
+  // Configured houses & custom Service Personnel valves/flow lines attached to the tanks
   const houses = system.destinationTank.floorUsers;
-  const housePipeYs = houses.map((_, i) => 164 + i * 34);
-  const svgHeight = Math.max(475, houses.length > 5 ? 190 + houses.length * 36 : 475);
-  const svgWidth = houses.length > 0 ? 1080 : 840;
+  const sourceInlets = customValves.filter((v) => v.placement === 'SOURCE_INLET');
+  const sourceDrains = customValves.filter((v) => v.placement === 'SOURCE_DRAIN');
+  const transferBypasses = customValves.filter((v) => v.placement === 'TRANSFER_BYPASS');
+  const reserveInlets = customValves.filter((v) => v.placement === 'RESERVE_INLET');
+  const reserveOutlets = customValves.filter((v) => v.placement === 'RESERVE_OUTLET');
+  const roofInlets = customValves.filter((v) => v.placement === 'ROOF_INLET');
+  const roofOutlets = customValves.filter((v) => v.placement === 'ROOF_OUTLET');
 
-  // Compute suction & discharge particle coordinates
+  const housePipeYs = houses.map((_, i) => 164 + i * 34);
+  const vlv103CalloutBottom =
+    houses.length > 0
+      ? housePipeYs[Math.floor((houses.length - 1) / 2)] + Math.max(46, houses.length * 20) + 38
+      : 164;
+  const roofOutletBaseY =
+    houses.length > 0
+      ? Math.max(housePipeYs[houses.length - 1] + 48, vlv103CalloutBottom + 22)
+      : 204;
+  const svgHeight = Math.max(
+    475,
+    houses.length > 5 ? 190 + houses.length * 36 : 475,
+    roofOutlets.length > 0 ? roofOutletBaseY + roofOutlets.length * 42 + 24 : 475
+  );
+  const svgMinX =
+    sourceInlets.length > 0 || sourceDrains.length > 0
+      ? -175
+      : tankCount === 1
+        ? 10
+        : 0;
+  const svgWidth =
+    houses.length > 0 || roofInlets.length > 0 || roofOutlets.length > 0
+      ? dstTankRight + 332
+      : dstTankRight + 72;
+
+  // Compute suction, discharge & triple-tank bridge particle coordinates
   const suctionParticles = [0, 0.33, 0.66].map((offset) =>
-    samplePolyline(SUCTION_PTS, (animState.phase + offset) % 1)
+    samplePolyline(suctionPts, (animState.phase + offset) % 1)
   );
   const dischargeParticles = [0, 0.2, 0.4, 0.6, 0.8].map((offset) => {
     const pos = (animState.phase + offset) % 1;
-    return { pos, pt: samplePolyline(DISCHARGE_PTS, pos) };
+    return { pos, pt: samplePolyline(dischargePts, pos) };
   });
+  const bridgeParticles = [0.15, 0.5, 0.85].map((offset) =>
+    samplePolyline(bridgePts, (animState.phase + offset) % 1)
+  );
+  const splitBranchParticles = [0.15, 0.5, 0.85].map((offset) =>
+    samplePolyline(splitBranchPts, (animState.phase + offset) % 1)
+  );
+  const bypassParticles = [0.15, 0.5, 0.85].map((offset) =>
+    samplePolyline(bypassPts, (animState.outletPhase + offset) % 1)
+  );
 
-  // Compact hover popover positions placed in open grid space (never blocking valves or pump +)
-  const hoverPopoverPos: Record<Exclude<HoverTarget, null>, { left: string; top: string }> = {
-    suction: { left: '24.8%', top: '31%' },
-    discharge: { left: '48%', top: '28%' },
-    outlet: { left: '78%', top: '12%' },
-    motor: { left: '43.5%', top: '42%' },
+  const isHoverMatch = (kind: Exclude<HoverTarget, null>['kind'], entityId?: string) => {
+    if (!hovered || hovered.kind !== kind) return false;
+    if (kind === 'house') return hovered.kind === 'house' && hovered.houseId === entityId;
+    if (kind === 'customValve') return hovered.kind === 'customValve' && hovered.valveId === entityId;
+    return true;
+  };
+
+  const renderCustomPipeNode = (
+    item: CustomTankFlowItem,
+    coords: {
+      x1: number;
+      x2: number;
+      y: number;
+      flangeX: number;
+      nodeX: number;
+      chipX: number;
+      chipAnchor: 'start' | 'end' | 'middle';
+      flowDir: 1 | -1;
+      tankStub?: { x1: number; x2: number };
+    },
+    idxOffset: number
+  ) => {
+    const isOpen = item.state === 'OPEN';
+    const isFlowing = isOpen && item.flowRateLpm > 0;
+    const isHoveredNode = isHoverMatch('customValve', item.id);
+    const span = coords.x2 - coords.x1;
+    const progress = (animState.outletPhase + idxOffset * 0.21) % 1;
+    const particlePos = coords.flowDir === 1 ? progress : 1 - progress;
+    const px = coords.x1 + particlePos * span;
+
+    return (
+      <g
+        key={item.id}
+        onMouseEnter={() => startHover({ kind: 'customValve', valveId: item.id })}
+        onMouseLeave={scheduleHoverEnd}
+        onClick={(e) => {
+          e.currentTarget.blur();
+          if (!readOnlyControls && onToggleCustomValve) {
+            onToggleCustomValve(item.id, isOpen ? 'BLOCKED' : 'OPEN');
+          } else {
+            toggleTapHover({ kind: 'customValve', valveId: item.id });
+          }
+        }}
+        role="button"
+        tabIndex={0}
+        aria-label={`Tank ${item.tag} (${item.label}), ${item.state}`}
+        className="cursor-pointer focus:outline-none"
+      >
+        {/* Pipe Casing & Inner Bore */}
+        <line
+          x1={coords.x1}
+          y1={coords.y}
+          x2={coords.x2}
+          y2={coords.y}
+          stroke="#26343A"
+          strokeWidth={10}
+        />
+        <line
+          x1={coords.x1}
+          y1={coords.y}
+          x2={coords.x2}
+          y2={coords.y}
+          stroke={!isOpen ? '#F8E3E2' : '#CBE2DE'}
+          strokeWidth={6}
+        />
+
+        {/* Internal Tank Nozzle & In-Tank Flow Indicator */}
+        {coords.tankStub && (
+          <>
+            <line
+              x1={coords.tankStub.x1}
+              y1={coords.y}
+              x2={coords.tankStub.x2}
+              y2={coords.y}
+              stroke={isOpen ? '#2D6E15' : '#A82019'}
+              strokeWidth={4.5}
+              strokeDasharray={isFlowing ? '4 3' : undefined}
+              strokeLinecap="round"
+            />
+            {isFlowing && (
+              <circle
+                cx={
+                  coords.tankStub.x1 +
+                  (coords.tankStub.x2 - coords.tankStub.x1) *
+                    ((animState.outletPhase + idxOffset * 0.3) % 1)
+                }
+                cy={coords.y}
+                r={2.8}
+                fill="#4E9B2A"
+              />
+            )}
+          </>
+        )}
+
+        {/* Flange at tank wall */}
+        <rect
+          x={coords.flangeX - 3}
+          y={coords.y - 9}
+          width={6}
+          height={18}
+          rx={1.5}
+          fill={isOpen ? '#EAF4E4' : '#FDECEA'}
+          stroke={isOpen ? '#2D6E15' : '#C82820'}
+          strokeWidth={1.4}
+        />
+
+        {/* Flowing particle */}
+        {isFlowing && !reduceMotion && (
+          <circle cx={px} cy={coords.y} r={3} fill="#4E9B2A" />
+        )}
+
+        {/* Valve bowtie OR Flow sensor symbol */}
+        <g transform={`translate(${coords.nodeX}, ${coords.y})`}>
+          <circle
+            cx={0}
+            cy={0}
+            r={isHoveredNode ? 18 : 15}
+            fill={isOpen ? '#EAF4E4' : '#FDECEA'}
+            stroke={isOpen ? '#4E9B2A' : '#C82820'}
+            strokeWidth={isHoveredNode ? 2.2 : 1.6}
+          />
+          {item.kind === 'FLOW_LINE' ? (
+            <>
+              <circle
+                cx={0}
+                cy={0}
+                r={7}
+                fill="#FFFFFF"
+                stroke={isOpen ? '#4E9B2A' : '#C82820'}
+                strokeWidth={1.5}
+              />
+              <path
+                d={coords.flowDir === 1 ? 'M -3 -2 L 3 0 L -3 2' : 'M 3 -2 L -3 0 L 3 2'}
+                fill="none"
+                stroke={isOpen ? '#2D6E15' : '#C82820'}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </>
+          ) : (
+            <>
+              <polygon
+                points="-11,-7 0,0 -11,7"
+                fill={isOpen ? '#4E9B2A' : '#C82820'}
+                stroke="#26343A"
+                strokeWidth={1.2}
+              />
+              <polygon
+                points="11,-7 0,0 11,7"
+                fill={isOpen ? '#4E9B2A' : '#C82820'}
+                stroke="#26343A"
+                strokeWidth={1.2}
+              />
+              {!isOpen && (
+                <line
+                  x1={0}
+                  y1={-10}
+                  x2={0}
+                  y2={10}
+                  stroke="#C82820"
+                  strokeWidth={2.8}
+                  strokeLinecap="round"
+                />
+              )}
+            </>
+          )}
+        </g>
+
+        {/* Compact Tag + Flow Plaque */}
+        <g transform={`translate(${coords.chipX}, ${coords.y - 29})`}>
+          <rect
+            x={coords.chipAnchor === 'middle' ? -58 : coords.chipAnchor === 'end' ? -116 : 0}
+            y={0}
+            width={116}
+            height={18}
+            rx={3.5}
+            fill="#FFFFFF"
+            stroke={isHoveredNode ? '#2D6E15' : isOpen ? '#C8DFBD' : '#F3C4C1'}
+            strokeWidth={1.2}
+          />
+          <text
+            x={coords.chipAnchor === 'middle' ? 0 : coords.chipAnchor === 'end' ? -58 : 58}
+            y={12}
+            textAnchor="middle"
+            className={`font-mono text-[9px] font-bold ${
+              isOpen ? 'fill-[#1E2B30]' : 'fill-[#C82820]'
+            }`}
+          >
+            {item.tag} · {isOpen ? `${item.flowRateLpm} L/m` : 'CLOSED'}
+          </text>
+        </g>
+      </g>
+    );
   };
 
   return (
-    <div className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
+    <div ref={containerRef} className="overflow-hidden rounded-lg border border-[#E3E9E4] bg-white">
       {/* Diagram top metadata header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E3E9E4] px-4 py-3">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -611,7 +1125,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
             tone={
               animState.flowVelocity > 0.08
                 ? 'green'
-                : !isSuctionOpen || !isDischargeOpen
+                : !isPumpValvesOpen
                   ? 'red'
                   : 'orange'
             }
@@ -619,26 +1133,129 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
           >
             {animState.flowVelocity > 0.08
               ? `${isReverse ? 'Reverse' : 'Forward'} Flow (${Math.round(animState.flowVelocity * 100)}%)`
-              : !isSuctionOpen || !isDischargeOpen
+              : !isPumpValvesOpen
                 ? 'Line Valve Blocked'
                 : 'Pump Idle'}
           </Badge>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#74817B]">
-          <span className="font-medium text-[#D1602D]">
-            Hover over Valves or Motor for instant controls
+        <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-[#74817B]">
+          <div className="flex items-center gap-1 rounded-md border border-[#D4E2CF] bg-[#F6FAF4] px-1.5 py-0.5">
+            <button
+              type="button"
+              onClick={() => zoomWrapperRef.current?.zoomOut(0.25, 160)}
+              disabled={zoom <= 1}
+              title="Zoom out tank"
+              aria-label="Zoom out tank"
+              className="rounded p-1 text-[#26343A] transition-colors hover:bg-[#E4F0DF] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <span
+              ref={zoomReadoutRef}
+              className="min-w-[40px] text-center font-mono text-[10.5px] font-semibold text-[#1E2B30]"
+            >
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => zoomWrapperRef.current?.zoomIn(0.25, 160)}
+              disabled={zoom >= 3}
+              title="Zoom in tank"
+              aria-label="Zoom in tank"
+              className="rounded p-1 text-[#26343A] transition-colors hover:bg-[#E4F0DF] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+            {zoom > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  zoomWrapperRef.current?.resetTransform(160);
+                  isZoomedRef.current = false;
+                  setZoom(1);
+                }}
+                title="Reset tank zoom to 100%"
+                aria-label="Reset tank zoom"
+                className="rounded p-1 text-[#3C7B1F] transition-colors hover:bg-[#E4F0DF]"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          <span className="hidden font-medium text-[#D1602D] sm:inline">
+            Pinch / Ctrl+Scroll to zoom
           </span>
           <span className="font-mono tabular-nums">Updated {system.lastUpdated}</span>
         </div>
       </div>
 
-      {/* Large-Scale Interactive SVG Schematic + Anchored Hover Popovers */}
-      <div className="scada-grid-bg relative overflow-x-auto px-3 py-4">
-        <div className="relative mx-auto min-w-[700px] lg:min-w-0 max-w-[1120px]">
+      {/* Quick strip for Valves / Flow added to the Tank from Service Personnel */}
+      {customValves.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-[#DCE8D8] bg-[#F4F9F2] px-4 py-2 text-[11px]">
+          <span className="mr-1 font-semibold text-[#26343A]">Tank Valves &amp; Flow:</span>
+          {customValves.map((cv) => {
+            const isOpen = cv.state === 'OPEN';
+            return (
+              <button
+                key={cv.id}
+                type="button"
+                onMouseEnter={() => startHover({ kind: 'customValve', valveId: cv.id })}
+                onMouseLeave={scheduleHoverEnd}
+                onClick={() => {
+                  if (!readOnlyControls && onToggleCustomValve) {
+                    onToggleCustomValve(cv.id, isOpen ? 'BLOCKED' : 'OPEN');
+                  } else {
+                    toggleTapHover({ kind: 'customValve', valveId: cv.id });
+                  }
+                }}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold transition-colors ${
+                  isOpen
+                    ? 'border-[#B6D6A8] bg-white text-[#1E3B16] hover:bg-[#EAF4E4]'
+                    : 'border-[#F3C4C1] bg-[#FDECEA] text-[#A82019] hover:bg-[#FADBD8]'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${isOpen ? 'bg-[#4E9B2A]' : 'bg-[#C82820]'}`}
+                />
+                <span>{cv.tag}</span>
+                <span className="font-sans font-medium text-[#55625C]">{cv.label}</span>
+                <span>· {isOpen ? `${cv.flowRateLpm} L/m` : 'CLOSED'}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Large-Scale Interactive SVG Schematic (react-zoom-pan-pinch: Ctrl+Wheel, Trackpad/Touch Pinch & Drag Pan) */}
+      <div className="scada-grid-bg relative px-1.5 py-2.5 sm:px-3 sm:py-4">
+        <TransformWrapper
+          key={system.systemId}
+          ref={zoomWrapperRef}
+          initialScale={1}
+          minScale={1}
+          maxScale={3}
+          centerOnInit={false}
+          centerZoomedOut={true}
+          limitToBounds={true}
+          smooth={true}
+          wheel={SCHEMATIC_WHEEL_CONFIG}
+          pinch={SCHEMATIC_PINCH_CONFIG}
+          panning={panningConfig}
+          doubleClick={SCHEMATIC_DOUBLE_CLICK_CONFIG}
+          zoomAnimation={SCHEMATIC_ZOOM_ANIMATION_CONFIG}
+          onTransform={(_ctx, state) => syncZoomIndicator(state.scale)}
+        >
+          <TransformComponent
+            wrapperClass="mx-auto w-full"
+            wrapperStyle={wrapperStyle}
+            contentStyle={SCHEMATIC_CONTENT_STYLE}
+          >
           <svg
-            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-            className="block w-full select-none"
+            viewBox={`${svgMinX} 0 ${svgWidth - svgMinX} ${svgHeight}`}
+            preserveAspectRatio="xMidYMid meet"
+            onClick={() => setHovered(null)}
+            className="block h-auto w-full select-none"
             role="img"
             aria-label="Interactive dual-tank water transfer SCADA schematic"
           >
@@ -658,13 +1275,34 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 {system.blockCode.toUpperCase()} · {system.operatingMode} · {system.flowDirection}
               </text>
               <text x={11} y={30} className="fill-[#74817B] font-mono text-[9.5px]">
-                {system.dataSource === 'LIVE_HARDWARE' ? 'LIVE STREAM' : 'DUAL-TANK SYSTEM'}
+                {system.dataSource === 'LIVE_HARDWARE'
+                  ? `LIVE STREAM · ${tankModelMeta.title.toUpperCase()}`
+                  : tankCount === 1
+                    ? `1 TANK · ${tankModelMeta.title.toUpperCase()}`
+                    : tankCount === 3
+                      ? `3 TANKS · ${tankModelMeta.title.toUpperCase()}`
+                      : `2 TANKS · ${tankModelMeta.title.toUpperCase()}`}
               </text>
             </g>
 
-            {/* Main Suction & Discharge Pipe Casings */}
+            {/* Main Suction, Discharge, Split-Header, Cascade Bridge & Bypass Pipe Casings */}
             <path d={suctionPath} fill="none" stroke="#26343A" strokeWidth={16} strokeLinejoin="round" />
             <path d={dischargePath} fill="none" stroke="#26343A" strokeWidth={16} strokeLinejoin="round" />
+            {isSplitHeader && (
+              <path d={splitBranchPath} fill="none" stroke="#26343A" strokeWidth={16} strokeLinejoin="round" />
+            )}
+            {showCascadeBridge && (
+              <path d={bridgePath} fill="none" stroke="#26343A" strokeWidth={14} strokeLinejoin="round" />
+            )}
+            {showBypassPipe && (
+              <path
+                d={bypassPath}
+                fill="none"
+                stroke="#8A3B16"
+                strokeWidth={12}
+                strokeLinejoin="round"
+              />
+            )}
 
             {/* Pipe Inner Bores */}
             <path
@@ -677,10 +1315,48 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
             <path
               d={dischargePath}
               fill="none"
-              stroke={isDischargeOpen ? '#E8F1ED' : '#F8E3E2'}
+              stroke={isRiserOpen ? '#E8F1ED' : '#F8E3E2'}
               strokeWidth={10}
               strokeLinejoin="round"
             />
+            {isSplitHeader && (
+              <path
+                d={splitBranchPath}
+                fill="none"
+                stroke={isRiserOpen ? '#E8F1ED' : '#F8E3E2'}
+                strokeWidth={10}
+                strokeLinejoin="round"
+              />
+            )}
+            {showCascadeBridge && (
+              <path
+                d={bridgePath}
+                fill="none"
+                stroke={isRiserOpen ? '#E8F1ED' : '#F8E3E2'}
+                strokeWidth={8.5}
+                strokeLinejoin="round"
+              />
+            )}
+            {showBypassPipe && (
+              <>
+                <path
+                  d={bypassPath}
+                  fill="none"
+                  stroke={bypassPipeOpen ? '#FFE8D1' : '#F8E3E2'}
+                  strokeWidth={7.5}
+                  strokeLinejoin="round"
+                />
+                <path
+                  d={bypassPath}
+                  fill="none"
+                  stroke={bypassPipeOpen ? '#D1602D' : '#C82820'}
+                  strokeWidth={1.8}
+                  strokeDasharray="6 5"
+                  strokeLinejoin="round"
+                  opacity={0.75}
+                />
+              </>
+            )}
 
             {/* Fluid-Mechanics Gradual Water Column Fill inside Pipes */}
             {animState.flowVelocity > 0.02 && (
@@ -706,17 +1382,67 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                   }
                   opacity={Math.min(1, animState.flowVelocity * 1.15)}
                 />
+                {isSplitHeader && (
+                  <path
+                    d={splitBranchPath}
+                    fill="none"
+                    stroke="#B8DAD5"
+                    strokeWidth={10}
+                    opacity={Math.min(1, animState.flowVelocity * 1.15)}
+                  />
+                )}
+                {showCascadeBridge && (
+                  <path
+                    d={bridgePath}
+                    fill="none"
+                    stroke="#B8DAD5"
+                    strokeWidth={8.5}
+                    opacity={Math.min(1, animState.flowVelocity * 1.15)}
+                  />
+                )}
               </>
+            )}
+            {showBypassPipe && bypassPipeFlowing && (
+              <path
+                d={bypassPath}
+                fill="none"
+                stroke="#B8DAD5"
+                strokeWidth={7}
+                opacity={0.75}
+              />
             )}
 
             {/* Flanged Pipe Joints */}
             {[
-              { x: 222, y: 304, vertical: true },
-              { x: 320, y: 304, vertical: true },
-              { x: 356, y: 264, vertical: false },
-              { x: 446, y: 122, vertical: true },
-              { x: 586, y: 122, vertical: true },
-              { x: 688, y: 158, vertical: false },
+              { x: layout.suctionStartX + 10, y: 304, vertical: true },
+              { x: layout.pumpSkidX - 8, y: 304, vertical: true },
+              { x: layout.riserX, y: 264, vertical: false },
+              { x: layout.vlv102X - 70, y: 122, vertical: true },
+              { x: layout.vlv102X + 64, y: 122, vertical: true },
+              { x: layout.dropX, y: 158, vertical: false },
+              ...(isSplitHeader ? [{ x: splitDropX, y: 158, vertical: false }] : []),
+              ...(showCascadeBridge
+                ? [
+                    { x: bridgeStartX + 4, y: 232, vertical: true },
+                    { x: bridgeEndX - 4, y: 232, vertical: true },
+                  ]
+                : []),
+              ...(showBypassPipe
+                ? tankCount === 1
+                  ? [
+                      { x: layout.suctionStartX + 44, y: 276, vertical: false },
+                      { x: 506, y: 140, vertical: false },
+                    ]
+                  : tankCount === 3
+                    ? [
+                        { x: layout.srcTankX + 82, y: 140, vertical: false },
+                        { x: 840, y: 140, vertical: false },
+                      ]
+                    : [
+                        { x: layout.srcTankX + layout.srcTankW + 4, y: 200, vertical: true },
+                        { x: layout.dstTankX - 4, y: 200, vertical: true },
+                      ]
+                : []),
             ].map((flange, idx) =>
               flange.vertical ? (
                 <rect
@@ -745,18 +1471,63 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               )
             )}
 
-            {/* Tank 2 internal drop pipe */}
+            {/* Target tank internal drop pipe */}
             <line
-              x1={688}
+              x1={layout.dropX}
               y1={154}
-              x2={688}
+              x2={layout.dropX}
               y2={216}
               stroke="#55625C"
               strokeWidth={4.5}
               strokeDasharray="4 2"
             />
+            {isSplitHeader && (
+              <line
+                x1={splitDropX}
+                y1={154}
+                x2={splitDropX}
+                y2={216}
+                stroke="#55625C"
+                strokeWidth={4.5}
+                strokeDasharray="4 2"
+              />
+            )}
+            {tankModel === 'FILL_WITH_BYPASS' && (
+              <line
+                x1={506}
+                y1={146}
+                x2={506}
+                y2={158}
+                stroke="#D1602D"
+                strokeWidth={4}
+                strokeDasharray="3 2"
+              />
+            )}
 
-            {/* Fluid-Mechanics Gradual Moving Flow Particles (Suction & Discharge) */}
+            {tankModel === 'TRIPLE_BYPASS_LOOP' && (
+              <>
+                <line
+                  x1={layout.srcTankX + 82}
+                  y1={146}
+                  x2={layout.srcTankX + 82}
+                  y2={158}
+                  stroke="#D1602D"
+                  strokeWidth={4}
+                  strokeDasharray="3 2"
+                />
+                <line
+                  x1={840}
+                  y1={146}
+                  x2={840}
+                  y2={158}
+                  stroke="#D1602D"
+                  strokeWidth={4}
+                  strokeDasharray="3 2"
+                />
+              </>
+            )}
+
+            {/* Fluid-Mechanics Gradual Moving Flow Particles (Suction, Discharge, Split, Bridge & Bypass) */}
             {animState.flowVelocity > 0.03 && !reduceMotion && (
               <g opacity={Math.min(1, animState.flowVelocity * 1.2)}>
                 {suctionParticles.map((pt, idx) => (
@@ -769,11 +1540,26 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                   if (!visible) return null;
                   return <circle key={`dp-${idx}`} cx={pt.x} cy={pt.y} r={3.8} fill="#4E9B2A" />;
                 })}
+                {isSplitHeader &&
+                  splitBranchParticles.map((pt, idx) => (
+                    <circle key={`sbp-${idx}`} cx={pt.x} cy={pt.y} r={3.5} fill="#4E9B2A" />
+                  ))}
+                {showCascadeBridge &&
+                  bridgeParticles.map((pt, idx) => (
+                    <circle key={`bp-${idx}`} cx={pt.x} cy={pt.y} r={3.5} fill="#4E9B2A" />
+                  ))}
+              </g>
+            )}
+            {showBypassPipe && bypassPipeFlowing && !reduceMotion && (
+              <g opacity={0.85}>
+                {bypassParticles.map((pt, idx) => (
+                  <circle key={`byp-${idx}`} cx={pt.x} cy={pt.y} r={3.2} fill="#D1602D" />
+                ))}
               </g>
             )}
 
             {/* Directional Flow Chevrons (Flip dynamically when Reverse!) */}
-            {[424, 618].map((cx) => (
+            {layout.chevronXs.map((cx) => (
               <g
                 key={cx}
                 transform={`translate(${cx}, 100) ${isReverse ? 'scale(-1, 1)' : ''}`}
@@ -795,26 +1581,53 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               </g>
             ))}
 
-            {/* Left Tank: Underground Sump Tank */}
-            <IndustrialTankSvg
-              x={52}
-              y={132}
-              width={160}
-              height={204}
-              levelPercent={system.sourceTank.levelPercent}
-              tag={system.sourceTank.tag}
-              sensorTag={system.sourceTank.sensorTag}
-              clipId={`clip-src-${uid}`}
-              animateWave={!reduceMotion}
-              highMarkerPct={90}
-              lowMarkerPct={system.autoControl.sourceLowCutoffPct}
-            />
+            {/* Tank 1: Ground Sump Tank (omitted in Single-Tank mode) */}
+            {tankCount !== 1 && (
+              <IndustrialTankSvg
+                x={layout.srcTankX}
+                y={132}
+                width={layout.srcTankW}
+                height={204}
+                levelPercent={system.sourceTank.levelPercent}
+                tag={system.sourceTank.tag}
+                sensorTag={system.sourceTank.sensorTag}
+                clipId={`clip-src-${uid}`}
+                animateWave={!reduceMotion}
+                highMarkerPct={90}
+                lowMarkerPct={system.autoControl.sourceLowCutoffPct}
+                isHovered={isHoverMatch('sourceTank')}
+                onHoverStart={() => startHover({ kind: 'sourceTank' })}
+                onHoverEnd={scheduleHoverEnd}
+                onTapInspect={() => toggleTapHover({ kind: 'sourceTank' })}
+              />
+            )}
 
-            {/* Right Tank: Overhead Terrace Tank */}
+            {/* Tank 2 (Triple-Tank Mode): Intermediate Reserve Tank */}
+            {tankCount === 3 && reserveTank && (
+              <IndustrialTankSvg
+                x={layout.resTankX}
+                y={132}
+                width={layout.resTankW}
+                height={204}
+                levelPercent={reserveTank.levelPercent}
+                tag={reserveTank.tag}
+                sensorTag={reserveTank.sensorTag}
+                clipId={`clip-res-${uid}`}
+                animateWave={!reduceMotion}
+                highMarkerPct={reserveTank.highThreshold}
+                lowMarkerPct={reserveTank.lowThreshold}
+                isHovered={isHoverMatch('reserveTank')}
+                onHoverStart={() => startHover({ kind: 'reserveTank' })}
+                onHoverEnd={scheduleHoverEnd}
+                onTapInspect={() => toggleTapHover({ kind: 'reserveTank' })}
+              />
+            )}
+
+            {/* Final / Roof / Main Storage Tank */}
             <IndustrialTankSvg
-              x={608}
+              x={layout.dstTankX}
               y={132}
-              width={160}
+              width={layout.dstTankW}
               height={204}
               levelPercent={system.destinationTank.levelPercent}
               tag={system.destinationTank.tag}
@@ -823,9 +1636,13 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               animateWave={!reduceMotion}
               highMarkerPct={system.autoControl.destHighStopPct}
               lowMarkerPct={system.autoControl.destLowStartPct}
+              isHovered={isHoverMatch('destTank')}
+              onHoverStart={() => startHover({ kind: 'destTank' })}
+              onHoverEnd={scheduleHoverEnd}
+              onTapInspect={() => toggleTapHover({ kind: 'destTank' })}
             />
 
-            {/* Dynamically Configured House Pipes from Roof Tank (only shown when houses are added) */}
+            {/* Dynamically Configured House Pipes from Main/Roof Tank */}
             {houses.map((house, idx) => {
               const pipeY = housePipeYs[idx];
               const isCutOff = Boolean(house.cutoffActive);
@@ -835,13 +1652,23 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 Boolean(house.drawingWater) &&
                 animState.outletVelocity > 0.04;
 
-              const pipeStartX = 768;
-              const pipeEndX = 918;
+              const pipeStartX = dstTankRight;
+              const pipeEndX = dstTankRight + 150;
               const particleX =
                 pipeStartX + ((animState.outletPhase + idx * 0.17) % 1) * (pipeEndX - pipeStartX);
+              const houseHovered = isHoverMatch('house', house.id);
 
               return (
-                <g key={house.id}>
+                <g
+                  key={house.id}
+                  onMouseEnter={() => startHover({ kind: 'house', houseId: house.id })}
+                  onMouseLeave={scheduleHoverEnd}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    toggleTapHover({ kind: 'house', houseId: house.id });
+                  }}
+                  className="cursor-pointer"
+                >
                   <line
                     x1={pipeStartX}
                     y1={pipeY}
@@ -881,12 +1708,20 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                     <rect
                       x={0}
                       y={0}
-                      width={142}
+                      width={160}
                       height={26}
                       rx={4}
                       fill={isCutOff ? '#FDECEA' : isFlowingHouse ? '#EAF4E4' : '#FFFFFF'}
-                      stroke={isCutOff ? '#C82820' : isFlowingHouse ? '#4E9B2A' : '#DCE3DD'}
-                      strokeWidth={1.2}
+                      stroke={
+                        houseHovered
+                          ? '#2D6E15'
+                          : isCutOff
+                            ? '#C82820'
+                            : isFlowingHouse
+                              ? '#4E9B2A'
+                              : '#DCE3DD'
+                      }
+                      strokeWidth={houseHovered ? 2 : 1.2}
                     />
                     <circle
                       cx={11}
@@ -905,11 +1740,14 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                       y={16.5}
                       className="fill-[#26343A] font-mono text-[10px] font-semibold"
                     >
-                      {isCutOff
-                        ? `${house.userName} · CUTOFF`
-                        : house.floorLabel
-                          ? `${house.userName} · ${house.floorLabel}`
-                          : house.userName}
+                      {(() => {
+                        const rawLabel = isCutOff
+                          ? `${house.userName} · CUTOFF`
+                          : house.floorLabel
+                            ? `${house.userName} · ${house.floorLabel}`
+                            : house.userName;
+                        return rawLabel.length > 20 ? `${rawLabel.slice(0, 19)}…` : rawLabel;
+                      })()}
                     </text>
                   </g>
                 </g>
@@ -921,9 +1759,9 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               <>
                 {houses.length > 1 && (
                   <line
-                    x1={842}
+                    x1={dstTankRight + 74}
                     y1={housePipeYs[0]}
-                    x2={842}
+                    x2={dstTankRight + 74}
                     y2={housePipeYs[houses.length - 1]}
                     stroke={isOutletOpen ? '#4E9B2A' : '#C82820'}
                     strokeWidth={2.5}
@@ -931,7 +1769,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                   />
                 )}
                 <InteractiveValveSvg
-                  x={842}
+                  x={dstTankRight + 74}
                   y={housePipeYs[Math.floor((houses.length - 1) / 2)]}
                   tag="VLV-103"
                   label="Houses"
@@ -939,11 +1777,15 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                   labelPlacement="bottom"
                   calloutOffsetYOverride={Math.max(46, houses.length * 20)}
                   compactRadius
-                  isHovered={hovered === 'outlet'}
-                  onHoverStart={() => startHover('outlet')}
+                  isHovered={isHoverMatch('outlet')}
+                  onHoverStart={() => startHover({ kind: 'outlet' })}
                   onHoverEnd={scheduleHoverEnd}
                   onClick={() => {
-                    if (!readOnlyControls) onToggleValve('outlet');
+                    if (!readOnlyControls) {
+                      onToggleValve('outlet');
+                    } else {
+                      toggleTapHover({ kind: 'outlet' });
+                    }
                   }}
                 />
               </>
@@ -951,12 +1793,16 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
 
             {/* Pump & Motor Skid Assembly (Hoverable + True Centered Spinning + Symbol!) */}
             <g
-              transform="translate(328, 266)"
-              onMouseEnter={() => startHover('motor')}
+              transform={`translate(${layout.pumpSkidX}, 266)`}
+              onMouseEnter={() => startHover({ kind: 'motor' })}
               onMouseLeave={scheduleHoverEnd}
               onClick={(e) => {
                 e.currentTarget.blur();
-                if (!readOnlyControls) onTogglePump(isPumpRunning ? 'STOPPED' : 'RUNNING');
+                if (!readOnlyControls) {
+                  onTogglePump(isPumpRunning ? 'STOPPED' : 'RUNNING');
+                } else {
+                  toggleTapHover({ kind: 'motor' });
+                }
               }}
               role="button"
               tabIndex={0}
@@ -974,8 +1820,8 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 height={9}
                 rx={1.5}
                 fill="#55625C"
-                stroke={hovered === 'motor' ? '#4E9B2A' : '#26343A'}
-                strokeWidth={hovered === 'motor' ? 2 : 1.3}
+                stroke={isHoverMatch('motor') ? '#4E9B2A' : '#26343A'}
+                strokeWidth={isHoverMatch('motor') ? 2 : 1.3}
               />
 
               {/* Centrifugal Pump Volute */}
@@ -984,8 +1830,8 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 cy={38}
                 r={24}
                 fill="#FFFFFF"
-                stroke={hovered === 'motor' ? '#4E9B2A' : '#26343A'}
-                strokeWidth={hovered === 'motor' ? 2.6 : 2.2}
+                stroke={isHoverMatch('motor') ? '#4E9B2A' : '#26343A'}
+                strokeWidth={isHoverMatch('motor') ? 2.6 : 2.2}
               />
               <circle
                 cx={28}
@@ -1042,8 +1888,8 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 height={40}
                 rx={3}
                 fill="#FFFFFF"
-                stroke={hovered === 'motor' ? '#4E9B2A' : '#26343A'}
-                strokeWidth={hovered === 'motor' ? 2.6 : 2.2}
+                stroke={isHoverMatch('motor') ? '#4E9B2A' : '#26343A'}
+                strokeWidth={isHoverMatch('motor') ? 2.6 : 2.2}
               />
               {[23, 29, 35, 41, 47].map((finY) => (
                 <line key={finY} x1={75} y1={finY} x2={120} y2={finY} stroke="#B5C0B8" strokeWidth={1.2} />
@@ -1067,16 +1913,25 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
             </g>
 
             {/* Motor Electrical & Pump Telemetry Plaque */}
-            <g transform="translate(302, 348)">
+            <g
+              transform={`translate(${layout.pumpSkidX - 32}, 356)`}
+              onMouseEnter={() => startHover({ kind: 'motor' })}
+              onMouseLeave={scheduleHoverEnd}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                toggleTapHover({ kind: 'motor' });
+              }}
+              className="cursor-pointer"
+            >
               <rect
                 x={0}
                 y={0}
                 width={206}
-                height={88}
+                height={80}
                 rx={5}
                 fill="#FFFFFF"
-                stroke="#DCE3DD"
-                strokeWidth={1.3}
+                stroke={isHoverMatch('motor') ? '#4E9B2A' : '#DCE3DD'}
+                strokeWidth={isHoverMatch('motor') ? 2 : 1.3}
               />
               <text x={11} y={18} className="fill-[#26343A] font-mono text-[10.5px] font-bold">
                 MTR-101 / PMP-101 (Hover)
@@ -1091,180 +1946,692 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                   {system.pumpState} · {system.flowDirection}
                 </tspan>
               </text>
-              <text x={11} y={55} className="fill-[#26343A] font-mono text-[11px] font-semibold">
+              <text x={11} y={53} className="fill-[#26343A] font-mono text-[11px] font-semibold">
                 {system.supplyVoltageVolts} V · {system.motorCurrentAmps.toFixed(1)} A ·{' '}
                 {system.motorPowerKw.toFixed(2)} kW
               </text>
-              <text x={11} y={73} className="fill-[#74817B] font-mono text-[9.5px]">
+              <text x={11} y={70} className="fill-[#74817B] font-mono text-[9.5px]">
                 PF {system.powerFactor.toFixed(2)} · {system.operatingMode} CONTROL
               </text>
             </g>
 
-            {/* Suction & Transfer Interactive Valves */}
+            {/* Suction, Transfer / Fill & Bypass Interactive Valves */}
+            {showSuctionValve && (
+              <InteractiveValveSvg
+                x={layout.vlv101X}
+                y={304}
+                tag="VLV-101"
+                label={tankCount === 1 ? 'Inlet' : 'Suction'}
+                state={system.suctionValveState}
+                labelPlacement="top"
+                isHovered={isHoverMatch('suction')}
+                onHoverStart={() => startHover({ kind: 'suction' })}
+                onHoverEnd={scheduleHoverEnd}
+                onClick={() => {
+                  if (!readOnlyControls) {
+                    onToggleValve('suction');
+                  } else {
+                    toggleTapHover({ kind: 'suction' });
+                  }
+                }}
+              />
+            )}
+
             <InteractiveValveSvg
-              x={268}
-              y={304}
-              tag="VLV-101"
-              label="Suction"
-              state={system.suctionValveState}
-              labelPlacement="top"
-              isHovered={hovered === 'suction'}
-              onHoverStart={() => startHover('suction')}
+              x={layout.vlv102X}
+              y={122}
+              tag={isRiserMainValve ? 'VLV-101' : 'VLV-102'}
+              label={tankCount === 1 ? 'Fill' : isSplitHeader ? 'Header' : 'Transfer'}
+              state={isRiserMainValve ? system.suctionValveState : system.dischargeValveState}
+              labelPlacement={
+                tankModel === 'FILL_WITH_BYPASS' || tankModel === 'TRIPLE_BYPASS_LOOP'
+                  ? 'bottom'
+                  : 'top'
+              }
+              calloutOffsetYOverride={
+                tankModel === 'FILL_WITH_BYPASS' || tankModel === 'TRIPLE_BYPASS_LOOP'
+                  ? 42
+                  : undefined
+              }
+              isHovered={isHoverMatch(isRiserMainValve ? 'suction' : 'discharge')}
+              onHoverStart={() => startHover({ kind: isRiserMainValve ? 'suction' : 'discharge' })}
               onHoverEnd={scheduleHoverEnd}
               onClick={() => {
-                if (!readOnlyControls) onToggleValve('suction');
+                const role = isRiserMainValve ? 'suction' : 'discharge';
+                if (!readOnlyControls) {
+                  onToggleValve(role);
+                } else {
+                  toggleTapHover({ kind: role });
+                }
               }}
             />
 
-            <InteractiveValveSvg
-              x={518}
-              y={122}
-              tag="VLV-102"
-              label="Transfer"
-              state={system.dischargeValveState}
-              labelPlacement="top"
-              isHovered={hovered === 'discharge'}
-              onHoverStart={() => startHover('discharge')}
-              onHoverEnd={scheduleHoverEnd}
-              onClick={() => {
-                if (!readOnlyControls) onToggleValve('discharge');
-              }}
-            />
+            {isBypassValveOnVlv102 && (
+              <InteractiveValveSvg
+                x={bypassValvePos.x}
+                y={bypassValvePos.y}
+                tag="VLV-102"
+                label="Bypass"
+                state={system.dischargeValveState}
+                labelPlacement={tankCount === 2 ? 'bottom' : 'top'}
+                calloutOffsetXOverride={tankCount === 1 ? 30 : undefined}
+                calloutOffsetYOverride={tankCount === 1 ? -18 : tankCount === 2 ? 42 : undefined}
+                compactRadius
+                isHovered={isHoverMatch('discharge')}
+                onHoverStart={() => startHover({ kind: 'discharge' })}
+                onHoverEnd={scheduleHoverEnd}
+                onClick={() => {
+                  if (!readOnlyControls) {
+                    onToggleValve('discharge');
+                  } else {
+                    toggleTapHover({ kind: 'discharge' });
+                  }
+                }}
+              />
+            )}
+
+            {tankModel === 'FILL_WITH_BYPASS' && (
+              <g transform="translate(364, 70)">
+                <rect
+                  x={-60}
+                  y={-12}
+                  width={120}
+                  height={24}
+                  rx={5}
+                  fill="#FFF7EE"
+                  stroke="#D1602D"
+                  strokeWidth={1.6}
+                />
+                <circle cx={-46} cy={0} r={4} fill="#D1602D" />
+                <text
+                  x={6}
+                  y={3.5}
+                  textAnchor="middle"
+                  className="fill-[#9A431B] font-mono text-[9.5px] font-bold"
+                >
+                  DIRECT BYPASS
+                </text>
+              </g>
+            )}
+
+            {tankModel === 'DUAL_BYPASS_FEED' && (
+              <g transform="translate(278, 200)">
+                <rect
+                  x={-36}
+                  y={-11}
+                  width={72}
+                  height={22}
+                  rx={5}
+                  fill="#FFF7EE"
+                  stroke="#D1602D"
+                  strokeWidth={1.5}
+                />
+                <text
+                  x={0}
+                  y={3.5}
+                  textAnchor="middle"
+                  className="fill-[#9A431B] font-mono text-[9px] font-bold"
+                >
+                  BYPASS
+                </text>
+              </g>
+            )}
+
+            {tankModel === 'TRIPLE_BYPASS_LOOP' && (
+              <g transform="translate(592, 70)">
+                <rect
+                  x={-68}
+                  y={-12}
+                  width={136}
+                  height={24}
+                  rx={5}
+                  fill="#FFF7EE"
+                  stroke="#D1602D"
+                  strokeWidth={1.6}
+                />
+                <circle cx={-54} cy={0} r={4} fill="#D1602D" />
+                <text
+                  x={6}
+                  y={3.5}
+                  textAnchor="middle"
+                  className="fill-[#9A431B] font-mono text-[9.5px] font-bold"
+                >
+                  BYPASS · T1 → T3
+                </text>
+              </g>
+            )}
 
             {/* Tank 1 Organized Telemetry Callout */}
-            <g transform="translate(40, 366)">
-              <rect
-                x={0}
-                y={0}
-                width={202}
-                height={70}
-                rx={5}
-                fill="#FFFFFF"
-                stroke="#DCE3DD"
-                strokeWidth={1.3}
-              />
-              <text x={11} y={18} className="fill-[#26343A] text-[11px] font-semibold">
-                {system.sourceTank.name}
-              </text>
-              <text x={11} y={38} className="fill-[#26343A] font-mono text-[14px] font-bold">
-                {system.sourceTank.levelPercent.toFixed(1)}%
-              </text>
-              <text x={72} y={38} className="fill-[#74817B] font-mono text-[10px]">
-                {sourceLiters.toLocaleString()} / {system.sourceTank.capacityLiters.toLocaleString()} L
-              </text>
-              <text x={11} y={56} className="fill-[#74817B] font-mono text-[9.5px]">
-                {system.sourceTank.sensorTag} · Cutoff {system.autoControl.sourceLowCutoffPct}%
-              </text>
-            </g>
+            {tankCount !== 1 && (
+              <g
+                transform="translate(31, 356)"
+                onMouseEnter={() => startHover({ kind: 'sourceTank' })}
+                onMouseLeave={scheduleHoverEnd}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  toggleTapHover({ kind: 'sourceTank' });
+                }}
+                className="cursor-pointer"
+              >
+                <rect
+                  x={0}
+                  y={0}
+                  width={202}
+                  height={80}
+                  rx={5}
+                  fill="#FFFFFF"
+                  stroke={isHoverMatch('sourceTank') ? '#4E9B2A' : '#DCE3DD'}
+                  strokeWidth={isHoverMatch('sourceTank') ? 2 : 1.3}
+                />
+                <text x={11} y={19} className="fill-[#26343A] text-[11px] font-semibold">
+                  {system.sourceTank.name}
+                </text>
+                <text x={11} y={44} className="fill-[#26343A] font-mono text-[14px] font-bold">
+                  {system.sourceTank.levelPercent.toFixed(1)}%
+                </text>
+                <text
+                  x={191}
+                  y={43}
+                  textAnchor="end"
+                  className="fill-[#74817B] font-mono text-[10px]"
+                >
+                  {sourceLiters.toLocaleString()} / {system.sourceTank.capacityLiters.toLocaleString()} L
+                </text>
+                <text x={11} y={66} className="fill-[#74817B] font-mono text-[9.5px]">
+                  {system.sourceTank.sensorTag} · Cutoff {system.autoControl.sourceLowCutoffPct}%
+                </text>
+              </g>
+            )}
 
-            {/* Tank 2 Organized Telemetry Callout */}
-            <g transform="translate(588, 366)">
+            {/* Tank 2 Reserve Callout (3-Tank Mode) */}
+            {tankCount === 3 && reserveTank && (
+              <g
+                transform={`translate(${layout.resTankX - 18}, 356)`}
+                onMouseEnter={() => startHover({ kind: 'reserveTank' })}
+                onMouseLeave={scheduleHoverEnd}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  toggleTapHover({ kind: 'reserveTank' });
+                }}
+                className="cursor-pointer"
+              >
+                <rect
+                  x={0}
+                  y={0}
+                  width={188}
+                  height={80}
+                  rx={5}
+                  fill="#FFFFFF"
+                  stroke={isHoverMatch('reserveTank') ? '#4E9B2A' : '#DCE3DD'}
+                  strokeWidth={isHoverMatch('reserveTank') ? 2 : 1.3}
+                />
+                <text x={11} y={19} className="fill-[#26343A] text-[11px] font-semibold">
+                  {reserveTank.name}
+                </text>
+                <text x={11} y={44} className="fill-[#26343A] font-mono text-[14px] font-bold">
+                  {reserveTank.levelPercent.toFixed(1)}%
+                </text>
+                <text
+                  x={177}
+                  y={43}
+                  textAnchor="end"
+                  className="fill-[#74817B] font-mono text-[10px]"
+                >
+                  {reserveLiters.toLocaleString()} / {reserveTank.capacityLiters.toLocaleString()} L
+                </text>
+                <text x={11} y={66} className="fill-[#74817B] font-mono text-[9.5px]">
+                  {reserveTank.sensorTag} · {reserveTank.lowThreshold}%–{reserveTank.highThreshold}%
+                </text>
+              </g>
+            )}
+
+            {/* Destination / Main Tank Organized Telemetry Callout */}
+            <g
+              transform={`translate(${layout.dstTankX - 20}, 356)`}
+              onMouseEnter={() => startHover({ kind: 'destTank' })}
+              onMouseLeave={scheduleHoverEnd}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                toggleTapHover({ kind: 'destTank' });
+              }}
+              className="cursor-pointer"
+            >
               <rect
                 x={0}
                 y={0}
                 width={202}
-                height={70}
+                height={80}
                 rx={5}
                 fill="#FFFFFF"
-                stroke="#DCE3DD"
-                strokeWidth={1.3}
+                stroke={isHoverMatch('destTank') ? '#4E9B2A' : '#DCE3DD'}
+                strokeWidth={isHoverMatch('destTank') ? 2 : 1.3}
               />
-              <text x={11} y={18} className="fill-[#26343A] text-[11px] font-semibold">
+              <text x={11} y={19} className="fill-[#26343A] text-[11px] font-semibold">
                 {system.destinationTank.name}
               </text>
-              <text x={11} y={38} className="fill-[#26343A] font-mono text-[14px] font-bold">
+              <text x={11} y={44} className="fill-[#26343A] font-mono text-[14px] font-bold">
                 {system.destinationTank.levelPercent.toFixed(1)}%
               </text>
-              <text x={72} y={38} className="fill-[#74817B] font-mono text-[10px]">
+              <text
+                x={191}
+                y={43}
+                textAnchor="end"
+                className="fill-[#74817B] font-mono text-[10px]"
+              >
                 {destLiters.toLocaleString()} / {system.destinationTank.capacityLiters.toLocaleString()} L
               </text>
-              <text x={11} y={56} className="fill-[#74817B] font-mono text-[9.5px]">
+              <text x={11} y={66} className="fill-[#74817B] font-mono text-[9.5px]">
                 Start {system.autoControl.destLowStartPct}% · Stop {system.autoControl.destHighStopPct}%
               </text>
             </g>
-          </svg>
 
-          {/* Compact Slim Hover Quick-Control Pill (positioned in open space, never blocking hardware) */}
-          {hovered && !readOnlyControls && (
-            <div
-              onMouseEnter={() => startHover(hovered)}
-              onMouseLeave={scheduleHoverEnd}
-              style={{
-                left: hoverPopoverPos[hovered].left,
-                top: hoverPopoverPos[hovered].top,
-              }}
-              className="absolute z-20 -translate-x-1/2 rounded-md border border-[#C8DFBD] bg-white px-2.5 py-1.5 shadow-md"
+            {/* Custom Tank Valves & Flow Lines added from Service Personnel (/mod) or Block Wizard */}
+            {sourceInlets.map((item, i) =>
+              renderCustomPipeNode(
+                item,
+                {
+                  x1: -140,
+                  x2: 52,
+                  y: 176 + i * 44,
+                  flangeX: 52,
+                  nodeX: -28,
+                  chipX: -48,
+                  chipAnchor: 'middle',
+                  flowDir: 1,
+                  tankStub: { x1: 52, x2: 86 },
+                },
+                i
+              )
+            )}
+            {sourceDrains.map((item, i) =>
+              renderCustomPipeNode(
+                item,
+                {
+                  x1: -140,
+                  x2: 52,
+                  y: 268 + i * 44,
+                  flangeX: 52,
+                  nodeX: -28,
+                  chipX: -48,
+                  chipAnchor: 'middle',
+                  flowDir: -1,
+                  tankStub: { x1: 86, x2: 52 },
+                },
+                i + 2
+              )
+            )}
+            {transferBypasses.map((item, i) =>
+              renderCustomPipeNode(
+                item,
+                {
+                  x1: layout.srcTankX + layout.srcTankW,
+                  x2: tankCount === 3 ? layout.resTankX : layout.dstTankX,
+                  y: 204 + i * 40,
+                  flangeX: layout.srcTankX + layout.srcTankW,
+                  nodeX:
+                    (layout.srcTankX +
+                      layout.srcTankW +
+                      (tankCount === 3 ? layout.resTankX : layout.dstTankX)) /
+                    2,
+                  chipX:
+                    (layout.srcTankX +
+                      layout.srcTankW +
+                      (tankCount === 3 ? layout.resTankX : layout.dstTankX)) /
+                    2,
+                  chipAnchor: 'middle',
+                  flowDir: 1,
+                  tankStub: {
+                    x1: tankCount === 3 ? layout.resTankX : layout.dstTankX,
+                    x2: (tankCount === 3 ? layout.resTankX : layout.dstTankX) + 28,
+                  },
+                },
+                i + 4
+              )
+            )}
+            {tankCount === 3 &&
+              reserveInlets.map((item, i) =>
+                renderCustomPipeNode(
+                  item,
+                  {
+                    x1: 388,
+                    x2: layout.resTankX,
+                    y: 204 + i * 42,
+                    flangeX: layout.resTankX,
+                    nodeX: 438,
+                    chipX: 438,
+                    chipAnchor: 'middle',
+                    flowDir: 1,
+                    tankStub: { x1: layout.resTankX, x2: layout.resTankX + 28 },
+                  },
+                  i + 5
+                )
+              )}
+            {tankCount === 3 &&
+              reserveOutlets.map((item, i) =>
+                renderCustomPipeNode(
+                  item,
+                  {
+                    x1: bridgeStartX,
+                    x2: bridgeEndX,
+                    y: 172 + i * 38,
+                    flangeX: bridgeStartX,
+                    nodeX: (bridgeStartX + bridgeEndX) / 2,
+                    chipX: (bridgeStartX + bridgeEndX) / 2,
+                    chipAnchor: 'middle',
+                    flowDir: 1,
+                    tankStub: { x1: bridgeEndX, x2: bridgeEndX + 26 },
+                  },
+                  i + 7
+                )
+              )}
+            {roofInlets.map((item, i) =>
+              renderCustomPipeNode(
+                item,
+                {
+                  x1: dstTankRight,
+                  x2: dstTankRight + 150,
+                  y: 122 - i * 36,
+                  flangeX: dstTankRight,
+                  nodeX: dstTankRight + 74,
+                  chipX: dstTankRight + 156,
+                  chipAnchor: 'start',
+                  flowDir: -1,
+                  tankStub: { x1: dstTankRight, x2: dstTankRight - 34 },
+                },
+                i + 6
+              )
+            )}
+            {roofOutlets.map((item, i) =>
+              renderCustomPipeNode(
+                item,
+                {
+                  x1: dstTankRight,
+                  x2: dstTankRight + 150,
+                  y: roofOutletBaseY + i * 42,
+                  flangeX: dstTankRight,
+                  nodeX: dstTankRight + 112,
+                  chipX: dstTankRight + 156,
+                  chipAnchor: 'start',
+                  flowDir: 1,
+                  tankStub: { x1: dstTankRight - 34, x2: dstTankRight },
+                },
+                i + 8
+              )
+            )}
+            </svg>
+          </TransformComponent>
+        </TransformWrapper>
+      </div>
+
+      {/* Non-Blocking Live Inspector Strip */}
+      <div
+        onMouseEnter={() => hovered && startHover(hovered)}
+        onMouseLeave={scheduleHoverEnd}
+        className="flex min-h-[48px] flex-wrap items-center justify-between gap-2 border-t border-[#8FB880] bg-gradient-to-r from-[#BCDAAF] via-[#CCE4C2] to-[#DCECD4] px-4 py-2 text-xs text-[#142611]"
+      >
+        {!hovered ? (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 text-[11.5px] font-medium text-[#1F3A19]">
+            <span>Hover over any tank, valve, motor, or house</span>
+            <span className="font-mono text-[11px] text-[#2A4A22]">
+              {tankCount !== 1 && `${system.sourceTank.tag} ${system.sourceTank.levelPercent.toFixed(0)}% · `}
+              {tankCount === 3 &&
+                reserveTank &&
+                `${reserveTank.tag} ${reserveTank.levelPercent.toFixed(0)}% · `}
+              {system.destinationTank.tag} {system.destinationTank.levelPercent.toFixed(0)}%
+            </span>
+          </div>
+        ) : hovered.kind === 'sourceTank' ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Badge
+              tone={
+                system.sourceTank.levelPercent <= system.autoControl.sourceLowCutoffPct
+                  ? 'red'
+                  : 'green'
+              }
             >
-              {hovered === 'motor' ? (
-                <div className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="font-mono text-[10px] font-bold text-[#26343A]">MTR-101</span>
+              {system.sourceTank.tag}
+            </Badge>
+            <span className="font-bold text-[#10240C]">{system.sourceTank.name}</span>
+            <span className="font-mono text-[11px] text-[#183014]">
+              <strong>{system.sourceTank.levelPercent.toFixed(1)}%</strong> (
+              {sourceLiters.toLocaleString()} / {system.sourceTank.capacityLiters.toLocaleString()} L)
+            </span>
+            <span className="font-mono text-[11px] text-[#2C4726]">
+              Cutoff ≤ {system.autoControl.sourceLowCutoffPct}%
+            </span>
+          </div>
+        ) : hovered.kind === 'reserveTank' ? (
+          reserveTank ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Badge
+                tone={
+                  reserveTank.levelPercent >= reserveTank.highThreshold
+                    ? 'green'
+                    : reserveTank.levelPercent <= reserveTank.lowThreshold
+                      ? 'orange'
+                      : 'neutral'
+                }
+              >
+                {reserveTank.tag}
+              </Badge>
+              <span className="font-bold text-[#10240C]">{reserveTank.name}</span>
+              <span className="font-mono text-[11px] text-[#183014]">
+                <strong>{reserveTank.levelPercent.toFixed(1)}%</strong> (
+                {reserveLiters.toLocaleString()} / {reserveTank.capacityLiters.toLocaleString()} L)
+              </span>
+              <span className="font-mono text-[11px] text-[#2C4726]">
+                Range {reserveTank.lowThreshold}%–{reserveTank.highThreshold}%
+              </span>
+            </div>
+          ) : null
+        ) : hovered.kind === 'destTank' ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Badge
+              tone={
+                system.destinationTank.levelPercent >= system.autoControl.destHighStopPct
+                  ? 'green'
+                  : system.destinationTank.levelPercent <= system.autoControl.destLowStartPct
+                    ? 'orange'
+                    : 'neutral'
+              }
+            >
+              {system.destinationTank.tag}
+            </Badge>
+            <span className="font-bold text-[#10240C]">{system.destinationTank.name}</span>
+            <span className="font-mono text-[11px] text-[#183014]">
+              <strong>{system.destinationTank.levelPercent.toFixed(1)}%</strong> (
+              {destLiters.toLocaleString()} / {system.destinationTank.capacityLiters.toLocaleString()} L)
+            </span>
+            <span className="font-mono text-[11px] text-[#2C4726]">
+              Auto {system.autoControl.destLowStartPct}%–{system.autoControl.destHighStopPct}%
+            </span>
+          </div>
+        ) : hovered.kind === 'motor' ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Badge tone={isPumpRunning ? 'green' : 'neutral'} dot>
+                {system.pumpState}
+              </Badge>
+              <span className="font-mono font-bold text-[#10240C]">Pump · MTR-101</span>
+              <span className="font-mono text-[11px] text-[#183014]">
+                <strong>{system.supplyVoltageVolts} V</strong> ·{' '}
+                <strong>{system.motorCurrentAmps.toFixed(1)} A</strong> ·{' '}
+                <strong>{system.motorPowerKw.toFixed(2)} kW</strong>
+              </span>
+            </div>
+            {!readOnlyControls && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onTogglePump(isPumpRunning ? 'STOPPED' : 'RUNNING')}
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold text-white transition-colors ${
+                    isPumpRunning
+                      ? 'bg-[#C82820] hover:bg-[#A82019]'
+                      : 'bg-[#4E9B2A] hover:bg-[#408122]'
+                  }`}
+                >
+                  <Power className="h-3 w-3" />
+                  {isPumpRunning ? 'Stop' : 'Start'}
+                </button>
+              </div>
+            )}
+          </>
+        ) : hovered.kind === 'customValve' ? (
+          (() => {
+            const targetCustom = customValves.find((v) => v.id === hovered.valveId);
+            if (!targetCustom) return null;
+            const isOpen = targetCustom.state === 'OPEN';
+            return (
+              <>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Badge tone={isOpen ? 'green' : 'red'} dot>
+                    {isOpen ? 'OPEN' : 'CLOSED'}
+                  </Badge>
+                  <span className="font-mono font-bold text-[#10240C]">
+                    {targetCustom.tag} · {targetCustom.label}
+                  </span>
+                  <span className="font-mono text-[11px] text-[#183014]">
+                    {isOpen ? `${targetCustom.flowRateLpm.toFixed(1)} L/m` : '0.0 L/m'}
+                  </span>
+                  {targetCustom.pin && (
+                    <span className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[10px] text-[#2C4726]">
+                      {targetCustom.pin}
+                    </span>
+                  )}
+                </div>
+                {!readOnlyControls && onToggleCustomValve && (
                   <button
                     type="button"
-                    onClick={() => onTogglePump(isPumpRunning ? 'STOPPED' : 'RUNNING')}
-                    className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold text-white transition-colors ${
-                      isPumpRunning
+                    onClick={() =>
+                      onToggleCustomValve(targetCustom.id, isOpen ? 'BLOCKED' : 'OPEN')
+                    }
+                    className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold text-white transition-colors ${
+                      isOpen
                         ? 'bg-[#C82820] hover:bg-[#A82019]'
                         : 'bg-[#4E9B2A] hover:bg-[#408122]'
                     }`}
                   >
-                    <Power className="h-2.5 w-2.5" />
-                    {isPumpRunning ? 'Stop' : 'Start'}
+                    {isOpen ? (
+                      <>
+                        <ToggleRight className="h-3.5 w-3.5" />
+                        Close
+                      </>
+                    ) : (
+                      <>
+                        <ToggleLeft className="h-3.5 w-3.5" />
+                        Open
+                      </>
+                    )}
                   </button>
+                )}
+              </>
+            );
+          })()
+        ) : hovered.kind === 'house' ? (
+          (() => {
+            const targetHouse = houses.find((h) => h.id === hovered.houseId);
+            if (!targetHouse) return null;
+            const effFlow =
+              !isOutletOpen || targetHouse.cutoffActive || !targetHouse.drawingWater
+                ? 0
+                : targetHouse.flowRateLpm;
+            return (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Badge
+                  tone={
+                    targetHouse.cutoffActive ? 'red' : effFlow > 0 ? 'green' : 'neutral'
+                  }
+                  dot
+                >
+                  {targetHouse.cutoffActive ? 'CUTOFF' : effFlow > 0 ? 'FLOWING' : 'IDLE'}
+                </Badge>
+                <span className="font-bold text-[#10240C]">{targetHouse.userName}</span>
+                <span className="font-mono text-[11px] text-[#183014]">
+                  <strong>{effFlow.toFixed(1)} L/m</strong> · {targetHouse.dailyLiters.toFixed(1)} L
+                </span>
+              </div>
+            );
+          })()
+        ) : (
+          (() => {
+            const kind = hovered.kind;
+            const meta =
+              kind === 'suction'
+                ? {
+                    tag: isRiserMainValve
+                      ? `VLV-101 · ${tankCount === 1 ? 'Fill' : 'Transfer'}`
+                      : tankCount === 1
+                        ? 'VLV-101 · Inlet'
+                        : 'VLV-101 · Suction',
+                    pathLabel: isRiserMainValve
+                      ? `Pump → ${tankCount === 3 && reserveTank ? reserveTank.name : system.destinationTank.name}`
+                      : tankCount === 1
+                        ? 'Intake → Pump'
+                        : `${system.sourceTank.tag} → Pump`,
+                    state: system.suctionValveState,
+                  }
+                : kind === 'discharge'
+                  ? {
+                      tag: isBypassValveOnVlv102
+                        ? 'VLV-102 · Bypass'
+                        : tankCount === 1
+                          ? 'VLV-102 · Fill'
+                          : isSplitHeader
+                            ? 'VLV-102 · Header'
+                            : 'VLV-102 · Transfer',
+                      pathLabel: isBypassValveOnVlv102
+                        ? tankCount === 1
+                          ? `Intake Bypass → ${system.destinationTank.name}`
+                          : `${system.sourceTank.name} → ${system.destinationTank.name}`
+                        : isSplitHeader && reserveTank
+                          ? `Pump → ${reserveTank.tag} & ${system.destinationTank.tag}`
+                          : tankCount === 3 && reserveTank
+                            ? `Pump → ${reserveTank.tag}`
+                            : `Pump → ${system.destinationTank.tag}`,
+                      state: system.dischargeValveState,
+                    }
+                  : {
+                      tag: 'VLV-103 · Outlet',
+                      pathLabel: `${system.destinationTank.tag} → Houses`,
+                      state: system.outletValveState,
+                    };
+            const isOpen = meta.state === 'OPEN';
+            return (
+              <>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Badge tone={isOpen ? 'green' : 'red'} dot>
+                    {meta.state}
+                  </Badge>
+                  <span className="font-mono font-bold text-[#10240C]">{meta.tag}</span>
+                  <span className="font-mono text-[11px] text-[#2C4726]">{meta.pathLabel}</span>
+                </div>
+                {!readOnlyControls && (
                   <button
                     type="button"
-                    onClick={() => onToggleDirection(isReverse ? 'FORWARD' : 'REVERSE')}
-                    className="inline-flex items-center gap-1 rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2 py-1 text-[10px] font-semibold text-[#26343A] hover:border-[#4E9B2A]"
+                    onClick={() => onToggleValve(kind)}
+                    className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold text-white transition-colors ${
+                      isOpen
+                        ? 'bg-[#C82820] hover:bg-[#A82019]'
+                        : 'bg-[#4E9B2A] hover:bg-[#408122]'
+                    }`}
                   >
-                    <ArrowLeftRight className="h-2.5 w-2.5 text-[#D1602D]" />
-                    {isReverse ? 'Forward' : 'Reverse'}
+                    {isOpen ? (
+                      <>
+                        <ToggleRight className="h-3.5 w-3.5" />
+                        Close
+                      </>
+                    ) : (
+                      <>
+                        <ToggleLeft className="h-3.5 w-3.5" />
+                        Open
+                      </>
+                    )}
                   </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="font-mono text-[10px] font-bold text-[#26343A]">
-                    {hovered === 'suction'
-                      ? 'VLV-101'
-                      : hovered === 'discharge'
-                        ? 'VLV-102'
-                        : 'VLV-103'}
-                  </span>
-                  {(() => {
-                    const current =
-                      hovered === 'suction'
-                        ? system.suctionValveState
-                        : hovered === 'discharge'
-                          ? system.dischargeValveState
-                          : system.outletValveState;
-                    const isOpen = current === 'OPEN';
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => onToggleValve(hovered)}
-                        className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold text-white transition-colors ${
-                          isOpen
-                            ? 'bg-[#C82820] hover:bg-[#A82019]'
-                            : 'bg-[#4E9B2A] hover:bg-[#408122]'
-                        }`}
-                      >
-                        {isOpen ? (
-                          <>
-                            <ToggleRight className="h-3 w-3" />
-                            Close
-                          </>
-                        ) : (
-                          <>
-                            <ToggleLeft className="h-3 w-3" />
-                            Open
-                          </>
-                        )}
-                      </button>
-                    );
-                  })()}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+                )}
+              </>
+            );
+          })()
+        )}
       </div>
 
       {/* Connected Houses Section (starts empty until houses are added) */}

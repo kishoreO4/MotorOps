@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
 import { createMotorOpsServer } from './server.js';
+import { VcsCloudSyncService } from './services/vcsSyncService.js';
 import { parseNetshNetworks, WindowsWifiDriver, type WifiDriver } from './services/wifiService.js';
 import { calculateWaterLevelPercent, StateStore } from './store/stateStore.js';
 
@@ -130,19 +131,21 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const adminRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'manager', password: 'admin123' }),
+      body: JSON.stringify({ username: '12345678', password: '87654321', userTier: 'Admin' }),
     });
     assert.equal(adminRes.status, 200);
-    const adminBody = (await adminRes.json()) as { token: string };
+    const adminBody = (await adminRes.json()) as { token: string; user: { userTier: string } };
+    assert.equal(adminBody.user.userTier, 'Admin');
     adminToken = adminBody.token;
 
     const userRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'resident', password: 'user123' }),
+      body: JSON.stringify({ username: '12345678', password: '87654321', userTier: 'User' }),
     });
     assert.equal(userRes.status, 200);
-    const userBody = (await userRes.json()) as { token: string };
+    const userBody = (await userRes.json()) as { token: string; user: { userTier: string } };
+    assert.equal(userBody.user.userTier, 'User');
     userToken = userBody.token;
 
     // Normal user cannot create blocks or alter hardware protection limits
@@ -155,6 +158,27 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       body: JSON.stringify({ name: 'Unauthorized Block' }),
     });
     assert.equal(forbiddenBlock.status, 403);
+
+    // Updating profile display name must keep 12345678 / 87654321 login credentials working
+    const profRes = await fetch(`${baseUrl}/api/auth/profile`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ displayName: 'Custom Admin Name' }),
+    });
+    assert.equal(profRes.status, 200);
+    const profBody = (await profRes.json()) as { user: { username: string; operatorId: string } };
+    assert.equal(profBody.user.username, '12345678');
+    assert.equal(profBody.user.operatorId, 'Custom Admin Name');
+
+    const reLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: '12345678', password: '87654321', userTier: 'Admin' }),
+    });
+    assert.equal(reLoginRes.status, 200);
   });
 
   it('creates a block, adds a house, updates protection limits, and drains ESP32 commands', async () => {
@@ -484,6 +508,18 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     assert.equal(pinsBody.device.macAddress, '5C:CF:7F:12:4F:9A');
     assert.equal(pinsBody.device.mdnsHost, 'kvip-varman.local');
     assert.equal(pinsBody.device.pinAssignments?.length, 2);
+
+    // Owner/Admin can delete a controller cleanly via DELETE /api/hardware/devices/:pairingCode
+    const delRes = await fetch(`${baseUrl}/api/hardware/devices/GSV-NODE`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(delRes.status, 200);
+    const delResAgain = await fetch(`${baseUrl}/api/hardware/devices/GSV-NODE`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(delResAgain.status, 404);
   });
 
   it('supports esp32_firmware_v4 /api/device, /save_net, and forced /reboot?force=1 reset flow', async () => {
@@ -581,7 +617,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ username: 'resident', password: 'user123' }),
+      body: JSON.stringify({ username: 'resident2', password: 'user123' }),
     });
     assert.equal(userUnlock.status, 403);
 
@@ -592,7 +628,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ username: 'manager', password: 'wrong' }),
+      body: JSON.stringify({ username: '12345678', password: 'wrong' }),
     });
     assert.equal(badUnlock.status, 401);
 
@@ -603,7 +639,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ username: 'manager', password: 'admin123' }),
+      body: JSON.stringify({ username: '12345678', password: '87654321' }),
     });
     assert.equal(okUnlock.status, 200);
     const { modToken } = (await okUnlock.json()) as { modToken: string };
@@ -615,12 +651,12 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     });
     assert.equal(lockedState.status, 403);
 
-    // Toggle Hide Options & Disable Sections
+    // Toggle Hide Options & Disable Sections even from a Normal User session holding a valid Admin X-Mod-Token
     const cfgRes = await fetch(`${baseUrl}/api/mod/config`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
+        Authorization: `Bearer ${userToken}`,
         'X-Mod-Token': modToken,
       },
       body: JSON.stringify({
@@ -767,5 +803,1402 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const dlRes = await fetch(`${baseUrl}/api/ota/download/${relBody.release.releaseId}`);
     assert.equal(dlRes.status, 200);
     assert.equal(Buffer.from(await dlRes.arrayBuffer()).toString('utf8'), 'ESP32_FIRMWARE_BIN_DATA');
+  });
+
+  it('adds, toggles, syncs, and removes custom tank valves & flow lines from Admin Mod', async () => {
+    const unlockRes = await fetch(`${baseUrl}/api/mod/unlock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ username: '12345678', password: '87654321' }),
+    });
+    assert.equal(unlockRes.status, 200);
+    const { modToken } = (await unlockRes.json()) as { modToken: string };
+
+    await fetch(`${baseUrl}/api/mod/modules`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        moduleId: 'MOD-ESP-99',
+        name: 'ESP32-TEST-MOD',
+        boardType: 'ESP32',
+        enabled: true,
+        systemId,
+      }),
+    });
+
+    const addValveRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/valves`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        label: 'Borewell Fill',
+        kind: 'VALVE_AND_FLOW',
+        placement: 'SOURCE_INLET',
+        flowRateLpm: 22.5,
+        state: 'OPEN',
+        pin: 'GPIO18',
+      }),
+    });
+    assert.equal(addValveRes.status, 200);
+    const added = (await addValveRes.json()) as {
+      item: { id: string; tag: string; state: string };
+      system: { customValves: Array<{ id: string }> };
+    };
+    assert.equal(added.system.customValves.length, 1);
+
+    const toggleRes = await fetch(
+      `${baseUrl}/api/systems/${systemId}/custom-valves/${added.item.id}/state`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userToken}`,
+        },
+        body: JSON.stringify({ state: 'BLOCKED' }),
+      }
+    );
+    assert.equal(toggleRes.status, 200);
+    const toggled = (await toggleRes.json()) as { item: { state: string } };
+    assert.equal(toggled.item.state, 'BLOCKED');
+
+    const espCfgRes = await fetch(`${baseUrl}/api/systems/${systemId}/esp-config`);
+    assert.equal(espCfgRes.status, 200);
+    const espCfg = (await espCfgRes.json()) as {
+      customValves: Array<{ id: string; state: string; pin?: string }>;
+    };
+    assert.equal(espCfg.customValves[0]?.id, added.item.id);
+    assert.equal(espCfg.customValves[0]?.state, 'BLOCKED');
+    assert.equal(espCfg.customValves[0]?.pin, 'GPIO18');
+
+    const delRes = await fetch(
+      `${baseUrl}/api/mod/systems/${systemId}/valves/${added.item.id}`,
+      {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'X-Mod-Token': modToken,
+        },
+      }
+    );
+    assert.equal(delRes.status, 200);
+    const delBody = (await delRes.json()) as { system: { customValves: unknown[] } };
+    assert.equal(delBody.system.customValves.length, 0);
+  });
+
+  it('controls built-in and custom ESP PLC input/output channels inside the app', async () => {
+    const addIoRes = await fetch(`${baseUrl}/api/systems/${systemId}/plc-io`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        label: 'Aux Boost Relay',
+        direction: 'OUTPUT',
+        pin: 'GPIO21',
+        active: false,
+      }),
+    });
+    assert.equal(addIoRes.status, 201);
+    const addedIo = (await addIoRes.json()) as {
+      channel: { id: string; tag: string; pin: string; active: boolean };
+    };
+    assert.equal(addedIo.channel.pin, 'GPIO21');
+
+    // Toggle built-in Motor 1 Relay output ON
+    const motorOutRes = await fetch(`${baseUrl}/api/systems/${systemId}/plc-io/PLC-OUT-1`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ active: true }),
+    });
+    assert.equal(motorOutRes.status, 200);
+    const motorBody = (await motorOutRes.json()) as {
+      system: { pumpState: string; hardware?: { motorRelays: { motor1On: boolean } } };
+    };
+    assert.equal(motorBody.system.pumpState, 'RUNNING');
+    assert.equal(motorBody.system.hardware?.motorRelays.motor1On, true);
+
+    // Toggle Suction Valve Output OFF
+    const valveOutRes = await fetch(`${baseUrl}/api/systems/${systemId}/plc-io/PLC-OUT-4`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ active: false }),
+    });
+    assert.equal(valveOutRes.status, 200);
+    const valveBody = (await valveOutRes.json()) as { system: { suctionValveState: string } };
+    assert.equal(valveBody.system.suctionValveState, 'BLOCKED');
+
+    // Force Float Low Input HIGH -> trips/stops pump cleanly
+    const inRes = await fetch(`${baseUrl}/api/systems/${systemId}/plc-io/PLC-IN-1`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ active: true, overrideMode: 'FORCED' }),
+    });
+    assert.equal(inRes.status, 200);
+    const inBody = (await inRes.json()) as {
+      system: { pumpState: string };
+      channel: { overrideMode?: string; active: boolean };
+    };
+    assert.equal(inBody.channel.overrideMode, 'FORCED');
+    assert.equal(inBody.channel.active, true);
+    assert.equal(inBody.system.pumpState, 'STOPPED');
+
+    // Delete custom PLC channel cleanly
+    const delIoRes = await fetch(
+      `${baseUrl}/api/systems/${systemId}/plc-io/${addedIo.channel.id}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${userToken}` },
+      }
+    );
+    assert.equal(delIoRes.status, 200);
+  });
+
+  it('creates 1-tank and 3-tank blocks with user-defined tank names & custom valves', async () => {
+    const oneRes = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: 'Single Block',
+        tankCount: 1,
+        destName: 'Main Cistern',
+        destCapacityLiters: 18000,
+        initialCustomValves: [
+          { label: 'Rain Fill', placement: 'ROOF_INLET', flowRateLpm: 14 },
+        ],
+      }),
+    });
+    assert.equal(oneRes.status, 201);
+    const oneBody = (await oneRes.json()) as {
+      system: {
+        systemId: string;
+        tankCount: number;
+        reserveTank?: unknown;
+        destinationTank: { name: string };
+        customValves: Array<{ label: string }>;
+      };
+    };
+    assert.equal(oneBody.system.tankCount, 1);
+    assert.equal(oneBody.system.reserveTank, undefined);
+    assert.equal(oneBody.system.destinationTank.name, 'Main Cistern');
+    assert.equal(oneBody.system.customValves[0]?.label, 'Rain Fill');
+
+    const threeRes = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: 'Triple Block',
+        tankCount: 3,
+        sourceName: 'Borewell Buffer',
+        reserveName: 'Filter Tank',
+        destName: 'East Storage',
+        sourceCapacityLiters: 25000,
+        reserveCapacityLiters: 15000,
+        destCapacityLiters: 20000,
+        initialCustomValves: [
+          { label: 'Reserve Mix', placement: 'RESERVE_INLET', flowRateLpm: 20 },
+        ],
+      }),
+    });
+    assert.equal(threeRes.status, 201);
+    const threeBody = (await threeRes.json()) as {
+      system: {
+        systemId: string;
+        tankCount: number;
+        sourceTank: { name: string };
+        reserveTank?: { name: string; capacityLiters: number };
+        destinationTank: { name: string };
+        customValves: Array<{ placement: string }>;
+      };
+    };
+    assert.equal(threeBody.system.tankCount, 3);
+    assert.equal(threeBody.system.sourceTank.name, 'Borewell Buffer');
+    assert.equal(threeBody.system.reserveTank?.name, 'Filter Tank');
+    assert.equal(threeBody.system.reserveTank?.capacityLiters, 15000);
+    assert.equal(threeBody.system.destinationTank.name, 'East Storage');
+    assert.equal(threeBody.system.customValves[0]?.placement, 'RESERVE_INLET');
+
+    // Verify 9 tankModel validation & single-valve pump gating (ONE_VALVE_FILL)
+    const model1Res = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: 'Single Valve Model',
+        tankCount: 1,
+        tankModel: 'FILL_WITH_BYPASS',
+        destName: 'Cistern',
+      }),
+    });
+    assert.equal(model1Res.status, 201);
+    const model1Body = (await model1Res.json()) as {
+      system: { systemId: string; tankModel?: string; suctionValveState: string };
+    };
+    assert.equal(model1Body.system.tankModel, 'FILL_WITH_BYPASS');
+
+    // Invalid model for tankCount=3 should normalize safely to default TRIPLE_CASCADE
+    const splitRes = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: 'Split Header Block',
+        tankCount: 3,
+        tankModel: 'TRIPLE_DIRECT_SPLIT',
+      }),
+    });
+    assert.equal(splitRes.status, 201);
+    const splitBody = (await splitRes.json()) as { system: { tankModel?: string } };
+    assert.equal(splitBody.system.tankModel, 'TRIPLE_DIRECT_SPLIT');
+
+    // In FILL_WITH_BYPASS, closing VLV-102 (bypass / discharge role) must NOT block pump run
+    const closeBypassRes = await fetch(
+      `${baseUrl}/api/systems/${model1Body.system.systemId}/valves`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ valveRole: 'discharge', state: 'BLOCKED' }),
+      }
+    );
+    assert.equal(closeBypassRes.status, 200);
+    const runPumpRes = await fetch(
+      `${baseUrl}/api/systems/${model1Body.system.systemId}/pump`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ state: 'RUNNING' }),
+      }
+    );
+    assert.equal(runPumpRes.status, 200);
+    const runPumpBody = (await runPumpRes.json()) as { system: { irlRelayState: string } };
+    assert.equal(runPumpBody.system.irlRelayState, 'ON');
+  });
+
+  it('validates, authorizes, persists, and confirms GPIO input/output assignments across telemetry and restart', async () => {
+    const okUnlock = await fetch(`${baseUrl}/api/mod/unlock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ username: '12345678', password: '87654321' }),
+    });
+    assert.equal(okUnlock.status, 200);
+    const { modToken } = (await okUnlock.json()) as { modToken: string };
+    assert.ok(modToken);
+
+    const devCode = 'MOD-GPIO-1';
+    // Register an ESP32 module linked to systemId
+    const modReg = await fetch(`${baseUrl}/api/mod/modules`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        moduleId: devCode,
+        name: 'GPIO Test ESP32',
+        boardType: 'ESP32',
+        enabled: true,
+        systemId,
+      }),
+    });
+    assert.equal(modReg.status, 200);
+
+    // 1) Unauthorized user cannot modify Service Personnel or BLOCK controller GPIO assignments
+    const unauthModPins = await fetch(`${baseUrl}/api/mod/devices/${devCode}/pins`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ pinAssignments: [] }),
+    });
+    assert.ok(unauthModPins.status === 401 || unauthModPins.status === 403);
+
+    const unauthBlockPins = await fetch(`${baseUrl}/api/hardware/devices/${devCode}/pins`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ pinAssignments: [] }),
+    });
+    assert.equal(unauthBlockPins.status, 403);
+
+    // 2) Reject invalid pin-direction combinations (ESP32 GPIO34 input-only as OUTPUT)
+    const inputOnlyOut = await fetch(`${baseUrl}/api/mod/devices/${devCode}/pins`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        pinAssignments: [
+          { pin: 'GPIO34', direction: 'OUTPUT', role: 'CUSTOM_OUTPUT', label: 'Bad Output' },
+        ],
+      }),
+    });
+    assert.equal(inputOnlyOut.status, 400);
+
+    // 3) Reject duplicate pin aliases on the same device
+    const dupPin = await fetch(`${baseUrl}/api/mod/devices/${devCode}/pins`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        pinAssignments: [
+          { pin: 'GPIO14', direction: 'OUTPUT', role: 'MOTOR_1_RELAY', label: 'Relay 1' },
+          { pin: 'GPIO14 (D5)', direction: 'OUTPUT', role: 'CUSTOM_OUTPUT', label: 'Dup Relay' },
+        ],
+      }),
+    });
+    assert.equal(dupPin.status, 400);
+
+    // 4) Reject reserved UART/Flash pins & wrong board pins via /api/systems/:id/plc-io too
+    const badPlcIo = await fetch(`${baseUrl}/api/systems/${systemId}/plc-io`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        label: 'Flash Clock Conflict',
+        direction: 'OUTPUT',
+        pin: 'GPIO6',
+      }),
+    });
+    assert.equal(badPlcIo.status, 400);
+
+    // 5) Save valid digital input & digital output assignments as Admin
+    const validSave = await fetch(`${baseUrl}/api/mod/devices/${devCode}/pins`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        pinAssignments: [
+          {
+            pin: 'GPIO35',
+            direction: 'INPUT',
+            role: 'CUSTOM_INPUT',
+            label: 'Aux Dry Switch',
+            tag: 'DI-09',
+            enabled: true,
+          },
+          {
+            pin: 'GPIO22',
+            direction: 'OUTPUT',
+            role: 'CUSTOM_OUTPUT',
+            label: 'Dosing Pump',
+            tag: 'DO-09',
+            enabled: true,
+          },
+        ],
+      }),
+    });
+    assert.equal(validSave.status, 200);
+    const validBody = (await validSave.json()) as {
+      system?: {
+        plcChannels?: Array<{
+          id: string;
+          tag: string;
+          pin: string;
+          direction: string;
+          syncStatus?: string;
+          reportedActive?: boolean;
+        }>;
+      };
+    };
+    const inCh = validBody.system?.plcChannels?.find((c) => c.tag === 'DI-09');
+    const outCh = validBody.system?.plcChannels?.find((c) => c.tag === 'DO-09');
+    assert.ok(inCh && outCh, 'Assigned pins must sync to system plcChannels');
+    assert.equal(inCh.pin, 'GPIO35');
+    assert.equal(outCh.pin, 'GPIO22');
+
+    // 6) Command DO-09 ON before hardware confirms -> must NOT be marked CONFIRMED
+    const cmdOut = await fetch(`${baseUrl}/api/systems/${systemId}/plc-io/${outCh.id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ active: true }),
+    });
+    assert.equal(cmdOut.status, 200);
+    const cmdOutBody = (await cmdOut.json()) as {
+      channel: { active: boolean; reportedActive?: boolean; syncStatus?: string };
+    };
+    assert.equal(cmdOutBody.channel.active, true);
+    assert.notEqual(cmdOutBody.channel.syncStatus, 'CONFIRMED');
+    assert.equal(cmdOutBody.channel.reportedActive, undefined);
+
+    // 7) Hardware telemetry confirms DO-09 and reports DI-09 HIGH -> both CONFIRMED
+    const telRes = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId,
+        deviceId: 'GPIO Test ESP32',
+        boardType: 'ESP32',
+        supportsGpioIo: true,
+        gpioProtocolVersion: 1,
+        voltageV: 230,
+        currentA: 4.5,
+        gpioInputs: { GPIO35: true },
+        gpioOutputs: { GPIO22: true },
+      }),
+    });
+    assert.equal(telRes.status, 200);
+    const telBody = (await telRes.json()) as {
+      configBundle: {
+        plcChannels: Array<{ tag: string; active: boolean; reportedActive?: boolean; syncStatus?: string }>;
+      };
+    };
+    const telIn = telBody.configBundle.plcChannels.find((c) => c.tag === 'DI-09');
+    const telOut = telBody.configBundle.plcChannels.find((c) => c.tag === 'DO-09');
+    assert.equal(telIn?.active, true);
+    assert.equal(telIn?.reportedActive, true);
+    assert.equal(telIn?.syncStatus, 'CONFIRMED');
+    assert.equal(telOut?.reportedActive, true);
+    assert.equal(telOut?.syncStatus, 'CONFIRMED');
+
+    // 8) Force DI-09 LOW -> stays FORCED even when telemetry still reports HIGH
+    const forceRes = await fetch(`${baseUrl}/api/systems/${systemId}/plc-io/${inCh.id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ active: false, overrideMode: 'FORCED' }),
+    });
+    assert.equal(forceRes.status, 200);
+    const tel2Res = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId,
+        deviceId: 'GPIO Test ESP32',
+        supportsGpioIo: true,
+        voltageV: 230,
+        currentA: 4.5,
+        gpioInputs: { GPIO35: true },
+        gpioOutputs: { GPIO22: true },
+      }),
+    });
+    assert.equal(tel2Res.status, 200);
+    const tel2Body = (await tel2Res.json()) as {
+      configBundle: {
+        plcChannels: Array<{ tag: string; active: boolean; reportedActive?: boolean; overrideMode?: string }>;
+      };
+    };
+    const tel2In = tel2Body.configBundle.plcChannels.find((c) => c.tag === 'DI-09');
+    assert.equal(tel2In?.overrideMode, 'FORCED');
+    assert.equal(tel2In?.active, false);
+    assert.equal(tel2In?.reportedActive, true);
+
+    // 9) Unsupported board pin rejected cleanly for Arduino UNO
+    await fetch(`${baseUrl}/api/mod/modules`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        moduleId: 'MOD-UNO-1',
+        name: 'UNO Bridge',
+        boardType: 'ARDUINO_UNO',
+        enabled: true,
+      }),
+    });
+    const badUno = await fetch(`${baseUrl}/api/mod/devices/MOD-UNO-1/pins`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        pinAssignments: [{ pin: 'GPIO32', direction: 'INPUT', role: 'CUSTOM_INPUT', label: 'Invalid' }],
+      }),
+    });
+    assert.equal(badUno.status, 400);
+
+    // 10) Flush and reload StateStore to prove persistence across server restart
+    await store.flush();
+    const restartedStore = new StateStore(new JsonMotorOpsRepository(storePath));
+    await restartedStore.init();
+    const restoredDev = restartedStore.db.discoveredEsps?.find((d) => d.pairingCode === devCode);
+    assert.ok(restoredDev?.pinAssignments?.some((p) => p.pin === 'GPIO35' && p.tag === 'DI-09'));
+    assert.ok(restoredDev?.pinAssignments?.some((p) => p.pin === 'GPIO22' && p.tag === 'DO-09'));
+    const restoredSys = restartedStore.db.scadaSystems[systemId];
+    assert.ok(restoredSys?.plcChannels?.some((c) => c.tag === 'DO-09' && c.pin === 'GPIO22'));
+  });
+
+  it('connects and reassigns new and already-paired devices directly by IP, hostname, or pairing code', async () => {
+    const modUnlockRes = await fetch(`${baseUrl}/api/mod/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ username: '12345678', password: '87654321' }),
+    });
+    assert.equal(modUnlockRes.status, 200);
+    const { modToken } = (await modUnlockRes.json()) as { modToken: string };
+
+    // Create a second block to verify reassigning an already-paired device
+    const block2Res = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Direct Pair Block', tankCount: 1, tankModel: 'ONE_VALVE_FILL' }),
+    });
+    assert.equal(block2Res.status, 201);
+    const { system: block2 } = (await block2Res.json()) as { system: { systemId: string } };
+
+    // Pre-register a paired module in Service Personnel linked to original block
+    await fetch(`${baseUrl}/api/mod/modules`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        moduleId: 'GSV-DIRECT-1',
+        name: 'Direct Test Node',
+        boardType: 'ESP32',
+        systemId,
+        enabled: true,
+      }),
+    });
+
+    // Reject metadata SSRF IP cleanly
+    const badIpRes = await fetch(`${baseUrl}/api/hardware/probe-connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ ipOrHost: '169.254.169.254', systemId: block2.systemId, scope: 'BLOCK' }),
+    });
+    assert.equal(badIpRes.status, 400);
+
+    // Connect/reassign already-paired module to block2 via pairingCode
+    const reassignRes = await fetch(`${baseUrl}/api/hardware/probe-connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ pairingCode: 'GSV-DIRECT-1', systemId: block2.systemId, scope: 'BLOCK' }),
+    });
+    assert.equal(reassignRes.status, 200);
+    const reassignBody = (await reassignRes.json()) as {
+      ok: boolean;
+      probed: boolean;
+      device: { pairedSystemId?: string };
+    };
+    assert.equal(reassignBody.ok, true);
+    assert.equal(reassignBody.probed, false);
+    assert.equal(reassignBody.device.pairedSystemId, block2.systemId);
+    assert.equal(store.getModConfig().espModules['GSV-DIRECT-1']?.systemId, block2.systemId);
+
+    // Connect a new device by LAN IP using probe-connect
+    const ipConnectRes = await fetch(`${baseUrl}/api/hardware/probe-connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ ipOrHost: '192.168.1.145', systemId: block2.systemId, scope: 'BLOCK' }),
+    });
+    assert.equal(ipConnectRes.status, 200);
+    const ipBody = (await ipConnectRes.json()) as {
+      ok: boolean;
+      probed: boolean;
+      device: { ipAddress?: string; pairedSystemId?: string };
+    };
+    assert.equal(ipBody.ok, true);
+    assert.equal(ipBody.probed, true);
+    assert.equal(ipBody.device.ipAddress, '192.168.1.145');
+    assert.equal(ipBody.device.pairedSystemId, block2.systemId);
+  });
+
+  it('persists Stage 7 autoControl parameters and ingests flow/dry-run/yielding/dual-probe telemetry', async () => {
+    const autoRes = await fetch(`${baseUrl}/api/systems/${systemId}/auto-control`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        wlcSubMode: 'FLOW',
+        operationMode: 'STARTER',
+        normalSubMode: 'SEMI_TIMER',
+        semiCountdownSec: 60,
+        preM3DelaySec: 10,
+        postM3DelaySec: 3,
+        yieldingTimeMin: 40,
+        dryRunDelaySec: 13,
+        dualProbeEnabled: true,
+      }),
+    });
+    assert.equal(autoRes.status, 200);
+
+    const telRes = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId,
+        deviceId: 'STAGE7-TEST-01',
+        boardType: 'ESP32',
+        voltageV: 229.5,
+        currentA: 4.8,
+        wlcSubMode: 'FLOW',
+        operationMode: 'STARTER',
+        normalSubMode: 'SEMI_TIMER',
+        flowRateLpm: 14.2,
+        totalFlowLiters: 215.4,
+        dryRunTripped: false,
+        yieldingActive: false,
+        dualProbeOk: true,
+        starterStage: 'RUNNING',
+        rtcOk: true,
+        motor1On: true,
+        motor2On: true,
+        motor3On: true,
+      }),
+    });
+    assert.equal(telRes.status, 200);
+    const telBody = (await telRes.json()) as {
+      ok: boolean;
+      configBundle: {
+        wlcSubMode: string;
+        operationMode: string;
+        dryRunDelaySec: number;
+        yieldingTimeMin: number;
+        preM3DelaySec: number;
+        postM3DelaySec: number;
+      };
+    };
+    assert.equal(telBody.ok, true);
+    assert.equal(telBody.configBundle.wlcSubMode, 'FLOW');
+    assert.equal(telBody.configBundle.operationMode, 'STARTER');
+    assert.equal(telBody.configBundle.dryRunDelaySec, 13);
+    assert.equal(telBody.configBundle.yieldingTimeMin, 40);
+    assert.equal(telBody.configBundle.preM3DelaySec, 10);
+    assert.equal(telBody.configBundle.postM3DelaySec, 3);
+
+    const storedSys = store.db.scadaSystems[systemId];
+    assert.equal(storedSys.hardware?.flowRateLpm, 14.2);
+    assert.equal(storedSys.hardware?.totalFlowLiters, 215.4);
+    assert.equal(storedSys.hardware?.dualProbeOk, true);
+    assert.equal(storedSys.hardware?.starterStage, 'RUNNING');
+    assert.equal(storedSys.hardware?.rtcOk, true);
+  });
+
+  it('triggers global emergency shutdown stopping all pumps, valves, houses, relays, and queuing ESP E-STOP', async () => {
+    // Ensure pump is running first
+    await fetch(`${baseUrl}/api/systems/${systemId}/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ mode: 'AUTO' }),
+    });
+    await fetch(`${baseUrl}/api/systems/${systemId}/pump`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ state: 'RUNNING' }),
+    });
+
+    const estopRes = await fetch(`${baseUrl}/api/emergency-shutdown`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(estopRes.status, 200);
+    const estopBody = (await estopRes.json()) as {
+      ok: boolean;
+      affectedSystems: number;
+      scadaSystems: Record<string, {
+        operatingMode: string;
+        pumpState: string;
+        suctionValveState: string;
+        dischargeValveState: string;
+        outletValveState: string;
+        autoControl: { timingMode: string };
+        hardware?: { motorRelays: { motor1On: boolean; motor2On: boolean; motor3On: boolean } };
+      }>;
+    };
+    assert.equal(estopBody.ok, true);
+    assert.ok(estopBody.affectedSystems >= 1);
+    const sys = estopBody.scadaSystems[systemId];
+    assert.equal(sys.operatingMode, 'MANUAL');
+    assert.equal(sys.autoControl.timingMode, 'MANUAL');
+    assert.equal(sys.pumpState, 'STOPPED');
+    assert.equal(sys.suctionValveState, 'BLOCKED');
+    assert.equal(sys.dischargeValveState, 'BLOCKED');
+    assert.equal(sys.outletValveState, 'BLOCKED');
+    assert.equal(sys.hardware?.motorRelays.motor1On, false);
+
+    // Hardware telemetry poll receives EMERGENCY_SHUTDOWN pending command & stopped bundle
+    const pollRes = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ systemId, deviceId: 'ESTOP-TEST', voltageV: 230, currentA: 0 }),
+    });
+    const pollBody = (await pollRes.json()) as {
+      pendingCommands: Array<{ kind: string }>;
+      configBundle: { pumpEnabled: boolean; suctionValve: string; timingMode: string };
+    };
+    assert.ok(pollBody.pendingCommands.some((c) => c.kind === 'EMERGENCY_SHUTDOWN'));
+    assert.equal(pollBody.configBundle.pumpEnabled, false);
+    assert.equal(pollBody.configBundle.suctionValve, 'BLOCKED');
+    assert.equal(pollBody.configBundle.timingMode, 'MANUAL');
+  });
+
+  it('gates Service Personnel Mode Switching, Flow Menu, LCD Display & Service Monitor behind Mod Auth', async () => {
+    // 1. Blocked without X-Mod-Token
+    const deniedRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ action: 'opMode', value: 'STARTER' }),
+    });
+    assert.equal(deniedRes.status, 403);
+
+    // Unlock Mod
+    const unlockRes = await fetch(`${baseUrl}/api/mod/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ username: '12345678', password: '87654321' }),
+    });
+    const { modToken } = (await unlockRes.json()) as { modToken: string };
+
+    // 2. Mode Switching + Display Unit + LCD Toggle + Flow Reset + Serial Monitor cmd
+    const opRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'opMode', value: 'STARTER' }),
+    });
+    assert.equal(opRes.status, 200);
+
+    await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'toggleLcdPage' }),
+    });
+
+    const serialRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'serialCmd', cmd: 'i2c' }),
+    });
+    assert.equal(serialRes.status, 200);
+    const serialBody = (await serialRes.json()) as {
+      ok: boolean;
+      system: {
+        autoControl: { operationMode: string };
+        hardware?: {
+          lcdLine0?: string;
+          lcdLine1?: string;
+          lcdPage?: number;
+          serviceLogs?: string[];
+        };
+      };
+    };
+    assert.equal(serialBody.ok, true);
+    assert.equal(serialBody.system.autoControl.operationMode, 'STARTER');
+    assert.equal(serialBody.system.hardware?.lcdPage, 1);
+    assert.equal(serialBody.system.hardware?.lcdLine0?.length, 16);
+    assert.equal(serialBody.system.hardware?.lcdLine1?.length, 16);
+    assert.ok(serialBody.system.hardware?.serviceLogs?.some((l) => l.includes('I2C BUS')));
+
+    // 3. Stage 7 nested mode hierarchy: Normal -> Timer Fully -> Cyclic -> Float & Ultrasonic
+    await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'opMode', value: 'NORMAL' }),
+    });
+    const timerOnlyRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'normalSub', value: 'TIMER' }),
+    });
+    const timerOnlyBody = (await timerOnlyRes.json()) as {
+      system: { autoControl: { timingMode: string; combineWlcWithTimers: boolean } };
+    };
+    assert.equal(timerOnlyBody.system.autoControl.combineWlcWithTimers, false);
+    assert.equal(timerOnlyBody.system.autoControl.timingMode, 'CYCLIC');
+
+    const timerFullyRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'normalSub', value: 'TIMER_FULLY' }),
+    });
+    const timerFullyBody = (await timerFullyRes.json()) as {
+      system: { autoControl: { normalSubMode: string; timingMode: string; combineWlcWithTimers: boolean } };
+    };
+    assert.equal(timerFullyBody.system.autoControl.normalSubMode, 'TIMER_FULLY');
+    assert.equal(timerFullyBody.system.autoControl.combineWlcWithTimers, true);
+    assert.equal(timerFullyBody.system.autoControl.timingMode, 'CYCLIC');
+
+    // 4. Main Menu Current / Voltage / Delays / Tank Depth % save via service-action
+    const saveMenuRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        action: 'saveSettings',
+        payload: {
+          section: 'CURRENT',
+          currentUpper: 18,
+          currentLower: 1.5,
+          voltageUpper: 255,
+          voltageLower: 175,
+          yieldingTimeMin: 45,
+          ultraTankDepthIn: 72,
+          ultraLowPct: 20,
+          ultraHighPct: 88,
+        },
+      }),
+    });
+    assert.equal(saveMenuRes.status, 200);
+    const saveMenuBody = (await saveMenuRes.json()) as {
+      system: {
+        autoControl: { yieldingTimeMin?: number; ultraTankDepthIn?: number; destLowStartPct: number };
+        hardware?: { protection: { currentUpper: number; voltageLower: number } };
+      };
+    };
+    assert.equal(saveMenuBody.system.hardware?.protection.currentUpper, 18);
+    assert.equal(saveMenuBody.system.hardware?.protection.voltageLower, 175);
+    assert.equal(saveMenuBody.system.autoControl.yieldingTimeMin, 45);
+    assert.equal(saveMenuBody.system.autoControl.ultraTankDepthIn, 72);
+    assert.equal(saveMenuBody.system.autoControl.destLowStartPct, 20);
+
+    const ultraDepthRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'ultraMode', value: 'DEPTH_PCT' }),
+    });
+    assert.equal(ultraDepthRes.status, 200);
+    const ultraDepthBody = (await ultraDepthRes.json()) as {
+      system: { autoControl: { ultraMode?: string; wlcSubMode?: string } };
+    };
+    assert.equal(ultraDepthBody.system.autoControl.wlcSubMode, 'ULTRASONIC');
+    assert.equal(ultraDepthBody.system.autoControl.ultraMode, 'DEPTH_PCT');
+
+    // 5. Pair an ESP router binding and test both Factory Reset scopes
+    const pairEspRes = await fetch(`${baseUrl}/api/mod/modules`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({
+        moduleId: 'ESP-RST-01',
+        name: 'Stage 7 Router Test Node',
+        boardType: 'ESP32',
+        systemId,
+        ipAddress: '192.168.1.188',
+      }),
+    });
+    assert.equal(pairEspRes.status, 200);
+
+    // 5a. Operational Reset (KEEP_EEPROM) preserves EEPROM limits/depths & router binding
+    const softResetRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'factoryReset', payload: { resetScope: 'KEEP_EEPROM' } }),
+    });
+    assert.equal(softResetRes.status, 200);
+    const softResetBody = (await softResetRes.json()) as {
+      system: {
+        pumpState: string;
+        autoControl: { ultraTankDepthIn?: number; yieldingTimeMin?: number };
+        hardware?: { flowRateLpm?: number; protection: { currentUpper: number } };
+      };
+    };
+    assert.equal(softResetBody.system.pumpState, 'STOPPED');
+    assert.equal(softResetBody.system.hardware?.flowRateLpm, 0);
+    assert.equal(softResetBody.system.hardware?.protection.currentUpper, 18);
+    assert.equal(softResetBody.system.autoControl.ultraTankDepthIn, 72);
+    assert.equal(softResetBody.system.autoControl.yieldingTimeMin, 45);
+
+    const modAfterSoft = (await (
+      await fetch(`${baseUrl}/api/mod/state`, {
+        headers: { Authorization: `Bearer ${adminToken}`, 'X-Mod-Token': modToken },
+      })
+    ).json()) as {
+      discoveredEsps: Array<{ pairedSystemId?: string }>;
+      modConfig: { espModules: Record<string, { systemId?: string }> };
+    };
+    assert.ok(modAfterSoft.modConfig.espModules['ESP-RST-01']);
+
+    // 5b. Complete Reset (FULL_WIPE) restores Stage 7 defaults & clears saved router/ESP bindings while preserving block name
+    const fullWipeRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Mod-Token': modToken,
+      },
+      body: JSON.stringify({ action: 'factoryReset', payload: { resetScope: 'FULL_WIPE' } }),
+    });
+    assert.equal(fullWipeRes.status, 200);
+    const fullWipeBody = (await fullWipeRes.json()) as {
+      system: {
+        systemName: string;
+        autoControl: { operationMode?: string; normalSubMode?: string; ultraTankDepthIn?: number; yieldingTimeMin?: number };
+        hardware?: { protection: { currentUpper: number; voltageLower: number } };
+      };
+    };
+    assert.ok(fullWipeBody.system.systemName.length > 0);
+    assert.equal(fullWipeBody.system.autoControl.operationMode, 'NORMAL');
+    assert.equal(fullWipeBody.system.autoControl.normalSubMode, 'SEMI');
+    assert.equal(fullWipeBody.system.hardware?.protection.currentUpper, 15);
+    assert.equal(fullWipeBody.system.hardware?.protection.voltageLower, 180);
+    assert.equal(fullWipeBody.system.autoControl.yieldingTimeMin, 40);
+    assert.equal(fullWipeBody.system.autoControl.ultraTankDepthIn, 60);
+
+    const modAfterFull = (await (
+      await fetch(`${baseUrl}/api/mod/state`, {
+        headers: { Authorization: `Bearer ${adminToken}`, 'X-Mod-Token': modToken },
+      })
+    ).json()) as {
+      discoveredEsps: Array<{ pairedSystemId?: string }>;
+      modConfig: { espModules: Record<string, { systemId?: string }> };
+    };
+    assert.equal(modAfterFull.modConfig.espModules['ESP-RST-01'], undefined);
+    assert.equal(
+      modAfterFull.discoveredEsps.filter((d) => d.pairedSystemId === systemId).length,
+      0
+    );
+  });
+
+  it('configures GitHub/cloud OTA sources and queues OTA_CONFIG & OTA_UPDATE commands to ESP32', async () => {
+    // 1. Telemetry from Stage 7 ESP32 populates firmwareVersion & OTA fields
+    const tel1 = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId,
+        deviceId: 'STAGE7-ESP32-01',
+        boardType: 'ESP32',
+        firmwareVersion: '7.1.0',
+        ipAddress: '192.168.0.144',
+        wifiSsid: 'GSV_Electrical_Enterprises',
+        otaManifestUrl: 'https://vcs.gsvee.in/sites/motorops/firmware/version.json',
+        otaAutoEnabled: true,
+        otaStatus: 'IDLE',
+        voltageV: 230,
+        currentA: 0,
+      }),
+    });
+    assert.equal(tel1.status, 200);
+
+    // 2. Update GitHub OTA config
+    const cfgRes = await fetch(`${baseUrl}/api/ota/github/config`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        repo: 'kishoreO4/MotorOps',
+        branch: 'main',
+        manifestPath: 'firmware/ota/stage7/version.json',
+        defaultManifestUrl: 'https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/version.json',
+      }),
+    });
+    assert.equal(cfgRes.status, 200);
+    const cfgBody = (await cfgRes.json()) as { config: { repo: string; defaultManifestUrl: string } };
+    assert.equal(cfgBody.config.repo, 'kishoreO4/MotorOps');
+
+    // 3. Push OTA_CONFIG and OTA_UPDATE commands & verify ESP receives them on next telemetry poll
+    const pushCfgRes = await fetch(`${baseUrl}/api/ota/devices/STAGE7-ESP32-01/config`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        systemId,
+        otaManifestUrl: 'https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/version.json',
+        otaAutoEnabled: true,
+      }),
+    });
+    assert.equal(pushCfgRes.status, 200);
+
+    const deployUrlRes = await fetch(`${baseUrl}/api/ota/devices/STAGE7-ESP32-01/deploy-url`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        systemId,
+        url: 'https://github.com/kishoreO4/MotorOps/releases/download/v7.1.1/motorops_esp32_stage7.bin',
+        version: '7.1.1',
+        force: true,
+      }),
+    });
+    assert.equal(deployUrlRes.status, 200);
+    const deployBody = (await deployUrlRes.json()) as { job: { jobId: string; status: string } };
+    assert.equal(deployBody.job.status, 'QUEUED');
+
+    const tel2 = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId,
+        deviceId: 'STAGE7-ESP32-01',
+        boardType: 'ESP32',
+        firmwareVersion: '7.1.0',
+        voltageV: 230,
+        currentA: 0,
+      }),
+    });
+    assert.equal(tel2.status, 200);
+    const tel2Body = (await tel2.json()) as {
+      pendingCommands: Array<{ kind: string; payload: { url?: string } }>;
+    };
+    assert.ok(tel2Body.pendingCommands.some((c) => c.kind === 'OTA_CONFIG'));
+    assert.ok(
+      tel2Body.pendingCommands.some(
+        (c) => c.kind === 'OTA_UPDATE' && c.payload.url?.includes('v7.1.1')
+      )
+    );
+
+    // 4. Progress reporting marks job VERIFIED
+    const progRes = await fetch(`${baseUrl}/api/ota/devices/STAGE7-ESP32-01/progress`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jobId: deployBody.job.jobId,
+        status: 'VERIFIED',
+        progressPct: 100,
+        firmwareVersion: '7.1.1',
+      }),
+    });
+    assert.equal(progRes.status, 200);
+    const progBody = (await progRes.json()) as { job: { status: string; progressPct: number } };
+    assert.equal(progBody.job.status, 'VERIFIED');
+    assert.equal(progBody.job.progressPct, 100);
+  });
+
+  it('forgets saved ESP Wi-Fi router credentials and queues FORGET_WIFI reboot command', async () => {
+    const sysRes = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ name: 'Forget WiFi Block', tankCount: 1 }),
+    });
+    assert.equal(sysRes.status, 201);
+    const sysId = ((await sysRes.json()) as { system: { systemId: string } }).system.systemId;
+
+    // Simulate ESP checking in on LAN Wi-Fi router
+    const tel1 = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId: sysId,
+        deviceId: 'STAGE7-TEST-WF',
+        boardType: 'ESP32',
+        firmwareVersion: '7.1.1',
+        ipAddress: '192.168.0.199',
+        wifiSsid: 'OldRouter_WiFi',
+        voltageV: 230,
+        currentA: 0,
+      }),
+    });
+    assert.equal(tel1.status, 200);
+
+    // Find device pairingCode from /api/hardware/discovered
+    const discRes = await fetch(`${baseUrl}/api/hardware/discovered`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(discRes.status, 200);
+    const discBody = (await discRes.json()) as {
+      devices: Array<{ deviceId: string; pairingCode: string; wifiSsid?: string }>;
+    };
+    const dev = discBody.devices.find((d) => d.deviceId === 'STAGE7-TEST-WF');
+    assert.ok(dev);
+    assert.equal(dev.wifiSsid, 'OldRouter_WiFi');
+
+    // Trigger Forget Wi-Fi
+    const forgetRes = await fetch(
+      `${baseUrl}/api/hardware/devices/${encodeURIComponent(dev.pairingCode)}/forget-wifi`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }
+    );
+    assert.equal(forgetRes.status, 200);
+    const forgetBody = (await forgetRes.json()) as {
+      ok: boolean;
+      queuedForSystemId: string | null;
+      device: { wifiSsid?: string; ipAddress?: string; connectionMode?: string };
+    };
+    assert.equal(forgetBody.ok, true);
+    assert.equal(forgetBody.queuedForSystemId, sysId);
+    assert.equal(forgetBody.device.wifiSsid, undefined);
+    assert.equal(forgetBody.device.ipAddress, undefined);
+    assert.equal(forgetBody.device.connectionMode, 'AP');
+
+    // Verify telemetry poll delivers FORGET_WIFI command to ESP
+    const tel2 = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId: sysId,
+        deviceId: 'STAGE7-TEST-WF',
+        voltageV: 230,
+        currentA: 0,
+      }),
+    });
+    assert.equal(tel2.status, 200);
+    const tel2Body = (await tel2.json()) as {
+      pendingCommands: Array<{ kind: string; payload: { reason?: string } }>;
+    };
+    assert.ok(
+      tel2Body.pendingCommands.some(
+        (c) => c.kind === 'FORGET_WIFI' && c.payload.reason === 'USER_FORGET_WIFI'
+      )
+    );
+  });
+
+  it('marks ESP remoteControllable with hardware display name only when actively polling for control', async () => {
+    // 1. Offline / announced-only device must report remoteControllable: false
+    const annRes = await fetch(`${baseUrl}/api/hardware/announce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: 'STAGE7-OFFLINE-NODE',
+        pairingCode: 'GSV-OFF1',
+        apSsid: 'KVIP-VARMAN-OFF1',
+        boardType: 'ESP32',
+        ipAddress: '192.168.0.190',
+      }),
+    });
+    assert.equal(annRes.status, 201);
+
+    const discBefore = await fetch(`${baseUrl}/api/hardware/discovered`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(discBefore.status, 200);
+    const beforeBody = (await discBefore.json()) as {
+      devices: Array<{ deviceId: string; deviceName?: string; remoteControllable?: boolean }>;
+    };
+    const offlineDev = beforeBody.devices.find((d) => d.deviceId === 'STAGE7-OFFLINE-NODE');
+    assert.ok(offlineDev);
+    assert.equal(offlineDev.remoteControllable, false);
+    assert.equal(offlineDev.deviceName, 'KVIP ESP32 (KVIP-VARMAN-OFF1)');
+
+    // 2. Device actively sending telemetry becomes remoteControllable: true with KVIP device name
+    const telRes = await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId,
+        deviceId: 'STAGE7-LIVE-KVIP',
+        deviceName: 'KVIP ESP32 (KVIP-VARMAN-1B70)',
+        apSsid: 'KVIP-VARMAN-1B70',
+        boardType: 'ESP32',
+        firmwareVersion: '7.1.1',
+        ipAddress: '192.168.0.173',
+        wifiSsid: 'GSV_Electrical_Enterprises',
+        voltageV: 230,
+        currentA: 0,
+      }),
+    });
+    assert.equal(telRes.status, 200);
+
+    const discAfter = await fetch(`${baseUrl}/api/hardware/discovered`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(discAfter.status, 200);
+    const afterBody = (await discAfter.json()) as {
+      devices: Array<{ deviceId: string; deviceName?: string; remoteControllable?: boolean }>;
+    };
+    const liveDev = afterBody.devices.find((d) => d.deviceId === 'STAGE7-LIVE-KVIP');
+    assert.ok(liveDev);
+    assert.equal(liveDev.remoteControllable, true);
+    assert.equal(liveDev.deviceName, 'KVIP ESP32 (KVIP-VARMAN-1B70)');
+  });
+
+  it('syncs sanitized workspace snapshot to VCS collection and executes remote cloud commands', async () => {
+    const records: Array<{ id: string; recordKey: string | null; payloadJson: string; createdAt: string }> = [];
+    let nextRec = 1;
+    const mockVcs = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(Buffer.from(c)));
+      req.on('end', () => {
+        const bodyStr = Buffer.concat(chunks).toString('utf8');
+        const url = req.url ?? '/';
+        const method = req.method ?? 'GET';
+        if (method === 'GET' && url === '/sites/motorops/data/motorops-data') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, data: records }));
+          return;
+        }
+        if (method === 'POST' && url === '/sites/motorops/data/motorops-data') {
+          const parsed = JSON.parse(bodyStr) as { recordKey?: string; payloadJson: string };
+          const rec = {
+            id: `rec-${nextRec++}`,
+            recordKey: parsed.recordKey ?? null,
+            payloadJson: parsed.payloadJson,
+            createdAt: new Date().toISOString(),
+          };
+          records.push(rec);
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, data: rec }));
+          return;
+        }
+        if (method === 'PUT' && url.startsWith('/api/v1/records/')) {
+          const id = url.split('/').pop();
+          const rec = records.find((r) => r.id === id);
+          if (!rec) {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          const parsed = JSON.parse(bodyStr) as { payloadJson: string };
+          rec.payloadJson = parsed.payloadJson;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, data: rec }));
+          return;
+        }
+        if (method === 'DELETE' && url.startsWith('/api/v1/records/')) {
+          const id = url.split('/').pop();
+          const idx = records.findIndex((r) => r.id === id);
+          if (idx >= 0) records.splice(idx, 1);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, deleted: true }));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+    });
+
+    const cfgPath = path.join(os.tmpdir(), `vcs-cfg-test-${Date.now()}.json`);
+    fs.writeFileSync(cfgPath, JSON.stringify({ accessToken: 'test-token', refreshToken: 'test-ref' }), 'utf8');
+    await new Promise<void>((resolve) => mockVcs.listen(0, '127.0.0.1', () => resolve()));
+
+    try {
+      const addr = mockVcs.address();
+      assert.ok(addr && typeof addr === 'object');
+      const dispatched: Array<{ systemId: string; kind: string }> = [];
+      let mutated = 0;
+
+      const vcsSync = new VcsCloudSyncService(store, {
+        vcsBaseUrl: `http://127.0.0.1:${addr.port}`,
+        configFile: cfgPath,
+        onHardwareCommand: (sysId, cmd) => dispatched.push({ systemId: sysId, kind: cmd.kind }),
+        onStateMutated: () => {
+          mutated += 1;
+        },
+      });
+
+      const ok = await vcsSync.syncWorkspaceNow();
+      assert.equal(ok, true);
+      assert.equal(records.length, 1);
+      assert.equal(records[0].recordKey, 'workspace_snapshot');
+      const snap = JSON.parse(records[0].payloadJson) as Record<string, unknown>;
+      assert.ok(snap.scadaSystems);
+      assert.equal('users' in snap, false);
+      assert.equal('authSecret' in snap, false);
+
+      // Push a remote PUMP RUNNING command from hosted UI and ensure pollRemoteCommands executes & deletes it
+      records.push({
+        id: 'rec-cmd-1',
+        recordKey: 'cmd_test_pump',
+        createdAt: new Date().toISOString(),
+        payloadJson: JSON.stringify({
+          id: 'cmd_test_pump',
+          kind: 'PUMP',
+          systemId,
+          payload: { state: 'RUNNING' },
+          operatorId: 'Remote User',
+          userTier: 'Admin',
+          createdAt: new Date().toISOString(),
+        }),
+      });
+
+      const processedCount = await vcsSync.pollRemoteCommands();
+      assert.equal(processedCount, 1);
+      assert.equal(mutated, 1);
+      assert.ok(dispatched.some((d) => d.systemId === systemId && d.kind === 'PUMP'));
+      assert.equal(store.db.scadaSystems[systemId].pumpState, 'RUNNING');
+      assert.equal(records.some((r) => r.recordKey === 'cmd_test_pump'), false);
+    } finally {
+      fs.rmSync(cfgPath, { force: true });
+      await new Promise<void>((resolve, reject) => mockVcs.close((e) => (e ? reject(e) : resolve())));
+    }
   });
 });

@@ -2,16 +2,22 @@ import type {
   ActivityItem,
   AlarmItem,
   AppSettings,
+  CustomTankFlowItem,
+  CustomTankFlowKind,
   EquipmentItem,
   NotificationItem,
   ProjectItem,
   ReportItem,
   ScadaSystemSnapshot,
+  TankFlowPlacement,
+  TankHydraulicModel,
   TelemetryTrendPoint,
   ValveEventLogEntry,
   ValveSchedulesConfig,
+  ValveState,
   WorkspaceFacility,
 } from '../types/domain';
+import { resolveTankModel } from '../utils/tankModels';
 
 export const DEMO_FACILITIES: WorkspaceFacility[] = [];
 
@@ -76,8 +82,22 @@ export function createEmptyBlockSystem(params: {
   systemId: string;
   blockName: string;
   controllerTag?: string;
+  tankCount?: 1 | 2 | 3;
+  tankModel?: TankHydraulicModel;
+  sourceName?: string;
+  reserveName?: string;
+  destName?: string;
   sourceCapacityLiters?: number;
+  reserveCapacityLiters?: number;
   destCapacityLiters?: number;
+  initialCustomValves?: Array<{
+    tag?: string;
+    label: string;
+    kind?: CustomTankFlowKind;
+    placement: TankFlowPlacement;
+    flowRateLpm?: number;
+    state?: ValveState;
+  }>;
 }): ScadaSystemSnapshot {
   const cleanName = params.blockName.trim();
   const shortCode =
@@ -85,15 +105,46 @@ export function createEmptyBlockSystem(params: {
       .replace(/[^a-zA-Z0-9]/g, '')
       .slice(0, 3)
       .toUpperCase() || 'BLK';
+  const tankCount: 1 | 2 | 3 =
+    params.tankCount === 1 || params.tankCount === 3 ? params.tankCount : 2;
+  const tankModel = resolveTankModel(tankCount, params.tankModel);
   const srcCap = Math.max(500, Number(params.sourceCapacityLiters) || 25000);
+  const resCap = Math.max(500, Number(params.reserveCapacityLiters) || 15000);
   const dstCap = Math.max(500, Number(params.destCapacityLiters) || 20000);
-  const srcTag = `${shortCode}-SUMP`;
-  const dstTag = `${shortCode}-ROOF`;
+  const srcLabel = params.sourceName?.trim() || `${cleanName} Tank 1`;
+  const resLabel = params.reserveName?.trim() || `${cleanName} Tank 2`;
+  const dstLabel =
+    params.destName?.trim() ||
+    `${cleanName} Tank ${tankCount === 1 ? '1' : tankCount === 3 ? '3' : '2'}`;
+  const srcTag = `${shortCode}-T1`;
+  const resTag = `${shortCode}-T2`;
+  const dstTag = `${shortCode}-T${tankCount === 1 ? '1' : tankCount === 3 ? '3' : '2'}`;
+  const modeLabel =
+    tankCount === 1 ? '1 Tank' : tankCount === 3 ? '3 Tanks' : '2 Tanks';
+  const nowIso = new Date().toISOString();
+  const customValves: CustomTankFlowItem[] = (params.initialCustomValves ?? [])
+    .filter((v) => v.label?.trim())
+    .map((v, idx) => {
+      const kind: CustomTankFlowKind = v.kind ?? 'VALVE_AND_FLOW';
+      const prefix = kind === 'FLOW_LINE' ? 'FLW' : 'VLV';
+      return {
+        id: `CVLV-${shortCode}-${104 + idx}`,
+        tag: (v.tag?.trim() || `${prefix}-${104 + idx}`).toUpperCase(),
+        label: v.label.trim(),
+        kind,
+        placement: v.placement,
+        state: v.state === 'BLOCKED' ? 'BLOCKED' : 'OPEN',
+        flowRateLpm: Math.max(0, Number(v.flowRateLpm) || 15),
+        createdAt: nowIso,
+      };
+    });
 
   return {
     systemId: params.systemId,
     blockCode: cleanName,
-    systemName: `${cleanName} · Dual Tanks`,
+    systemName: `${cleanName} · ${modeLabel}`,
+    tankCount,
+    tankModel,
     equipmentId: params.systemId,
     facilityName: cleanName,
     operatingMode: 'AUTO',
@@ -127,8 +178,8 @@ export function createEmptyBlockSystem(params: {
     sourceTank: {
       id: srcTag,
       tag: srcTag,
-      name: `${cleanName} Ground Tank`,
-      role: `Ground Sump Tank (${srcCap.toLocaleString()} L)`,
+      name: srcLabel,
+      role: `${srcLabel} (${srcCap.toLocaleString()} L)`,
       levelPercent: 0,
       capacityLiters: srcCap,
       sensorTag: `LT-${shortCode}1`,
@@ -140,16 +191,34 @@ export function createEmptyBlockSystem(params: {
     destinationTank: {
       id: dstTag,
       tag: dstTag,
-      name: `${cleanName} Roof Tank`,
-      role: `Roof Overhead Tank (${dstCap.toLocaleString()} L)`,
+      name: dstLabel,
+      role: `${dstLabel} (${dstCap.toLocaleString()} L)`,
       levelPercent: 0,
       capacityLiters: dstCap,
-      sensorTag: `LT-${shortCode}2`,
+      sensorTag: `LT-${shortCode}${tankCount === 1 ? '1' : tankCount === 3 ? '3' : '2'}`,
       sensorStatus: 'Nominal',
       lowThreshold: 30,
       highThreshold: 85,
       floorUsers: [],
     },
+    ...(tankCount === 3
+      ? {
+          reserveTank: {
+            id: resTag,
+            tag: resTag,
+            name: resLabel,
+            role: `${resLabel} (${resCap.toLocaleString()} L)`,
+            levelPercent: 0,
+            capacityLiters: resCap,
+            sensorTag: `LT-${shortCode}2`,
+            sensorStatus: 'Nominal' as const,
+            lowThreshold: 25,
+            highThreshold: 90,
+            floorUsers: [],
+          },
+        }
+      : {}),
+    customValves,
     autoControl: {
       destLowStartPct: 35,
       destHighStopPct: 85,

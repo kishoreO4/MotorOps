@@ -54,8 +54,13 @@ class SupabaseDatabaseAdapter(DatabaseAdapter):
         )
         res.raise_for_status()
 
-    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
-        rows = self._get("users", {"username": f"eq.{username.strip()}", "limit": "1"})
+    def get_user_by_username(
+        self, username: str, user_tier: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        params: Dict[str, str] = {"username": f"eq.{username.strip()}", "limit": "1"}
+        if user_tier:
+            params["user_tier"] = f"eq.{user_tier}"
+        rows = self._get("users", params)
         return rows[0] if rows else None
 
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:

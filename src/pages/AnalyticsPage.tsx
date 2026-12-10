@@ -149,7 +149,7 @@ export const AnalyticsPage: React.FC = () => {
       />
 
       {/* Calculated Complex KPIs */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-3 sm:p-4">
           <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
             <span className="flex items-center gap-1 font-medium">
@@ -282,18 +282,31 @@ export const AnalyticsPage: React.FC = () => {
         <section className="rounded-lg border border-[#D4E2CF] bg-white p-5 lg:col-span-6">
           <div className="gsv-section-head -mx-5 -mt-5 mb-4 rounded-t-[7px] px-5 py-3.5">
             <h2 className="gsv-heading">
-              Water Consumption Across 5 Blocks (Liters)
+              Water Consumption Across {blocks.length} {blocks.length === 1 ? 'Block' : 'Blocks'} (Liters)
             </h2>
             <p className="text-[11px] text-[#5E6D66]">
-              Actual sum of the 5 houses inside each block
+              Sum of connected house consumption inside each block
             </p>
           </div>
           <div className="h-[240px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={blockComparisonData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EEF2EE" />
-                <XAxis dataKey="block" tick={{ fontSize: 11, fill: '#55625C' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#55625C' }} />
+              <BarChart
+                data={blockComparisonData}
+                margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                barCategoryGap="28%"
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#EEF2EE" vertical={false} />
+                <XAxis
+                  dataKey="block"
+                  tick={{ fontSize: 11, fill: '#55625C' }}
+                  axisLine={{ stroke: '#E3E9E4' }}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#55625C' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#FFFFFF',
@@ -302,7 +315,13 @@ export const AnalyticsPage: React.FC = () => {
                     fontSize: 12,
                   }}
                 />
-                <Bar dataKey="consumedL" name="Total Consumed (L)" fill="#4E9B2A" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="consumedL"
+                  name="Total Consumed (L)"
+                  fill="#4E9B2A"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={64}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -314,48 +333,68 @@ export const AnalyticsPage: React.FC = () => {
               {activeBlock.blockCode} Block · House Consumption Breakdown
             </h2>
             <p className="text-[11px] text-[#5E6D66]">
-              Comparing cumulative liters and short-window limit compliance per house
+              Comparing cumulative liters and assigned quota usage per house
             </p>
           </div>
-          <div className="space-y-3">
-            {activeBlock.destinationTank.floorUsers.map((house) => {
-              const barPct = Math.min(100, Math.round((house.dailyLiters / 1200) * 100));
-              return (
-                <div key={house.id} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-[#26343A]">
-                      {house.userName}{' '}
-                      <span className="font-mono text-[10.5px] text-[#74817B]">
-                        ({house.floorLabel})
-                      </span>
-                    </span>
-                    <span className="font-mono text-xs tabular-nums text-[#26343A]">
-                      {house.dailyLiters.toFixed(1)} L{' '}
-                      {house.cutoffActive ? (
-                        <span className="font-semibold text-[#C82820]">· CUTOFF</span>
-                      ) : house.assignedLimitLiters !== null ? (
-                        <span className="text-[#D1602D]">/ {house.assignedLimitLiters} L</span>
-                      ) : (
-                        <span className="text-[#74817B]">· {house.flowRateLpm.toFixed(1)} L/m</span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#EEF2EE]">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        house.cutoffActive
-                          ? 'bg-[#C82820]'
-                          : house.assignedLimitLiters !== null
-                            ? 'bg-[#D1602D]'
-                            : 'bg-[#4E9B2A]'
-                      }`}
-                      style={{ width: `${barPct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          {activeBlock.destinationTank.floorUsers.length === 0 ? (
+            <div className="rounded-md border border-dashed border-[#D4E2CF] bg-[#FAFBF9] px-4 py-6 text-center text-xs text-[#74817B]">
+              No houses connected to {activeBlock.blockCode} Block yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {(() => {
+                const maxHouseDaily = Math.max(
+                  ...activeBlock.destinationTank.floorUsers.map((h) => h.dailyLiters),
+                  100
+                );
+                return activeBlock.destinationTank.floorUsers.map((house) => {
+                  const denom =
+                    house.assignedLimitLiters !== null && house.assignedLimitLiters > 0
+                      ? house.assignedLimitLiters
+                      : Math.max(house.shortWindowLimitLiters || 0, maxHouseDaily, 100);
+                  const barPct = Math.min(100, Math.max(0, Math.round((house.dailyLiters / denom) * 100)));
+                  return (
+                    <div key={house.id} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate font-medium text-[#26343A]">
+                          {house.userName}
+                          {house.floorLabel ? (
+                            <span className="ml-1 font-mono text-[10.5px] text-[#74817B]">
+                              ({house.floorLabel})
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="shrink-0 font-mono text-xs tabular-nums text-[#26343A]">
+                          {house.dailyLiters.toFixed(1)} L{' '}
+                          {house.cutoffActive ? (
+                            <span className="font-semibold text-[#C82820]">· CUTOFF</span>
+                          ) : house.assignedLimitLiters !== null ? (
+                            <span className="text-[#D1602D]">
+                              / {house.assignedLimitLiters} L ({barPct}%)
+                            </span>
+                          ) : (
+                            <span className="text-[#74817B]">· {house.flowRateLpm.toFixed(1)} L/m</span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EEF2EE]">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            house.cutoffActive
+                              ? 'bg-[#C82820]'
+                              : house.assignedLimitLiters !== null
+                                ? 'bg-[#D1602D]'
+                                : 'bg-[#4E9B2A]'
+                          }`}
+                          style={{ width: `${barPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          )}
         </section>
       </div>
     </div>

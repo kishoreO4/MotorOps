@@ -10,7 +10,6 @@ import {
   Clock,
   Cpu,
   Droplets,
-  Globe,
   Home,
   LogOut,
   Palette,
@@ -35,6 +34,7 @@ interface NavItem {
   to: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  iconClassName?: string;
   badgeCount?: number;
   sectionKey?: AppSectionKey;
   children?: Omit<NavItem, 'children'>[];
@@ -66,10 +66,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   const [facilityMenuOpen, setFacilityMenuOpen] = useState(false);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
-  const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({
+  const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(() => ({
     '/': true,
-    '/settings': false,
-  });
+    '/settings':
+      location.pathname === '/settings' ||
+      location.pathname === '/mod' ||
+      location.pathname === '/service-personnel',
+  }));
   const activeFacility = facilities.find((f) => f.id === selectedSystemId) ?? facilities[0] ?? null;
 
   const activeAlarmCount = alarms.filter((a) => a.status === 'Active').length;
@@ -94,15 +97,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           icon: Home,
           children: [
             { to: '/water-usage', label: 'Water Usage & Limits', icon: Droplets, sectionKey: 'waterUsage' },
-            { to: '/schedules', label: 'Scheduled Valves', icon: Clock, sectionKey: 'schedules' },
-            { to: '/equipment', label: 'Equipment & Nodes', icon: Cpu, sectionKey: 'equipment' },
+            { to: '/schedules', label: 'Schedules & Timers', icon: Clock, sectionKey: 'schedules' },
+            { to: '/equipment', label: 'Pumps & Devices', icon: Cpu, sectionKey: 'equipment' },
           ],
         },
         { to: '/pair-device', label: 'Add / Pair Device', icon: Wifi, sectionKey: 'pairDevice' },
       ],
     },
     {
-      title: 'SCADA & Telemetry',
+      title: 'Monitoring & Control',
       items: [
         { to: '/operations', label: 'Live Operations', icon: Activity },
         { to: '/energy', label: 'Energy Monitor', icon: Zap, sectionKey: 'energy' },
@@ -111,7 +114,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       ],
     },
     {
-      title: 'Setting',
+      title: 'Settings',
       items: [
         {
           to: '/settings',
@@ -121,17 +124,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             { to: '/settings?tab=Profile', label: 'Profile', icon: User },
             { to: '/settings?tab=General', label: 'General', icon: Sliders },
             { to: '/settings?tab=Appearance', label: 'Appearance', icon: Palette },
-            { to: '/settings?tab=Equipment', label: 'Equipment', icon: Wrench },
+            { to: '/settings?tab=Equipment', label: 'Devices', icon: Wrench },
             { to: '/settings?tab=Notifications', label: 'Notifications', icon: Bell },
-            { to: '/settings?tab=Integrations', label: 'Integrations', icon: Globe },
+            {
+              to: '/mod',
+              label: 'Service Personnel',
+              icon: ShieldAlert,
+              iconClassName: 'text-[#D1602D]',
+            },
           ],
         },
-      ],
-    },
-    {
-      title: 'Mod',
-      items: [
-        { to: '/mod', label: 'Mod', icon: ShieldAlert },
       ],
     },
   ];
@@ -164,8 +166,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
         {/* Enlarged Top brand + collapse control */}
         <div
-          className={`flex min-h-[78px] items-center border-b border-[#A9CD9C] bg-gradient-to-r from-white via-[#EFF8EA] to-[#D8EED0] px-3.5 py-2.5 ${
-            collapsed ? 'justify-center' : 'justify-between'
+          className={`flex min-h-[78px] items-center border-b border-[#A9CD9C] bg-gradient-to-r from-white via-[#EFF8EA] to-[#D8EED0] py-2.5 ${
+            collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
           }`}
         >
           <BrandMark collapsed={collapsed} />
@@ -334,7 +336,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                               if (isMobile) onCloseMobile();
                             }}
                             title={collapsed ? item.label : undefined}
-                            className="flex flex-1 items-center gap-2.5 min-w-0"
+                            className={
+                              collapsed
+                                ? 'flex w-full items-center justify-center'
+                                : 'flex flex-1 items-center gap-2.5 min-w-0'
+                            }
                           >
                             <Icon
                               className={`h-4 w-4 shrink-0 ${
@@ -397,9 +403,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                                     >
                                       <ChildIcon
                                         className={`h-3.5 w-3.5 shrink-0 ${
-                                          activeChild
-                                            ? 'text-[#3C7B1F]'
-                                            : 'text-[#6B7872] group-hover:text-[#26343A]'
+                                          child.iconClassName
+                                            ? child.iconClassName
+                                            : activeChild
+                                              ? 'text-[#3C7B1F]'
+                                              : 'text-[#6B7872] group-hover:text-[#26343A]'
                                         }`}
                                       />
                                       <span className="truncate">{child.label}</span>
@@ -433,7 +441,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                     >
                       {({ isActive }) => (
                         <>
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={
+                              collapsed
+                                ? 'flex items-center justify-center'
+                                : 'flex items-center gap-2.5 min-w-0'
+                            }
+                          >
                             <Icon
                               className={`h-4 w-4 shrink-0 ${
                                 isActive
@@ -480,23 +494,29 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         {/* Bottom User Profile */}
         <div className="border-t border-[#A9CD9C] bg-gradient-to-r from-[#EBF6E6] to-[#DCEDD5] p-2.5">
           <div
-            className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 ${
-              collapsed ? 'justify-center' : ''
-            }`}
+            className={
+              collapsed
+                ? 'flex items-center justify-center py-1'
+                : 'flex items-center justify-between gap-2 rounded-md px-1.5 py-1'
+            }
             title={
               collapsed
                 ? `${currentUser?.operatorId ?? 'OP'} · ${currentUser?.role ?? 'Operator'}`
                 : undefined
             }
           >
-            <div className="flex min-w-0 items-center gap-2.5">
+            <div
+              className={
+                collapsed ? 'flex items-center justify-center' : 'flex min-w-0 items-center gap-2.5'
+              }
+            >
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#26343A] font-mono text-[10px] font-semibold text-white">
                 {initials}
               </div>
               {!collapsed && (
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold text-[#26343A]">
-                    {currentUser?.username ?? 'Apartment User'}
+                    {currentUser?.operatorId || currentUser?.username || 'Apartment User'}
                   </p>
                   <p className="truncate text-[10.5px] text-[#74817B]">
                     {userTier === 'Admin' ? 'Admin / Manager' : 'Normal User'}

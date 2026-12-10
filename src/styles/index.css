@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
   /* GSV Electrical Enterprises Light Theme — Primary Green, Minor Orange & Red */
   --color-brand-green: #4E9B2A;
@@ -25,7 +25,7 @@
   html,
   body {
     font-family: var(--font-sans);
-    background: linear-gradient(145deg, #E1F2D8 0%, #CAE6BE 48%, #B0D8A3 100%);
+    background: linear-gradient(145deg, #B5D2AA 0%, #9CC18E 48%, #82AE74 100%);
     background-attachment: fixed;
     color: #16241B;
     min-height: 100%;
@@ -55,36 +55,45 @@ select.gsv-select::picker-icon {
 }
 
 .gsv-bg-gradient {
-  background: linear-gradient(145deg, #E1F2D8 0%, #CAE6BE 48%, #B0D8A3 100%);
+  background: linear-gradient(145deg, #B5D2AA 0%, #9CC18E 48%, #82AE74 100%);
 }
 
 .gsv-surface-gradient {
-  background: linear-gradient(180deg, #FFFFFF 0%, #F1F9ED 100%);
+  background: linear-gradient(180deg, #F4F8F2 0%, #E4F1DF 100%);
 }
 
 .gsv-section-head {
-  border-bottom: 2px solid #96C983;
-  border-left: 5px solid #2D6E15;
-  background: linear-gradient(90deg, #C7E6BA 0%, #DEF2D6 52%, #F3FAF0 100%);
+  border-bottom: 2px solid #7EB86A;
+  border-left: 5px solid #22580E;
+  background: linear-gradient(90deg, #AFD6A0 0%, #C7E5BC 54%, #E1F0DB 100%);
+}
+
+.motorops-main-area section.bg-white,
+.motorops-main-area article.bg-white,
+.motorops-main-area .bg-white.rounded-lg,
+.motorops-main-area .bg-white.rounded-xl {
+  background-color: #F2F7F0;
 }
 
 .gsv-heading {
   font-size: 0.96rem;
   font-weight: 800;
   letter-spacing: -0.015em;
-  color: #12270E;
+  color: #10240C;
 }
 
-.tabular-nums {
+.tabular-nums,
+.font-mono {
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 
 /* Subtle engineering grid for SCADA canvas */
 .scada-grid-bg {
-  background-color: #FAFBF9;
+  background-color: #EEF4EC;
   background-image:
-    linear-gradient(to right, #ECF1EC 1px, transparent 1px),
-    linear-gradient(to bottom, #ECF1EC 1px, transparent 1px);
+    linear-gradient(to right, #DCE7DA 1px, transparent 1px),
+    linear-gradient(to bottom, #DCE7DA 1px, transparent 1px);
   background-size: 24px 24px;
 }
 

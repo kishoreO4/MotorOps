@@ -4,7 +4,6 @@ import { Activity, ArrowLeft } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DemoModeBanner } from '../components/ui/DemoModeBanner';
 
 export const EquipmentDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -38,8 +37,6 @@ export const EquipmentDetailPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <DemoModeBanner />
-
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E3E9E4] pb-4">
         <div>
           <Link
@@ -83,7 +80,7 @@ export const EquipmentDetailPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Simulated Metrics */}
+        {/* Live Hardware & Telemetry Snapshot */}
         <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 lg:col-span-7">
           <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
             <h2 className="gsv-heading">Live Telemetry Snapshot</h2>
@@ -91,7 +88,7 @@ export const EquipmentDetailPage: React.FC = () => {
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {item.simulatedMetrics.map((m) => (
+            {item.liveMetrics.map((m) => (
               <div
                 key={m.label}
                 className="rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-3"
@@ -158,7 +155,7 @@ export const EquipmentDetailPage: React.FC = () => {
         </div>
         {relatedAlarms.length === 0 ? (
           <div className="px-4 py-6 text-xs text-[#74817B]">
-            No alarms recorded for {item.id} in the current demo session.
+            No alarms recorded for {item.id}.
           </div>
         ) : (
           <div className="divide-y divide-[#EEF2EE]">

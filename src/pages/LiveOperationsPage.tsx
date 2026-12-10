@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
-  ArrowLeftRight,
   ArrowRight,
   Building2,
   Clock,
@@ -28,7 +27,9 @@ import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
+import type { StageOperationMode, WlcSubMode } from '../types/domain';
 import { AddBlockModal, AddHouseModal } from '../components/workspace/BlockHouseModals';
+import { EspPlcPanel } from '../components/workspace/EspPlcPanel';
 
 export const LiveOperationsPage: React.FC = () => {
   const {
@@ -39,13 +40,15 @@ export const LiveOperationsPage: React.FC = () => {
     deleteBlock,
     removeHouse,
     setValveState,
+    setCustomValveState,
+    controlPlcChannel,
     setPumpState,
     setOperatingMode,
     setFlowDirection,
     updateAutoControl,
     updateProtectionConfig,
     userTier,
-    resetDemoLevels,
+    zeroBlockReadings,
     valveLogs,
     clearValveLogs,
     alarms,
@@ -78,6 +81,12 @@ export const LiveOperationsPage: React.FC = () => {
     voltageLower: string;
     voltageUpper: string;
     currentUpper: string;
+    wlcSubMode: WlcSubMode;
+    operationMode: StageOperationMode;
+    dryRunDelaySec: string;
+    yieldingTimeMin: string;
+    preM3DelaySec: string;
+    postM3DelaySec: string;
     dirty: boolean;
   } | null>(null);
 
@@ -95,9 +104,9 @@ export const LiveOperationsPage: React.FC = () => {
     return (
       <div className="space-y-5">
         <PageHeader
-          eyebrow="Dual-Tank SCADA"
+          eyebrow="Pump & Tank Control"
           title="Live Operations"
-          subtitle="Interactive valves, motor relay, tank levels, and schedule control."
+          subtitle="Monitor tank levels, flow, valves, and motor timers."
           right={
             <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
               <Plus className="h-3.5 w-3.5" />
@@ -110,7 +119,7 @@ export const LiveOperationsPage: React.FC = () => {
           <Building2 className="mx-auto h-8 w-8 text-[#4E9B2A]" />
           <h2 className="mt-3 text-sm font-bold text-[#1E2B30]">No Blocks Configured Yet</h2>
           <p className="mx-auto mt-1 max-w-md text-xs text-[#66756F]">
-            All demo blocks, houses, and floors have been removed. Add a block to start configuring
+            No blocks, houses, or floors are configured yet. Add a block to start configuring
             dual tanks, valves, motor controls, and houses.
           </p>
           <div className="mt-4 flex justify-center">
@@ -222,6 +231,15 @@ export const LiveOperationsPage: React.FC = () => {
           voltageLower: String(activeScadaSystem.hardware?.protection.voltageLower ?? 180),
           voltageUpper: String(activeScadaSystem.hardware?.protection.voltageUpper ?? 250),
           currentUpper: String(activeScadaSystem.hardware?.protection.currentUpper ?? 15),
+          wlcSubMode:
+            activeScadaSystem.autoControl.wlcSubMode ??
+            activeScadaSystem.hardware?.wlcSubMode ??
+            'ULTRASONIC',
+          operationMode: activeScadaSystem.autoControl.operationMode ?? 'NORMAL',
+          dryRunDelaySec: String(activeScadaSystem.autoControl.dryRunDelaySec ?? 13),
+          yieldingTimeMin: String(activeScadaSystem.autoControl.yieldingTimeMin ?? 40),
+          preM3DelaySec: String(activeScadaSystem.autoControl.preM3DelaySec ?? 10),
+          postM3DelaySec: String(activeScadaSystem.autoControl.postM3DelaySec ?? 3),
           dirty: false,
         };
 
@@ -236,6 +254,10 @@ export const LiveOperationsPage: React.FC = () => {
     const vLow = Number(draftValues.voltageLower);
     const vHigh = Number(draftValues.voltageUpper);
     const iMax = Number(draftValues.currentUpper);
+    const dryDelaySec = Number(draftValues.dryRunDelaySec);
+    const yieldMin = Number(draftValues.yieldingTimeMin);
+    const preM3Sec = Number(draftValues.preM3DelaySec);
+    const postM3Sec = Number(draftValues.postM3DelaySec);
 
     if (
       !Number.isFinite(startPct) ||
@@ -267,6 +289,14 @@ export const LiveOperationsPage: React.FC = () => {
       setControlFormError('I Max (A) must be greater than 0.');
       return;
     }
+    if (!Number.isFinite(dryDelaySec) || dryDelaySec < 3 || !Number.isFinite(yieldMin) || yieldMin < 1) {
+      setControlFormError('Dry-run delay must be ≥ 3s and cooldown must be ≥ 1 minute.');
+      return;
+    }
+    if (!Number.isFinite(preM3Sec) || preM3Sec < 0 || !Number.isFinite(postM3Sec) || postM3Sec < 0) {
+      setControlFormError('Starter M3 pre/post delays must be 0 seconds or higher.');
+      return;
+    }
 
     updateAutoControl(activeScadaSystem.systemId, {
       destLowStartPct: Math.round(startPct),
@@ -277,6 +307,13 @@ export const LiveOperationsPage: React.FC = () => {
       scheduleOnTime: draftValues.scheduleOnTime || '06:00',
       scheduleOffTime: draftValues.scheduleOffTime || '22:00',
       combineWlcWithTimers: draftValues.combineWlcWithTimers,
+      wlcSubMode: draftValues.wlcSubMode,
+      operationMode: draftValues.operationMode,
+      dryRunDelaySec: Math.round(dryDelaySec),
+      yieldingTimeMin: Math.round(yieldMin),
+      preM3DelaySec: Math.round(preM3Sec),
+      postM3DelaySec: Math.round(postM3Sec),
+      dualProbeEnabled: draftValues.operationMode === 'DUAL',
     });
 
     if (userTier === 'Admin') {
@@ -305,6 +342,15 @@ export const LiveOperationsPage: React.FC = () => {
       voltageLower: String(activeScadaSystem.hardware?.protection.voltageLower ?? 180),
       voltageUpper: String(activeScadaSystem.hardware?.protection.voltageUpper ?? 250),
       currentUpper: String(activeScadaSystem.hardware?.protection.currentUpper ?? 15),
+      wlcSubMode:
+        activeScadaSystem.autoControl.wlcSubMode ??
+        activeScadaSystem.hardware?.wlcSubMode ??
+        'ULTRASONIC',
+      operationMode: activeScadaSystem.autoControl.operationMode ?? 'NORMAL',
+      dryRunDelaySec: String(activeScadaSystem.autoControl.dryRunDelaySec ?? 13),
+      yieldingTimeMin: String(activeScadaSystem.autoControl.yieldingTimeMin ?? 40),
+      preM3DelaySec: String(activeScadaSystem.autoControl.preM3DelaySec ?? 10),
+      postM3DelaySec: String(activeScadaSystem.autoControl.postM3DelaySec ?? 3),
       dirty: false,
     });
   };
@@ -312,9 +358,9 @@ export const LiveOperationsPage: React.FC = () => {
   return (
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
-        eyebrow={`${activeScadaSystem.blockCode} · Dual-Tank SCADA`}
+        eyebrow={`${activeScadaSystem.blockCode} · Live Control`}
         title="Live Operations"
-        subtitle="Interactive valves, motor control, tank levels, and schedules."
+        subtitle="Monitor tank levels, flow, valves, and motor timers."
         infoTitle="Interactive Valves & Motor Control"
         infoText="Hover or click valves (VLV-101, VLV-102, VLV-103) and the pump motor on the schematic to toggle flow or switch operating modes."
         right={
@@ -481,7 +527,7 @@ export const LiveOperationsPage: React.FC = () => {
           <Badge tone={relatedAlarms.length > 0 ? 'orange' : 'green'} dot>
             {relatedAlarms.length > 0
               ? `${relatedAlarms.length} Active Alert`
-              : 'All Systems Nominal'}
+              : 'System Normal'}
           </Badge>
         </div>
 
@@ -531,20 +577,6 @@ export const LiveOperationsPage: React.FC = () => {
 
               <Button
                 size="sm"
-                variant="secondary"
-                onClick={() =>
-                  setFlowDirection(
-                    activeScadaSystem.systemId,
-                    activeScadaSystem.flowDirection === 'FORWARD' ? 'REVERSE' : 'FORWARD'
-                  )
-                }
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5 text-[#D1602D]" />
-                Flow: {activeScadaSystem.flowDirection}
-              </Button>
-
-              <Button
-                size="sm"
                 variant={activeScadaSystem.dischargeValveState === 'OPEN' ? 'secondary' : 'warning'}
                 onClick={() => handleValveToggle('discharge')}
               >
@@ -561,11 +593,11 @@ export const LiveOperationsPage: React.FC = () => {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => resetDemoLevels(activeScadaSystem.systemId)}
+            onClick={() => zeroBlockReadings(activeScadaSystem.systemId)}
             title="Clear tank levels and electrical counters to zero"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Zero Readings
+            Reset Counters
           </Button>
         </div>
       </div>
@@ -646,12 +678,69 @@ export const LiveOperationsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Live Connected Sensor Readings Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DCE5DA] bg-white px-3.5 py-2.5 text-xs shadow-[0_1px_2px_rgba(38,52,58,0.03)]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#74817B]">
+              Flow Sensor:
+            </span>
+            <span className="font-mono font-bold tabular-nums text-[#26343A]">
+              {(activeScadaSystem.hardware?.flowRateLpm ?? 0).toFixed(2)} L/m
+            </span>
+            <span className="font-mono text-[10.5px] text-[#55625C]">
+              ({activeScadaSystem.hardware?.flowPulses ?? 0} Hz ·{' '}
+              {(activeScadaSystem.hardware?.totalFlowLiters ?? 0).toFixed(1)} L total)
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#74817B]">
+              Ultrasonic:
+            </span>
+            <span className="font-mono font-bold tabular-nums text-[#26343A]">
+              {activeScadaSystem.destinationTank.levelPercent.toFixed(1)}%
+            </span>
+            {typeof activeScadaSystem.hardware?.ultrasonicDistanceCm === 'number' &&
+              activeScadaSystem.hardware.ultrasonicDistanceCm > 0 && (
+                <span className="font-mono text-[10.5px] text-[#55625C]">
+                  ({activeScadaSystem.hardware.ultrasonicDistanceCm.toFixed(1)} cm)
+                </span>
+              )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#74817B]">
+              Dual Probe:
+            </span>
+            <span
+              className={`font-mono font-semibold ${
+                activeScadaSystem.hardware?.dualProbeOk === false
+                  ? 'text-[#C82820]'
+                  : 'text-[#2D6E15]'
+              }`}
+            >
+              {activeScadaSystem.hardware?.dualProbeOk === false ? 'DRY' : 'WET'}
+            </span>
+          </div>
+        </div>
+        <Badge
+          tone={activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'green' : 'neutral'}
+          dot
+        >
+          {activeScadaSystem.dataSource === 'LIVE_HARDWARE'
+            ? 'Live Sensor Telemetry'
+            : 'Awaiting Hardware'}
+        </Badge>
+      </div>
+
       {/* Centerpiece Large-Scale Interactive SCADA Engineering Diagram */}
       <WaterSystemDiagram
         system={activeScadaSystem}
         reducedMotionOverride={settings.reducedMotionOverride}
         readOnlyControls={hidden.manualMotorControls}
         onToggleValve={handleValveToggle}
+        onToggleCustomValve={(valveId, nextState) =>
+          setCustomValveState(activeScadaSystem.systemId, valveId, nextState)
+        }
         onTogglePump={(nextState) => setPumpState(activeScadaSystem.systemId, nextState)}
         onToggleDirection={(nextDir) => setFlowDirection(activeScadaSystem.systemId, nextDir)}
         onAddHouse={!hidden.houseQuotaActions ? () => setAddHouseOpen(true) : undefined}
@@ -659,6 +748,15 @@ export const LiveOperationsPage: React.FC = () => {
           !hidden.houseQuotaActions
             ? (houseId) => void removeHouse(activeScadaSystem.systemId, houseId)
             : undefined
+        }
+      />
+
+      {/* Interactive ESP PLC Input & Output Control */}
+      <EspPlcPanel
+        system={activeScadaSystem}
+        disabled={hidden.manualMotorControls}
+        onControlChannel={(channelId, patch) =>
+          controlPlcChannel(activeScadaSystem.systemId, channelId, patch)
         }
       />
 
@@ -680,7 +778,7 @@ export const LiveOperationsPage: React.FC = () => {
             to="/energy"
             className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
           >
-            All 5 Blocks Energy <ArrowRight className="h-3.5 w-3.5" />
+            All Blocks Energy <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
@@ -814,8 +912,8 @@ export const LiveOperationsPage: React.FC = () => {
                 Pump Timing &amp; Control
               </h2>
               <InfoTip
-                title="Combined Timing Engine"
-                content="Combines valve states (VLV-101/102/103) with WLC level cutoffs, Cyclic run/rest timers, or Daily Schedules."
+                title="Automatic Timer Rules"
+                content="Combines valve states with auto level cutoffs, cyclic timers, or daily schedules."
               />
             </div>
             <Badge
@@ -830,7 +928,7 @@ export const LiveOperationsPage: React.FC = () => {
           <div className="grid grid-cols-3 gap-1.5 rounded-md border border-[#E3E9E4] bg-[#F6F8F6] p-1 sm:grid-cols-5">
             {(
               [
-                { id: 'WLC', label: 'WLC Auto' },
+                { id: 'WLC', label: 'Auto Level' },
                 { id: 'CYCLIC', label: 'Cyclic' },
                 { id: 'SEQUENTIAL', label: 'Sequential' },
                 { id: 'SCHEDULE', label: 'Schedule' },
@@ -892,7 +990,7 @@ export const LiveOperationsPage: React.FC = () => {
           <form onSubmit={handleSaveControlDraft} className="space-y-3">
             <div className="grid grid-cols-3 gap-2.5 text-xs">
               <div>
-                <label className="block text-[10.5px] text-[#74817B]">WLC Start (≤%)</label>
+                <label className="block text-[10.5px] text-[#74817B]">Auto Start (≤%)</label>
                 <input
                   type="number"
                   min={5}
@@ -909,7 +1007,7 @@ export const LiveOperationsPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-[10.5px] text-[#74817B]">WLC Stop (≥%)</label>
+                <label className="block text-[10.5px] text-[#74817B]">Auto Stop (≥%)</label>
                 <input
                   type="number"
                   min={10}
@@ -926,7 +1024,7 @@ export const LiveOperationsPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-[10.5px] text-[#74817B]">Dry Cutoff (%)</label>
+                <label className="block text-[10.5px] text-[#74817B]">Low Cutoff (%)</label>
                 <input
                   type="number"
                   min={0}
@@ -1027,8 +1125,121 @@ export const LiveOperationsPage: React.FC = () => {
                 }
                 className="accent-[#4E9B2A]"
               />
-              Combine WLC Tank Safety Cutoff with Cyclic &amp; Schedule Timers
+              Include low/full tank safety cutoff with timers
             </label>
+
+            {/* Stage 7 Sensor Source, Operation Stage & Dry-Run / Yielding Cooldown */}
+            <div className="space-y-2.5 rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-2.5">
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>Level / Flow Sensor</span>
+                  <select
+                    value={draftValues.wlcSubMode}
+                    onChange={(e) =>
+                      setControlDraft({
+                        ...draftValues,
+                        wlcSubMode: e.target.value as WlcSubMode,
+                        dirty: true,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  >
+                    <option value="ULTRASONIC">Ultrasonic</option>
+                    <option value="FLOAT">Float Switch</option>
+                    <option value="FLOW">Flow (YF-S201)</option>
+                  </select>
+                </label>
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>Starter Mode</span>
+                  <select
+                    value={draftValues.operationMode}
+                    onChange={(e) =>
+                      setControlDraft({
+                        ...draftValues,
+                        operationMode: e.target.value as StageOperationMode,
+                        dirty: true,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  >
+                    <option value="NORMAL">Normal</option>
+                    <option value="STARTER">Staged Starter (M3)</option>
+                    <option value="DUAL">Dual Tank Probe</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2 text-xs">
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>Dry Delay (s)</span>
+                  <input
+                    type="number"
+                    min={3}
+                    max={300}
+                    value={draftValues.dryRunDelaySec}
+                    onChange={(e) =>
+                      setControlDraft({
+                        ...draftValues,
+                        dryRunDelaySec: e.target.value,
+                        dirty: true,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A]"
+                  />
+                </label>
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>Cooldown (m)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={240}
+                    value={draftValues.yieldingTimeMin}
+                    onChange={(e) =>
+                      setControlDraft({
+                        ...draftValues,
+                        yieldingTimeMin: e.target.value,
+                        dirty: true,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A]"
+                  />
+                </label>
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>Pre M3 (s)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={draftValues.preM3DelaySec}
+                    onChange={(e) =>
+                      setControlDraft({
+                        ...draftValues,
+                        preM3DelaySec: e.target.value,
+                        dirty: true,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A]"
+                  />
+                </label>
+                <label className="text-[10.5px] text-[#74817B]">
+                  <span>Post M3 (s)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={draftValues.postM3DelaySec}
+                    onChange={(e) =>
+                      setControlDraft({
+                        ...draftValues,
+                        postM3DelaySec: e.target.value,
+                        dirty: true,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-white px-2 font-mono text-xs text-[#26343A]"
+                  />
+                </label>
+              </div>
+            </div>
 
             {/* Quick Valve Toggles & Hardware V/I Trip Limits */}
             <div className="space-y-3 border-t border-[#EEF2EE] pt-3">
@@ -1067,9 +1278,9 @@ export const LiveOperationsPage: React.FC = () => {
               <div className="space-y-2 rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold text-[#26343A]">
-                    Hardware Protection &amp; Relays
+                    Safety Limits &amp; Relays
                   </span>
-                  <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
                     <Badge
                       tone={
                         activeScadaSystem.hardware?.status === 'TRIP'
@@ -1081,6 +1292,24 @@ export const LiveOperationsPage: React.FC = () => {
                     >
                       {activeScadaSystem.hardware?.status ?? 'NORMAL'}
                     </Badge>
+                    {typeof activeScadaSystem.hardware?.flowRateLpm === 'number' && (
+                      <Badge tone="neutral">
+                        {activeScadaSystem.hardware.flowRateLpm.toFixed(1)} L/m
+                      </Badge>
+                    )}
+                    {activeScadaSystem.hardware?.dryRunTripped && (
+                      <Badge tone="red">DRY RUN</Badge>
+                    )}
+                    {activeScadaSystem.hardware?.yieldingActive && (
+                      <Badge tone="orange">
+                        COOLDOWN {Math.ceil((activeScadaSystem.hardware.yieldingRemainingSec ?? 0) / 60)}m
+                      </Badge>
+                    )}
+                    {typeof activeScadaSystem.hardware?.rtcOk === 'boolean' && (
+                      <Badge tone={activeScadaSystem.hardware.rtcOk ? 'green' : 'neutral'}>
+                        {activeScadaSystem.hardware.rtcOk ? 'RTC OK' : 'Soft Clock'}
+                      </Badge>
+                    )}
                     <span className="text-[#55625C]">
                       M1:{activeScadaSystem.hardware?.motorRelays.motor1On ? 'ON' : 'OFF'} · M2:
                       {activeScadaSystem.hardware?.motorRelays.motor2On ? 'ON' : 'OFF'} · M3:

@@ -7,8 +7,8 @@ import { useApp } from '../../app/AppContext';
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Home Overview',
   '/water-usage': 'Water Usage & Limits',
-  '/schedules': 'Scheduled Valves & WLC',
-  '/equipment': 'Equipment & Nodes',
+  '/schedules': 'Schedules & Timers',
+  '/equipment': 'Pumps & Devices',
   '/pair-device': 'Add / Pair Device',
   '/operations': 'Live Operations',
   '/energy': 'Energy Monitoring',
@@ -16,7 +16,8 @@ const ROUTE_TITLES: Record<string, string> = {
   '/alerts': 'Alerts & Warnings',
   '/reports': 'Reports',
   '/settings': 'Settings',
-  '/mod': 'Mod Console',
+  '/mod': 'Service Personnel',
+  '/service-personnel': 'Service Personnel',
 };
 
 interface TopbarProps {
@@ -34,10 +35,22 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
     markAllNotificationsRead,
     setCommandPaletteOpen,
     equipment,
+    emergencyShutdown,
   } = useApp();
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [shuttingDown, setShuttingDown] = useState(false);
+
+  const handleEmergencyShutdown = async () => {
+    if (shuttingDown) return;
+    setShuttingDown(true);
+    try {
+      await emergencyShutdown();
+    } finally {
+      setShuttingDown(false);
+    }
+  };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -51,7 +64,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
   pageTitle = pageTitle ?? 'Workspace';
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-[64px] items-center justify-between gap-2 border-b border-[#A9CD9C] border-t-[4px] border-t-[#367B1B] bg-gradient-to-r from-white via-[#F3FAF0] to-[#E2F2DB] px-3 pt-[env(safe-area-inset-top)] sm:min-h-[78px] sm:gap-4 sm:px-5">
+    <header className="sticky top-0 z-30 flex min-h-[64px] items-center justify-between gap-2 border-b border-[#93BD84] border-t-[4px] border-t-[#2B6415] bg-gradient-to-r from-[#E6F0E2] via-[#DAE9D4] to-[#CBE0C3] px-3 pt-[env(safe-area-inset-top)] sm:min-h-[78px] sm:gap-4 sm:px-5">
       {/* Left: mobile menu + breadcrumbs */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <button
@@ -97,8 +110,211 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
         </nav>
       </div>
 
-      {/* Right: global search trigger, notifications, profile */}
+      {/* Right: emergency mushroom stop (top-view station), global search trigger, notifications, profile */}
       <div className="flex shrink-0 items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => void handleEmergencyShutdown()}
+          disabled={shuttingDown}
+          aria-label="Emergency Shutdown"
+          title="Emergency Stop — press to immediately stop all pumps, close all valves, and turn off all relays"
+          className="group relative flex shrink-0 cursor-pointer items-center justify-center rounded-[14px] transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] focus-visible:ring-offset-2 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-75"
+        >
+          <svg
+            viewBox="0 0 100 100"
+            aria-hidden="true"
+            className="h-[54px] w-[54px] drop-shadow-[0_3px_5px_rgba(15,23,42,0.32)] sm:h-[64px] sm:w-[64px]"
+          >
+            <defs>
+              <linearGradient id="estop-box-yellow" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FDE047" />
+                <stop offset="45%" stopColor="#EAB308" />
+                <stop offset="100%" stopColor="#CA8A04" />
+              </linearGradient>
+              <radialGradient id="estop-disc-yellow" cx="42%" cy="38%" r="65%">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="55%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#D99B07" />
+              </radialGradient>
+              <radialGradient id="estop-mushroom-cap" cx="38%" cy="32%" r="68%">
+                <stop offset="0%" stopColor="#FCA5A5" />
+                <stop offset="20%" stopColor="#F87171" />
+                <stop offset="52%" stopColor="#EF4444" />
+                <stop offset="84%" stopColor="#DC2626" />
+                <stop offset="100%" stopColor="#991B1B" />
+              </radialGradient>
+              <path id="estop-top-legend" d="M 20.5,50 A 29.5,29.5 0 0,1 79.5,50" />
+              <path id="estop-bot-legend" d="M 13,50 A 37,37 0 0,0 87,50" />
+            </defs>
+
+            {/* Thicker dark outer housing frame (reduces yellow dominance) */}
+            <rect x="1.5" y="1.5" width="97" height="97" rx="15" fill="#1F2937" />
+            {/* Muted industrial yellow molded faceplate */}
+            <rect
+              x="6"
+              y="6"
+              width="88"
+              height="88"
+              rx="11.5"
+              fill="url(#estop-box-yellow)"
+              stroke="#A16207"
+              strokeWidth="1"
+            />
+            <rect
+              x="7.5"
+              y="7.5"
+              width="85"
+              height="85"
+              rx="10"
+              fill="none"
+              stroke="rgba(255,255,255,0.32)"
+              strokeWidth="0.7"
+            />
+
+            {/* 4 Black Phillips Corner Screws */}
+            {[
+              { x: 14, y: 14, rot: 12 },
+              { x: 86, y: 14, rot: -18 },
+              { x: 14, y: 86, rot: -10 },
+              { x: 86, y: 86, rot: 22 },
+            ].map((s, idx) => (
+              <g key={idx} transform={`translate(${s.x}, ${s.y})`}>
+                <circle r="5.0" fill="#854D0E" opacity="0.4" />
+                <circle r="4.1" fill="#1F2937" stroke="#030712" strokeWidth="0.7" />
+                <g transform={`rotate(${s.rot})`}>
+                  <rect x="-2.3" y="-0.65" width="4.6" height="1.3" rx="0.4" fill="#030712" />
+                  <rect x="-0.65" y="-2.3" width="1.3" height="4.6" rx="0.4" fill="#030712" />
+                </g>
+                <circle cx="-1.1" cy="-1.1" r="0.7" fill="rgba(255,255,255,0.2)" />
+              </g>
+            ))}
+
+            {/* Circular yellow EMERGENCY / STOP legend plate */}
+            <circle
+              cx="50"
+              cy="50"
+              r="38.5"
+              fill="url(#estop-disc-yellow)"
+              stroke="#A16207"
+              strokeWidth="0.9"
+            />
+            <circle
+              cx="50"
+              cy="50"
+              r="37.5"
+              fill="none"
+              stroke="rgba(255,255,255,0.3)"
+              strokeWidth="0.6"
+            />
+
+            {/* Curved EMERGENCY / STOP lettering */}
+            <text
+              fill="#111827"
+              fontSize="7.3"
+              fontWeight="900"
+              letterSpacing="0.85"
+              fontFamily="system-ui, -apple-system, sans-serif"
+            >
+              <textPath href="#estop-top-legend" startOffset="50%" textAnchor="middle">
+                EMERGENCY
+              </textPath>
+            </text>
+            <text
+              fill="#111827"
+              fontSize="7.6"
+              fontWeight="900"
+              letterSpacing="1.35"
+              fontFamily="system-ui, -apple-system, sans-serif"
+            >
+              <textPath href="#estop-bot-legend" startOffset="50%" textAnchor="middle">
+                STOP
+              </textPath>
+            </text>
+
+            {/* Dark stem shadow under enlarged raised mushroom head */}
+            <circle
+              cx="51.4"
+              cy="52.6"
+              r="27.8"
+              fill="rgba(17,24,39,0.52)"
+              className="transition-opacity duration-100 group-active:opacity-25"
+            />
+
+            {/* Enlarged Red Mushroom Head (depresses cleanly when pressed / shutting down) */}
+            <g
+              className={`transition-transform duration-100 group-hover:brightness-105 group-active:translate-x-[0.8px] group-active:translate-y-[1.8px] ${
+                shuttingDown ? 'translate-x-[0.8px] translate-y-[1.8px]' : ''
+              }`}
+            >
+              {/* Red cylindrical skirt / knurled grip rim */}
+              <circle cx="50" cy="50" r="26.8" fill="#B91C1C" stroke="#7F1D1D" strokeWidth="0.9" />
+              <circle
+                cx="50"
+                cy="50"
+                r="25.6"
+                fill="none"
+                stroke="#7F1D1D"
+                strokeWidth="2.8"
+                strokeDasharray="1.5 1.5"
+                opacity="0.78"
+              />
+
+              {/* Domed smooth top cap face */}
+              <circle
+                cx="50"
+                cy="50"
+                r="23.8"
+                fill="url(#estop-mushroom-cap)"
+                stroke="#F87171"
+                strokeOpacity="0.48"
+                strokeWidth="0.8"
+              />
+
+              {/* 3 Molded Circular Twist-Release Arrows on Cap */}
+              {[0, 120, 240].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50)`}>
+                  <path
+                    d="M 52.5,35.4 A 14.8,14.8 0 0,1 63.6,44.5"
+                    fill="none"
+                    stroke="#7F1D1D"
+                    strokeOpacity="0.58"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 52.5,34.9 A 14.8,14.8 0 0,1 63.6,44.0"
+                    fill="none"
+                    stroke="#FCA5A5"
+                    strokeOpacity="0.68"
+                    strokeWidth="1.3"
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points="65.2,46.6 60.6,44.4 64.4,41.6"
+                    fill="#991B1B"
+                    opacity="0.78"
+                  />
+                  <polygon
+                    points="64.8,46.0 60.8,44.0 64.0,41.7"
+                    fill="#FCA5A5"
+                    opacity="0.68"
+                  />
+                </g>
+              ))}
+
+              {/* Subtle glossy dome reflection */}
+              <ellipse
+                cx="42.5"
+                cy="40.5"
+                rx="9.5"
+                ry="4.4"
+                transform="rotate(-24 42.5 40.5)"
+                fill="rgba(255,255,255,0.24)"
+              />
+            </g>
+          </svg>
+        </button>
+
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
@@ -191,14 +407,14 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
             {currentUser?.avatarUrl ? (
               <img
                 src={currentUser.avatarUrl}
-                alt={currentUser.username}
+                alt={currentUser.operatorId || currentUser.username}
                 className="h-5 w-5 rounded-full object-cover border border-[#C8DFBD]"
               />
             ) : (
               <User className="h-3.5 w-3.5 text-[#55625C]" />
             )}
             <span className="hidden sm:inline">
-              {currentUser?.username ?? 'Apartment User'}
+              {currentUser?.operatorId || currentUser?.username || 'Apartment User'}
             </span>
           </button>
 
@@ -215,17 +431,17 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                   {currentUser?.avatarUrl ? (
                     <img
                       src={currentUser.avatarUrl}
-                      alt={currentUser.username}
+                      alt={currentUser.operatorId || currentUser.username}
                       className="h-8 w-8 shrink-0 rounded-full object-cover border border-[#C8DFBD]"
                     />
                   ) : (
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EAF4E4] text-xs font-bold text-[#2D6E15]">
-                      {(currentUser?.username ?? 'U').slice(0, 1).toUpperCase()}
+                      {(currentUser?.operatorId || currentUser?.username || 'U').slice(0, 1).toUpperCase()}
                     </div>
                   )}
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold text-[#26343A]">
-                      {currentUser?.username ?? 'Apartment User'}
+                      {currentUser?.operatorId || currentUser?.username || 'Apartment User'}
                     </p>
                     <p className="truncate text-[11px] text-[#74817B]">
                       {currentUser?.facilityAccess ?? 'Apartment Dual-Tank System'}

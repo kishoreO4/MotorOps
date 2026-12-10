@@ -14,8 +14,14 @@ import {
 } from './services/supabaseSync.js';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
 import { MultiCloudDispatcher } from './db/cloudAdapters.js';
-import { BOARD_PROFILES, resolveBoardProfile, validateBoardPins } from './hardware/boardProfiles.js';
+import {
+  BOARD_PROFILES,
+  buildBoardPinCatalog,
+  resolveBoardProfile,
+  validateBoardPins,
+} from './hardware/boardProfiles.js';
 import { OtaService } from './services/otaService.js';
+import { VcsCloudSyncService } from './services/vcsSyncService.js';
 import {
   FILTER_BY_DEVICE_PREFIX_ONLY,
   MOTOROPS_AP_PREFIX,
@@ -41,6 +47,7 @@ import type {
 
 interface AuthenticatedRequest extends Request<Record<string, string>> {
   authUser?: AuthUser;
+  modAdmin?: AuthUser;
 }
 
 const PORT = Number(process.env.PORT ?? 4000);
@@ -51,7 +58,7 @@ const HARDWARE_DEVICE_KEY = process.env.HARDWARE_DEVICE_KEY?.trim() ?? '';
 export function createMotorOpsServer(
   store: StateStore,
   wifiDriver: WifiDriver = new WindowsWifiDriver(),
-  options?: { otaDir?: string; cloudQueueFile?: string }
+  options?: { otaDir?: string; cloudQueueFile?: string; enableVcsSync?: boolean }
 ): {
   app: express.Express;
   server: http.Server;
@@ -71,8 +78,16 @@ export function createMotorOpsServer(
     scope: 'BLOCK' | 'HOUSE';
     realHardwareAp: boolean;
   } | null = null;
+  let vcsSync: VcsCloudSyncService | null = null;
   const app = express();
   const configuredOrigins = new Set(CORS_ORIGIN.split(',').map((s) => s.trim()));
+
+  app.use((req, res, next) => {
+    if (req.headers['access-control-request-private-network'] === 'true') {
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    }
+    next();
+  });
 
   app.use(
     cors({
@@ -81,6 +96,7 @@ export function createMotorOpsServer(
           !origin ||
           configuredOrigins.has('*') ||
           configuredOrigins.has(origin) ||
+          origin === 'https://vcs.gsvee.in' ||
           origin.startsWith('capacitor://') ||
           origin.startsWith('ionic://') ||
           origin.startsWith('app://') ||
@@ -125,6 +141,7 @@ export function createMotorOpsServer(
         })
       );
     }
+    vcsSync?.scheduleSync();
   }
 
   function sendHardwareCommand(systemId: string, command: unknown): void {
@@ -171,6 +188,8 @@ export function createMotorOpsServer(
           }
           uiClients.delete(ws);
           hardwareClients.set(msg.deviceId, ws);
+          store.touchDeviceControlHeartbeat(msg.deviceId, msg.deviceId);
+          broadcastState();
         } else if (msg.type === 'hardware:telemetry') {
           if (HARDWARE_DEVICE_KEY && msg.deviceKey !== HARDWARE_DEVICE_KEY) {
             return;
@@ -245,6 +264,7 @@ export function createMotorOpsServer(
       res.status(403).json({ error: 'Admin account required for Mod access.' });
       return;
     }
+    req.modAdmin = store.toPublicAuthUser(adminRec);
     next();
   }
 
@@ -284,6 +304,7 @@ export function createMotorOpsServer(
       hardwareMode: anyLive ? 'LIVE_HARDWARE' : 'CONFIGURED',
       connectedHardwareNodes: Array.from(hardwareClients.keys()),
       supabaseConfigured: isSupabaseConfigured(),
+      vcsSync: vcsSync ? vcsSync.getStatus() : { enabled: false },
       timestamp: new Date().toISOString(),
     });
   });
@@ -331,18 +352,22 @@ export function createMotorOpsServer(
       username?: string;
       operatorId?: string;
       password?: string;
+      userTier?: 'Admin' | 'User';
     };
     const lookupName = body.username ?? body.operatorId ?? '';
     if (!lookupName.trim() || !body.password) {
-      res.status(400).json({ error: 'Name and password are required.' });
+      res.status(400).json({ error: 'User ID and password are required.' });
       return;
     }
+    const requestedTier =
+      body.userTier === 'Admin' || body.userTier === 'User' ? body.userTier : undefined;
     const record = store.authenticateUser({
       username: lookupName,
       password: body.password,
+      userTier: requestedTier,
     });
     if (!record) {
-      res.status(401).json({ error: 'Invalid name or password.' });
+      res.status(401).json({ error: 'Invalid User ID or password.' });
       return;
     }
     const user = store.toPublicAuthUser(record);
@@ -384,8 +409,9 @@ export function createMotorOpsServer(
   });
 
   app.put('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res) => {
-    const body = req.body as { username?: string; avatarUrl?: string | null };
+    const body = req.body as { displayName?: string; username?: string; avatarUrl?: string | null };
     const result = store.updateUserProfile(req.authUser!.id!, {
+      displayName: body.displayName,
       username: body.username,
       avatarUrl: body.avatarUrl,
     });
@@ -404,6 +430,7 @@ export function createMotorOpsServer(
   app.get('/api/workspace', requireAuth, (req: AuthenticatedRequest, res) => {
     res.json({
       ...store.getScopedWorkspaceForUser(req.authUser!),
+      authUser: req.authUser,
       supabaseConfigured: isSupabaseConfigured(),
     });
   });
@@ -416,15 +443,52 @@ export function createMotorOpsServer(
       const body = req.body as {
         name?: string;
         controllerTag?: string;
+        tankCount?: 1 | 2 | 3;
+        tankModel?:
+          | 'ONE_VALVE_FILL'
+          | 'TWO_VALVE_ISOLATION'
+          | 'FILL_WITH_BYPASS'
+          | 'DUAL_TRANSFER'
+          | 'DUAL_SINGLE_VALVE'
+          | 'DUAL_BYPASS_FEED'
+          | 'TRIPLE_CASCADE'
+          | 'TRIPLE_DIRECT_SPLIT'
+          | 'TRIPLE_BYPASS_LOOP';
+        sourceName?: string;
+        reserveName?: string;
+        destName?: string;
         sourceCapacityLiters?: number;
+        reserveCapacityLiters?: number;
         destCapacityLiters?: number;
+        initialCustomValves?: Array<{
+          tag?: string;
+          label: string;
+          kind?: 'VALVE' | 'FLOW_LINE' | 'VALVE_AND_FLOW';
+          placement:
+            | 'SOURCE_INLET'
+            | 'SOURCE_DRAIN'
+            | 'TRANSFER_BYPASS'
+            | 'RESERVE_INLET'
+            | 'RESERVE_OUTLET'
+            | 'ROOF_INLET'
+            | 'ROOF_OUTLET';
+          flowRateLpm?: number;
+          state?: ValveState;
+        }>;
       };
       const result = store.createBlock(
         {
           name: body.name ?? '',
           controllerTag: body.controllerTag,
+          tankCount: body.tankCount,
+          tankModel: body.tankModel,
+          sourceName: body.sourceName,
+          reserveName: body.reserveName,
+          destName: body.destName,
           sourceCapacityLiters: body.sourceCapacityLiters,
+          reserveCapacityLiters: body.reserveCapacityLiters,
           destCapacityLiters: body.destCapacityLiters,
+          initialCustomValves: body.initialCustomValves,
         },
         req.authUser!.operatorId
       );
@@ -521,6 +585,99 @@ export function createMotorOpsServer(
     res.json(result);
   });
 
+  app.post('/api/systems/:id/custom-valves/:valveId/state', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id, valveId } = req.params;
+    const { state } = req.body as { state?: ValveState };
+    if (state !== 'OPEN' && state !== 'BLOCKED') {
+      res.status(400).json({ error: 'Valid valve state (OPEN or BLOCKED) is required.' });
+      return;
+    }
+    const actor = req.authUser!;
+    const result = store.setCustomTankValveState(id, valveId, state, actor.operatorId, actor.userTier);
+    if (!result) {
+      res.status(404).json({ error: `Custom valve ${valveId} not found on ${id}` });
+      return;
+    }
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    sendHardwareCommand(id, result.command);
+    void syncValveLogToSupabase(result.logEntry);
+    broadcastState();
+    res.json(result);
+  });
+
+  app.post('/api/systems/:id/plc-io', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const body = req.body as {
+      tag?: string;
+      label?: string;
+      direction?: 'INPUT' | 'OUTPUT';
+      pin?: string;
+      active?: boolean;
+      activeLow?: boolean;
+    };
+    if (!body.label || !body.pin || (body.direction !== 'INPUT' && body.direction !== 'OUTPUT')) {
+      res.status(400).json({ error: 'label, direction (INPUT|OUTPUT), and pin are required.' });
+      return;
+    }
+    const result = store.addCustomPlcChannel(
+      id,
+      {
+        tag: body.tag,
+        label: body.label,
+        direction: body.direction,
+        pin: body.pin,
+        active: body.active,
+        activeLow: body.activeLow,
+      },
+      req.authUser!.operatorId
+    );
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    sendHardwareCommand(id, result.command);
+    broadcastState();
+    res.status(201).json(result);
+  });
+
+  app.put('/api/systems/:id/plc-io/:channelId', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id, channelId } = req.params;
+    const body = req.body as {
+      active?: boolean;
+      overrideMode?: 'AUTO' | 'FORCED';
+      pin?: string;
+      activeLow?: boolean;
+    };
+    const actor = req.authUser!;
+    const result = store.controlPlcChannel(id, channelId, body, actor.operatorId, actor.userTier);
+    if (!result) {
+      res.status(404).json({ error: `System ${id} not found.` });
+      return;
+    }
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    sendHardwareCommand(id, result.command);
+    broadcastState();
+    res.json(result);
+  });
+
+  app.delete('/api/systems/:id/plc-io/:channelId', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id, channelId } = req.params;
+    const result = store.removeCustomPlcChannel(id, channelId, req.authUser!.operatorId);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    sendHardwareCommand(id, result.command);
+    broadcastState();
+    res.json(result);
+  });
+
   app.post('/api/systems/:id/pump', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const { state } = req.body as { state: PumpRunState };
@@ -541,6 +698,24 @@ export function createMotorOpsServer(
     sendHardwareCommand(id, result.command);
     broadcastState();
     res.json(result);
+  });
+
+  app.post('/api/emergency-shutdown', requireAuth, (req: AuthenticatedRequest, res) => {
+    const actor = req.authUser!;
+    const result = store.emergencyShutdownAll(actor.operatorId);
+    for (const item of result.commands) {
+      sendHardwareCommand(item.systemId, item.command);
+    }
+    broadcastState();
+    const scoped = store.getScopedWorkspaceForUser(actor);
+    res.json({
+      ok: true,
+      affectedSystems: result.affectedSystems,
+      scadaSystems: scoped.scadaSystems,
+      alarms: scoped.alarms,
+      activities: scoped.activities,
+      notifications: scoped.notifications,
+    });
   });
 
   app.post('/api/systems/:id/mode', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -729,6 +904,16 @@ export function createMotorOpsServer(
     res.json({ alarm });
   });
 
+  app.post('/api/alarms/:id/dismiss', requireAuth, (req: AuthenticatedRequest, res) => {
+    const alarm = store.dismissAlarm(req.params.id, req.authUser!.operatorId);
+    if (!alarm) {
+      res.status(404).json({ error: 'Alarm not found' });
+      return;
+    }
+    broadcastState();
+    res.json({ alarm });
+  });
+
   app.get('/api/reports', requireAuth, (req: AuthenticatedRequest, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
     const list = store.listReports(limit);
@@ -766,11 +951,16 @@ export function createMotorOpsServer(
   app.post('/api/hardware/announce', requireDeviceKey, (req, res) => {
     const body = req.body as {
       deviceId?: string;
+      deviceName?: string;
+      apSsid?: string;
       pairingCode?: string;
       ipAddress?: string;
       macAddress?: string;
       mdnsHost?: string;
       firmwareVersion?: string;
+      boardType?: string;
+      supportsGpioIo?: boolean;
+      gpioProtocolVersion?: number;
       rssiDbm?: number;
     };
     if (!body.deviceId?.trim()) {
@@ -779,12 +969,17 @@ export function createMotorOpsServer(
     }
     const device = store.announceEspDevice({
       deviceId: body.deviceId,
+      deviceName: body.deviceName,
+      apSsid: body.apSsid,
       pairingCode: body.pairingCode,
       ipAddress: body.ipAddress ?? req.ip,
       macAddress: body.macAddress,
       mdnsHost: body.mdnsHost,
       connectionMode: 'STA',
       firmwareVersion: body.firmwareVersion,
+      boardType: body.boardType,
+      supportsGpioIo: body.supportsGpioIo,
+      gpioProtocolVersion: body.gpioProtocolVersion,
       rssiDbm: body.rssiDbm,
     });
     res.status(201).json({ ok: true, device });
@@ -820,15 +1015,82 @@ export function createMotorOpsServer(
     }
     const result = store.assignDevicePins(req.authUser!, req.params.pairingCode, pinAssignments);
     if ('error' in result) {
-      res.status(result.status).json({ error: result.error });
+      res.status(result.status).json({ error: result.error, errors: result.errors });
       return;
     }
-    const { device, command } = result as { device: { pairedSystemId?: string }; command?: unknown };
+    const { device, system, command, warnings } = result;
     if (command && device.pairedSystemId) {
       sendHardwareCommand(device.pairedSystemId, command);
     }
     broadcastState();
-    res.json({ ok: true, device });
+    res.json({ ok: true, device, system, warnings });
+  });
+
+  app.post(
+    '/api/hardware/devices/:pairingCode/forget-wifi',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const codeParam = String(req.params.pairingCode ?? '').trim();
+      const upperCode = codeParam.toUpperCase();
+      const existing = (store.db.discoveredEsps ?? []).find(
+        (d) => d.pairingCode.toUpperCase() === upperCode || d.deviceId.toUpperCase() === upperCode
+      );
+      const targetIp = existing?.ipAddress?.trim() ?? '';
+
+      const result = store.forgetEspWifi(req.authUser!, codeParam);
+      if ('error' in result) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+
+      let directSent = false;
+      if (targetIp && targetIp !== '127.0.0.1' && targetIp !== '::1') {
+        const cleanBase = targetIp.startsWith('http') ? targetIp : `http://${targetIp}`;
+        for (const method of ['POST', 'GET'] as const) {
+          try {
+            const directRes = await fetch(`${cleanBase}/forget_wifi`, {
+              method,
+              signal: AbortSignal.timeout(2200),
+            });
+            if (directRes.ok) {
+              directSent = true;
+              break;
+            }
+          } catch {
+            // Device may be reachable only via telemetry poll command queue
+          }
+        }
+      }
+
+      if (result.command && result.device.pairedSystemId) {
+        sendHardwareCommand(result.device.pairedSystemId, result.command);
+      }
+      broadcastState();
+
+      const msg = directSent
+        ? `Sent Forget Wi-Fi directly to ${result.device.deviceId} (${targetIp}). It is restarting into setup AP mode.`
+        : result.command
+          ? `Queued Forget Wi-Fi command for ${result.device.deviceId}. When the controller next checks in, it will erase saved router details and restart into setup AP mode.`
+          : `Cleared router details for ${result.device.deviceId} in MotorOps. Power-cycle or reset the controller if it was offline.`;
+
+      res.json({
+        ok: true,
+        directSent,
+        queuedForSystemId: result.command?.systemId ?? null,
+        device: result.device,
+        message: msg,
+      });
+    })
+  );
+
+  app.delete('/api/hardware/devices/:pairingCode', requireAuth, (req: AuthenticatedRequest, res) => {
+    const result = store.removeDiscoveredEsp(req.authUser!, req.params.pairingCode);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json({ ok: true, pairingCode: result.pairingCode });
   });
 
   // ======================== ADMIN MOD CONSOLE ENDPOINTS ========================
@@ -840,18 +1102,25 @@ export function createMotorOpsServer(
       res.status(400).json({ error: 'Admin User ID and password are required.' });
       return;
     }
-    const record = store.authenticateUser({
+    const adminRecord = store.authenticateUser({
       username: lookupName,
       password: body.password,
+      userTier: 'Admin',
     });
-    if (!record) {
+    if (!adminRecord) {
+      const nonAdminMatch = store.authenticateUser({
+        username: lookupName,
+        password: body.password,
+        userTier: 'User',
+      });
+      if (nonAdminMatch) {
+        res.status(403).json({ error: 'Only Admin credentials can unlock the Mod section.' });
+        return;
+      }
       res.status(401).json({ error: 'Invalid User ID or password.' });
       return;
     }
-    if (record.userTier !== 'Admin') {
-      res.status(403).json({ error: 'Only Admin credentials can unlock the Mod section.' });
-      return;
-    }
+    const record = adminRecord;
     const modToken = signJwt(
       {
         sub: record.id,
@@ -869,7 +1138,7 @@ export function createMotorOpsServer(
     res.json({ ok: true, modToken, admin: store.toPublicAuthUser(record) });
   });
 
-  app.get('/api/mod/state', requireAuth, requireAdmin, requireModUnlocked, (_req, res) => {
+  app.get('/api/mod/state', requireAuth, requireModUnlocked, (_req, res) => {
     res.json({
       modConfig: store.getModConfig(),
       discoveredEsps: store.db.discoveredEsps ?? [],
@@ -877,9 +1146,10 @@ export function createMotorOpsServer(
     });
   });
 
-  app.put('/api/mod/config', requireAuth, requireAdmin, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+  app.put('/api/mod/config', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
     const patch = req.body as Partial<ModConfig>;
-    const result = store.updateModConfig(patch, req.authUser!.operatorId);
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const result = store.updateModConfig(patch, actor);
     for (const item of result.commands) {
       sendHardwareCommand(item.systemId, item.command);
     }
@@ -887,7 +1157,7 @@ export function createMotorOpsServer(
     res.json({ ok: true, modConfig: result.modConfig });
   });
 
-  app.put('/api/mod/modules', requireAuth, requireAdmin, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+  app.put('/api/mod/modules', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
     const body = req.body as {
       moduleId?: string;
       name?: string;
@@ -903,6 +1173,7 @@ export function createMotorOpsServer(
       res.status(400).json({ error: 'Module name or ID is required.' });
       return;
     }
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
     const result = store.upsertModEspModule(
       {
         moduleId: body.moduleId,
@@ -915,7 +1186,7 @@ export function createMotorOpsServer(
         features: body.features,
         pinAssignments: body.pinAssignments,
       },
-      req.authUser!.operatorId
+      actor
     );
     for (const item of result.commands) {
       sendHardwareCommand(item.systemId, item.command);
@@ -924,45 +1195,190 @@ export function createMotorOpsServer(
     res.json({ ok: true, module: result.module, device: result.device, modConfig: result.modConfig });
   });
 
-  app.delete('/api/mod/modules/:moduleId', requireAuth, requireAdmin, requireModUnlocked, (req: AuthenticatedRequest, res) => {
-    const result = store.removeModEspModule(req.params.moduleId, req.authUser!.operatorId);
+  app.delete('/api/mod/modules/:moduleId', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const result = store.removeModEspModule(req.params.moduleId, actor);
     broadcastState();
     res.json({ ok: true, modConfig: result.modConfig });
   });
 
-  app.put('/api/mod/devices/:pairingCode/pins', requireAuth, requireAdmin, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+  app.post('/api/mod/systems/:systemId/valves', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const body = req.body as {
+      id?: string;
+      tag?: string;
+      label?: string;
+      kind?: 'VALVE' | 'FLOW_LINE' | 'VALVE_AND_FLOW';
+      placement?: 'SOURCE_INLET' | 'SOURCE_DRAIN' | 'TRANSFER_BYPASS' | 'ROOF_INLET' | 'ROOF_OUTLET';
+      state?: ValveState;
+      flowRateLpm?: number;
+      pin?: string;
+    };
+    if (!body.label || !body.placement) {
+      res.status(400).json({ error: 'label and placement are required.' });
+      return;
+    }
+    const result = store.upsertCustomTankValve(
+      req.params.systemId,
+      {
+        id: body.id,
+        tag: body.tag,
+        label: body.label,
+        kind: body.kind,
+        placement: body.placement,
+        state: body.state,
+        flowRateLpm: body.flowRateLpm,
+        pin: body.pin,
+      },
+      actor
+    );
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    sendHardwareCommand(req.params.systemId, result.command);
+    broadcastState();
+    res.json({ ok: true, system: result.system, item: result.item });
+  });
+
+  app.delete('/api/mod/systems/:systemId/valves/:valveId', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const result = store.deleteCustomTankValve(req.params.systemId, req.params.valveId, actor);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    sendHardwareCommand(req.params.systemId, result.command);
+    broadcastState();
+    res.json({ ok: true, system: result.system });
+  });
+
+  app.post(
+    '/api/mod/systems/:systemId/service-action',
+    requireAuth,
+    requireModUnlocked,
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+      const body = req.body as {
+        action?:
+          | 'opMode'
+          | 'normalSub'
+          | 'timingMode'
+          | 'wlcSub'
+          | 'ultraMode'
+          | 'displayUnit'
+          | 'semiControl'
+          | 'triggerStarter'
+          | 'testFlow'
+          | 'resetFlow'
+          | 'toggleLcdPage'
+          | 'syncRtc'
+          | 'serialCmd'
+          | 'factoryReset'
+          | 'saveSettings';
+        value?: string | number | boolean;
+        cmd?: string;
+        payload?: Record<string, unknown>;
+      };
+      if (!body.action) {
+        res.status(400).json({ error: 'action is required' });
+        return;
+      }
+      const result = store.runModServiceAction(
+        req.params.systemId,
+        { action: body.action, value: body.value, cmd: body.cmd, payload: body.payload },
+        actor
+      );
+      if (!result) {
+        res.status(404).json({ error: `System ${req.params.systemId} not found.` });
+        return;
+      }
+      sendHardwareCommand(req.params.systemId, result.command);
+      broadcastState();
+      res.json({
+        ok: true,
+        system: result.system,
+        message: result.message,
+      });
+    }
+  );
+
+  app.put('/api/mod/devices/:pairingCode/pins', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
     const { pinAssignments } = req.body as { pinAssignments?: PinAssignment[] };
     if (!Array.isArray(pinAssignments)) {
       res.status(400).json({ error: 'pinAssignments array is required.' });
       return;
     }
-    const result = store.assignDevicePins(req.authUser!, req.params.pairingCode, pinAssignments);
+    const adminActor = req.modAdmin
+      ? { ...req.authUser!, operatorId: req.modAdmin.operatorId, userTier: 'Admin' as const }
+      : req.authUser!;
+    const result = store.assignDevicePins(adminActor, req.params.pairingCode, pinAssignments);
     if ('error' in result) {
-      res.status(result.status).json({ error: result.error });
+      res.status(result.status).json({ error: result.error, errors: result.errors });
       return;
     }
-    const { device, command } = result as { device: { pairedSystemId?: string }; command?: unknown };
+    const { device, system, command, warnings } = result;
     if (command && device.pairedSystemId) {
       sendHardwareCommand(device.pairedSystemId, command);
     }
     broadcastState();
-    res.json({ ok: true, device });
+    res.json({ ok: true, device, system, warnings });
   });
 
   app.post(
     '/api/mod/modules/:moduleId/command',
     requireAuth,
-    requireAdmin,
     requireModUnlocked,
     asyncHandler(async (req, res) => {
       const moduleId = req.params.moduleId.trim().toUpperCase();
-      const { action, ipAddress } = req.body as { action?: 'REBOOT' | 'SYNC_CONFIG'; ipAddress?: string };
+      const { action, ipAddress } = req.body as {
+        action?: 'REBOOT' | 'SYNC_CONFIG' | 'FORGET_WIFI';
+        ipAddress?: string;
+      };
       const mod = store.getModConfig().espModules[moduleId];
       const dev = (store.db.discoveredEsps ?? []).find(
         (d) => d.pairingCode.toUpperCase() === moduleId || d.deviceId.toUpperCase() === moduleId
       );
       const targetIp = (ipAddress || mod?.ipAddress || dev?.ipAddress || '').trim();
       const linkedSystemId = mod?.systemId || dev?.pairedSystemId;
+
+      if (action === 'FORGET_WIFI') {
+        const forgetResult = dev ? store.forgetEspWifi(req.authUser!, dev.pairingCode) : null;
+        let directSent = false;
+        if (targetIp) {
+          const cleanBase = targetIp.startsWith('http') ? targetIp : `http://${targetIp}`;
+          for (const method of ['POST', 'GET'] as const) {
+            try {
+              const r = await fetch(`${cleanBase}/forget_wifi`, {
+                method,
+                signal: AbortSignal.timeout(2500),
+              });
+              if (r.ok) {
+                directSent = true;
+                break;
+              }
+            } catch {
+              // fallback to queued telemetry command below
+            }
+          }
+        }
+        if (forgetResult && !('error' in forgetResult) && forgetResult.command && linkedSystemId) {
+          sendHardwareCommand(linkedSystemId, forgetResult.command);
+        } else if (linkedSystemId && store.db.scadaSystems[linkedSystemId]) {
+          const queued = store.queueCommand(linkedSystemId, 'FORGET_WIFI', { moduleId });
+          sendHardwareCommand(linkedSystemId, queued);
+        }
+        broadcastState();
+        res.json({
+          ok: true,
+          message: directSent
+            ? `Sent Forget Wi-Fi to ${targetIp}; controller is restarting into AP mode.`
+            : linkedSystemId
+              ? `Queued Forget Wi-Fi for ${moduleId} on ${linkedSystemId}.`
+              : `Cleared Wi-Fi state for ${moduleId}.`,
+        });
+        return;
+      }
 
       if (action === 'REBOOT' && targetIp) {
         const cleanBase = targetIp.startsWith('http') ? targetIp : `http://${targetIp}`;
@@ -1095,33 +1511,40 @@ export function createMotorOpsServer(
         let info: EspApInfoResponse;
         let realHardwareAp = false;
         if (isAssignedHardwareAp || FILTER_BY_DEVICE_PREFIX_ONLY) {
-          info = await wifiDriver.fetchApInfo();
+          info = await wifiDriver.fetchApInfo(undefined, 5);
           realHardwareAp = true;
         } else {
-          // While name-only filter is paused for general Wi-Fi testing, probe controller AP (/info or /api/device)
-          // and mark realHardwareAp=true whenever actual controller hardware responds.
           try {
-            info = await wifiDriver.fetchApInfo(undefined, 4);
+            info = await wifiDriver.fetchApInfo(undefined, 2);
             realHardwareAp = true;
           } catch {
-            const suffix = ssid.replace(/[^A-Za-z0-9]/g, '').slice(-4).toUpperCase() || 'NODE';
+            // Wi-Fi AP connected cleanly on host, but no /info or /api/device endpoint answered
+            // (e.g. phone hotspot / Wi-Fi-only test target); open Router Wi-Fi config with honest AP metadata.
+            const suffix =
+              ssid
+                .replace(/[^A-Za-z0-9]/g, '')
+                .slice(-4)
+                .toUpperCase() || 'NODE';
             info = {
-              brand: 'Wi-Fi Device',
-              deviceId: `WIFI-${suffix}`,
+              brand: 'Wi-Fi AP',
+              deviceId: ssid,
               pairingCode: `GSV-${suffix}`,
-              mdnsHost: `${ssid.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.local`,
-              firmwareVersion: 'Wi-Fi Direct Test',
+              firmwareVersion: 'WiFi-AP',
               apSsid: ssid,
             };
+            realHardwareAp = false;
           }
         }
         const announced = store.announceEspDevice({
           deviceId: info.deviceId,
+          deviceName: info.brand,
+          apSsid: info.apSsid ?? ssid,
+          boardType: info.boardType,
           pairingCode: info.pairingCode,
           macAddress: info.macAddress,
           mdnsHost: info.mdnsHost,
           connectionMode: 'AP',
-          ipAddress: '192.168.4.1',
+          ipAddress: realHardwareAp ? '192.168.4.1' : undefined,
           firmwareVersion: info.firmwareVersion ?? 'Controller-AP',
         });
         const paired = store.pairEspDevice(req.authUser!, {
@@ -1196,8 +1619,11 @@ export function createMotorOpsServer(
         .toLowerCase()
         .startsWith(MOTOROPS_AP_PREFIX.toLowerCase());
 
+      const restoreSsid = body.previousSsid?.trim() || session?.previousSsid || routerSsid;
+      const removeAp = isAssignedHardwareAp ? targetApSsid : undefined;
+
       let provRes: { ok: boolean; message?: string };
-      if (isAssignedHardwareAp || FILTER_BY_DEVICE_PREFIX_ONLY || session?.realHardwareAp) {
+      try {
         provRes = await wifiDriver.sendRouterCredentials({
           ssid: routerSsid,
           password: body.routerPassword ?? '',
@@ -1208,32 +1634,44 @@ export function createMotorOpsServer(
           pairingCode: session?.pairingCode ?? 'GSV-NODE',
           deviceKey: HARDWARE_DEVICE_KEY || undefined,
         });
-      } else {
-        provRes = await wifiDriver
-          .sendRouterCredentials({
-            ssid: routerSsid,
-            password: body.routerPassword ?? '',
-            serverUrl,
-            systemId: session?.systemId,
-            houseId: session?.houseId,
-            scope: session?.scope ?? 'HOUSE',
-            pairingCode: session?.pairingCode ?? 'GSV-NODE',
-            deviceKey: HARDWARE_DEVICE_KEY || undefined,
-          })
-          .catch(() => ({
+      } catch (err) {
+        if (session && session.realHardwareAp === false) {
+          await wifiDriver.reconnectToWifi(restoreSsid, removeAp);
+          activeApSession = null;
+          broadcastState();
+          res.json({
             ok: true,
-            message: `Saved router ${routerSsid} for test session.`,
-          }));
+            deviceResponse: {
+              ok: false,
+              message: `${targetApSsid} did not expose /provision or /save_net; switched Wi-Fi back to ${restoreSsid}.`,
+            },
+            reconnectedSsid: restoreSsid,
+            serverUrl,
+            message: `Reconnected Wi-Fi to ${restoreSsid}. (${targetApSsid} has no HTTP provisioning endpoint.)`,
+          });
+          return;
+        }
+        await wifiDriver.reconnectToWifi(restoreSsid, removeAp);
+        res.status(502).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Controller did not acknowledge Wi-Fi router credentials.',
+        });
+        return;
       }
 
-      const restoreSsid = body.previousSsid?.trim() || session?.previousSsid || routerSsid;
-      const removeAp = isAssignedHardwareAp ? targetApSsid : undefined;
       await wifiDriver.reconnectToWifi(restoreSsid, removeAp);
-      store.announceEspDevice({
+      const updatedDev = store.announceEspDevice({
         deviceId: session?.deviceId || 'ESP8266-NODE',
         pairingCode: session?.pairingCode,
         connectionMode: 'STA',
+        wifiSsid: routerSsid,
       });
+      if (updatedDev.ipAddress === '192.168.4.1') {
+        updatedDev.ipAddress = undefined;
+        store.persist();
+      }
       activeApSession = null;
       broadcastState();
 
@@ -1283,6 +1721,94 @@ export function createMotorOpsServer(
     res.json({ ok: true, ...result });
   });
 
+  app.post(
+    '/api/hardware/probe-connect',
+    requireAuth,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const body = req.body as {
+        ipOrHost?: string;
+        pairingCode?: string;
+        systemId?: string;
+        houseId?: string;
+        scope?: 'BLOCK' | 'HOUSE';
+      };
+      const rawTarget = body.ipOrHost?.trim() ?? '';
+      const rawCode = body.pairingCode?.trim() ?? '';
+      if (!rawTarget && !rawCode) {
+        res.status(400).json({ error: 'Enter a controller IP address, hostname, or pairing code.' });
+        return;
+      }
+
+      if (rawTarget) {
+        const candidateUrl = /^https?:\/\//i.test(rawTarget) ? rawTarget : `http://${rawTarget}`;
+        let parsed: URL;
+        try {
+          parsed = new URL(candidateUrl);
+        } catch {
+          res.status(400).json({ error: 'Enter a valid IP address or controller hostname (e.g. 192.168.1.120).' });
+          return;
+        }
+        if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+          res.status(400).json({ error: 'Only http:// or https:// controller endpoints are supported.' });
+          return;
+        }
+        if (parsed.hostname === '169.254.169.254') {
+          res.status(400).json({ error: 'Invalid controller address.' });
+          return;
+        }
+        try {
+          const info = await wifiDriver.fetchApInfo(parsed.origin, 2);
+          const announced = store.announceEspDevice({
+            deviceId: info.deviceId,
+            deviceName: info.brand,
+            apSsid: info.apSsid,
+            boardType: info.boardType,
+            pairingCode: rawCode || info.pairingCode,
+            macAddress: info.macAddress,
+            mdnsHost: info.mdnsHost,
+            connectionMode: parsed.hostname === '192.168.4.1' ? 'AP' : 'STA',
+            ipAddress: parsed.hostname,
+            firmwareVersion: info.firmwareVersion ?? 'Controller-LAN',
+          });
+          const paired = store.pairEspDevice(req.authUser!, {
+            pairingCode: announced.pairingCode,
+            systemId: body.systemId,
+            houseId: body.houseId,
+            scope: body.scope,
+          });
+          if ('error' in paired) {
+            res.status(paired.status).json({ error: paired.error });
+            return;
+          }
+          broadcastState();
+          res.json({ ok: true, probed: true, ...paired });
+          return;
+        } catch (err) {
+          res.status(502).json({
+            error:
+              err instanceof Error
+                ? err.message
+                : `No MotorOps/VARMA controller responded at ${parsed.origin}.`,
+          });
+          return;
+        }
+      }
+
+      const result = store.pairEspDevice(req.authUser!, {
+        pairingCode: rawCode,
+        systemId: body.systemId,
+        houseId: body.houseId,
+        scope: body.scope,
+      });
+      if ('error' in result) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      broadcastState();
+      res.json({ ok: true, probed: false, ...result });
+    })
+  );
+
   app.get('/api/systems/:id/esp-config', requireDeviceKey, (req, res) => {
     const bundle = store.getEspConfigBundle(String(req.params.id));
     if (!bundle) {
@@ -1299,7 +1825,8 @@ export function createMotorOpsServer(
       res.status(404).json({ error: 'Target systemId not found' });
       return;
     }
-    store.lastHardwareSeenAt[targetId] = Date.now();
+    store.touchDeviceControlHeartbeat(targetId, deviceId, { ipAddress: req.ip });
+    broadcastState();
     res.json({
       ok: true,
       systemId: targetId,
@@ -1331,11 +1858,17 @@ export function createMotorOpsServer(
   // ======================== UNIVERSAL BOARD HAL, CLOUD DB & OTA ENDPOINTS ========================
 
   app.get('/api/hal/boards', (_req, res) => {
-    res.json({ boards: Object.values(BOARD_PROFILES) });
+    res.json({
+      boards: Object.values(BOARD_PROFILES).map((b) => ({
+        ...b,
+        pinCatalog: buildBoardPinCatalog(b.boardId).pins,
+      })),
+    });
   });
 
   app.get('/api/hal/boards/:boardType', (req, res) => {
-    res.json({ board: resolveBoardProfile(req.params.boardType) });
+    const { profile, pins } = buildBoardPinCatalog(req.params.boardType);
+    res.json({ board: { ...profile, pinCatalog: pins } });
   });
 
   app.post('/api/hal/validate-pins', requireAuth, (req, res) => {
@@ -1452,13 +1985,12 @@ export function createMotorOpsServer(
         useExternalBridge: Boolean(body.useExternalBridge),
       });
       if (dev?.pairedSystemId) {
-        sendHardwareCommand(dev.pairedSystemId, {
-          id: job.jobId,
-          systemId: dev.pairedSystemId,
-          createdAt: job.updatedAt,
-          kind: 'OTA_UPDATE',
-          payload: job,
-        });
+        const queued = store.queueCommand(
+          dev.pairedSystemId,
+          'OTA_UPDATE',
+          job as unknown as Record<string, unknown>
+        );
+        sendHardwareCommand(dev.pairedSystemId, queued);
       }
       res.json({ job });
     } catch (err) {
@@ -1502,6 +2034,118 @@ export function createMotorOpsServer(
     }
   });
 
+  app.get('/api/ota/github/config', requireAuth, (_req, res) => {
+    res.json({ config: otaService.getGitHubConfig() });
+  });
+
+  app.post('/api/ota/github/config', requireAuth, requireAdmin, (req, res) => {
+    const body = req.body as {
+      repo?: string;
+      branch?: string;
+      manifestPath?: string;
+      vcsManifestUrl?: string;
+      defaultManifestUrl?: string;
+      autoCheckIntervalSec?: number;
+    };
+    const config = otaService.updateGitHubConfig(body ?? {});
+    res.json({ ok: true, config });
+  });
+
+  app.post(
+    '/api/ota/github/check',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const body = (req.body ?? {}) as { manifestUrl?: string };
+      try {
+        const release = await otaService.checkRemoteManifest(body.manifestUrl);
+        res.json({ ok: true, release, config: otaService.getGitHubConfig() });
+      } catch (err) {
+        res.status(502).json({
+          error: err instanceof Error ? err.message : 'Unable to reach GitHub or cloud OTA manifest.',
+          config: otaService.getGitHubConfig(),
+        });
+      }
+    })
+  );
+
+  app.post('/api/ota/devices/:deviceId/deploy-url', requireAuth, requireAdmin, (req, res) => {
+    const deviceId = String(req.params.deviceId);
+    const body = (req.body ?? {}) as {
+      url?: string;
+      manifestUrl?: string;
+      version?: string;
+      sha256?: string;
+      force?: boolean;
+      systemId?: string;
+    };
+    const cfg = otaService.getGitHubConfig();
+    const targetUrl = (body.url || body.manifestUrl || cfg.defaultManifestUrl || cfg.vcsManifestUrl).trim();
+    if (!targetUrl) {
+      res.status(400).json({ error: 'OTA url or manifestUrl is required.' });
+      return;
+    }
+    const dev = (store.db.discoveredEsps ?? []).find(
+      (d) =>
+        d.deviceId.toUpperCase() === deviceId.toUpperCase() ||
+        d.pairingCode.toUpperCase() === deviceId.toUpperCase()
+    );
+    const targetSystemId =
+      body.systemId ?? dev?.pairedSystemId ?? Object.keys(store.db.scadaSystems)[0] ?? '';
+    const job = otaService.deployRemoteUrlRelease({
+      deviceId: dev?.deviceId ?? deviceId,
+      deviceBoardType: dev?.boardType ?? 'ESP32',
+      url: targetUrl,
+      targetVersion: body.version ?? cfg.lastRemoteRelease?.version ?? 'latest',
+      sha256: body.sha256,
+    });
+    if (targetSystemId && store.db.scadaSystems[targetSystemId]) {
+      const cmdPayload = {
+        ...job,
+        url: targetUrl,
+        manifestUrl: body.manifestUrl || targetUrl,
+        force: body.force ?? true,
+      };
+      const queued = store.queueCommand(targetSystemId, 'OTA_UPDATE', cmdPayload);
+      sendHardwareCommand(targetSystemId, queued);
+    }
+    broadcastState();
+    res.json({ ok: true, job, queuedForSystemId: targetSystemId || null });
+  });
+
+  app.post('/api/ota/devices/:deviceId/config', requireAuth, requireAdmin, (req, res) => {
+    const deviceId = String(req.params.deviceId);
+    const body = (req.body ?? {}) as {
+      otaManifestUrl?: string;
+      otaAutoEnabled?: boolean;
+      backendUrl?: string;
+      checkNow?: boolean;
+      force?: boolean;
+      systemId?: string;
+    };
+    const dev = (store.db.discoveredEsps ?? []).find(
+      (d) =>
+        d.deviceId.toUpperCase() === deviceId.toUpperCase() ||
+        d.pairingCode.toUpperCase() === deviceId.toUpperCase()
+    );
+    const targetSystemId =
+      body.systemId ?? dev?.pairedSystemId ?? Object.keys(store.db.scadaSystems)[0] ?? '';
+    if (!targetSystemId || !store.db.scadaSystems[targetSystemId]) {
+      res.status(404).json({ error: 'Target Block/Controller not found for OTA config sync.' });
+      return;
+    }
+    const cmdPayload: Record<string, unknown> = {
+      ...(body.otaManifestUrl?.trim() ? { otaManifestUrl: body.otaManifestUrl.trim() } : {}),
+      ...(typeof body.otaAutoEnabled === 'boolean' ? { otaAutoEnabled: body.otaAutoEnabled } : {}),
+      ...(body.backendUrl?.trim() ? { backendUrl: body.backendUrl.trim() } : {}),
+      checkNow: Boolean(body.checkNow),
+      force: Boolean(body.force),
+    };
+    const command = store.queueCommand(targetSystemId, 'OTA_CONFIG', cmdPayload);
+    sendHardwareCommand(targetSystemId, command);
+    broadcastState();
+    res.json({ ok: true, command, queuedForSystemId: targetSystemId });
+  });
+
   app.get('/api/ota/jobs', requireAuth, (req, res) => {
     const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId : undefined;
     res.json({ jobs: otaService.listJobs(deviceId) });
@@ -1527,6 +2171,9 @@ export function createMotorOpsServer(
   }
 
   let simTimer: NodeJS.Timeout | null = null;
+  let apPollTimer: NodeJS.Timeout | null = null;
+  let apPollInFlight = false;
+
   function scheduleSimulationLoop(): void {
     if (simTimer) clearInterval(simTimer);
     const intervalMs = Math.max(1000, (store.db.settings.telemetryIntervalSec || 2) * 1000);
@@ -1537,15 +2184,78 @@ export function createMotorOpsServer(
   }
   scheduleSimulationLoop();
 
+  // Poll AP-mode ESP (192.168.4.1 or configured AP IP) so live readings work when laptop connects directly to ESP without a router
+  apPollTimer = setInterval(() => {
+    if (apPollInFlight) return;
+    const apHosts = new Set<string>();
+    if (activeApSession) apHosts.add('192.168.4.1');
+    for (const mod of Object.values(store.db.modConfig?.espModules ?? {})) {
+      if (mod.enabled && mod.ipAddress === '192.168.4.1') {
+        apHosts.add('192.168.4.1');
+      }
+    }
+    if (apHosts.size === 0) return;
+
+    apPollInFlight = true;
+    void (async () => {
+      try {
+        for (const host of apHosts) {
+          const res = await fetch(`http://${host}/api/telemetry`, {
+            signal: AbortSignal.timeout(1200),
+          });
+          if (!res.ok) continue;
+          const pkt = (await res.json()) as HardwareTelemetryPacket;
+          if (typeof pkt?.voltageV !== 'number' || typeof pkt?.currentA !== 'number') continue;
+          const updated = store.ingestHardwareTelemetry(pkt);
+          if (updated) {
+            void syncTelemetrySnapshotToSupabase(updated);
+            broadcastState();
+          }
+        }
+      } catch {
+        // AP host unreachable when not connected directly to ESP hotspot
+      } finally {
+        apPollInFlight = false;
+      }
+    })();
+  }, 2000);
+
+  if (options?.enableVcsSync) {
+    vcsSync = new VcsCloudSyncService(store, {
+      onHardwareCommand: (sysId, cmd) => sendHardwareCommand(sysId, cmd),
+      onStateMutated: () => broadcastState(),
+      onDirectForgetWifi: async (targetIp) => {
+        const cleanBase = targetIp.startsWith('http') ? targetIp : `http://${targetIp}`;
+        for (const method of ['POST', 'GET'] as const) {
+          try {
+            const res = await fetch(`${cleanBase}/forget_wifi`, {
+              method,
+              signal: AbortSignal.timeout(2200),
+            });
+            if (res.ok) break;
+          } catch {
+            // device will also drain FORGET_WIFI via telemetry poll
+          }
+        }
+      },
+    });
+    vcsSync.start(2500);
+  }
+
   return {
     app,
     server,
     wss,
     broadcastState,
     stopTimers: () => {
+      vcsSync?.stop();
       if (simTimer) {
         clearInterval(simTimer);
         simTimer = null;
+      }
+      if (apPollTimer) {
+        clearInterval(apPollTimer);
+        apPollTimer = null;
       }
     },
   };
@@ -1560,7 +2270,9 @@ async function main(): Promise<void> {
     console.warn('[MotorOps Backend] WARNING: JWT_SECRET not set in env; using persisted local secret.');
   }
 
-  const { server, stopTimers } = createMotorOpsServer(store);
+  const { server, stopTimers } = createMotorOpsServer(store, undefined, {
+    enableVcsSync: process.env.VCS_SYNC_DISABLED !== 'true',
+  });
 
   const shutdown = async () => {
     stopTimers();

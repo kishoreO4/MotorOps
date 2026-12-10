@@ -14,6 +14,9 @@ backend/data/store.json
 backend/data/ota_releases
 backend/data/offline-sync-queue.json
 backups
+mtvid
+firmware/*/build
+firmware/**/build
 .env
 backend/.env
 backend_fastapi/.env

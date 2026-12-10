@@ -64,8 +64,8 @@ export const AppShell: React.FC = () => {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onOpenMobileMenu={() => setMobileOpen(true)} />
 
-        <main className="min-w-0 flex-1 overflow-x-clip px-2 pt-2 pb-16 sm:px-3 sm:pt-3 md:pb-4 lg:px-4">
-          <div className="w-full space-y-2.5 sm:space-y-3">
+        <main className="motorops-main-area flex min-w-0 flex-1 flex-col overflow-x-clip px-2 pt-2 pb-14 sm:px-3 sm:pt-3 md:pb-3 lg:px-4">
+          <div className="flex w-full flex-1 flex-col space-y-2.5 sm:space-y-3">
             {showRouterHint && !modConfig.hiddenOptions.routerSetupBanner && (
               <div
                 role="status"
@@ -106,6 +106,7 @@ export const AppShell: React.FC = () => {
             <AnimatePresence mode="wait">
               <motion.div
                 key={location.pathname}
+                className="flex flex-1 flex-col"
                 initial={settings.reducedMotionOverride ? false : { opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={settings.reducedMotionOverride ? undefined : { opacity: 0 }}

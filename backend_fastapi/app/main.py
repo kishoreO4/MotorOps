@@ -243,26 +243,26 @@ def create_app(
 
     def seed_defaults() -> None:
         now_iso = datetime.now(timezone.utc).isoformat()
-        if not db.get_user_by_username("manager"):
+        if not db.get_user_by_id("USR-2"):
             db.upsert_user(
                 {
                     "id": "USR-2",
-                    "username": "manager",
+                    "username": "12345678",
                     "operator_id": "Complex Manager",
-                    "password_hash": hash_password("admin123"),
+                    "password_hash": hash_password("87654321"),
                     "role": "SCADA Administrator",
                     "user_tier": "Admin",
                     "facility_access": "MotorOps Workspace",
                     "created_at": now_iso,
                 }
             )
-        if not db.get_user_by_username("resident"):
+        if not db.get_user_by_id("USR-1"):
             db.upsert_user(
                 {
                     "id": "USR-1",
-                    "username": "resident",
+                    "username": "12345678",
                     "operator_id": "Resident User",
-                    "password_hash": hash_password("user123"),
+                    "password_hash": hash_password("87654321"),
                     "role": "Plant Operator",
                     "user_tier": "User",
                     "facility_access": "MotorOps Workspace",
@@ -384,7 +384,7 @@ def create_app(
 
     @app.post("/api/auth/register", status_code=201)
     def register(req: RegisterRequest) -> Dict[str, Any]:
-        if db.get_user_by_username(req.username):
+        if db.get_user_by_username(req.username, req.user_tier):
             raise HTTPException(status_code=409, detail="Username already exists.")
         user = {
             "id": f"USR-{secrets.token_hex(4).upper()}",
@@ -412,9 +412,9 @@ def create_app(
 
     @app.post("/api/auth/login")
     def login(req: LoginRequest) -> Dict[str, Any]:
-        user = db.get_user_by_username(req.username)
+        user = db.get_user_by_username(req.username, req.user_tier)
         if not user or not verify_password(req.password, user["password_hash"]):
-            raise HTTPException(status_code=401, detail="Invalid username or password.")
+            raise HTTPException(status_code=401, detail="Invalid User ID or password.")
         token = sign_jwt(
             {
                 "sub": user["id"],

@@ -1,8 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Camera, Globe, RotateCcw, Save, Trash2, User } from 'lucide-react';
+import { Camera, Save, Trash2, User } from 'lucide-react';
 import { useApp } from '../app/AppContext';
-import { getApiBaseUrl, setApiBaseUrlOverride } from '../services/apiClient';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -13,8 +12,7 @@ type SettingsSection =
   | 'General'
   | 'Appearance'
   | 'Equipment'
-  | 'Notifications'
-  | 'Integrations';
+  | 'Notifications';
 
 /** Downscale & center-crop an image file into a compact square JPEG data URL for fast storage. */
 async function compressAvatarFile(file: File): Promise<string> {
@@ -52,8 +50,6 @@ export const SettingsPage: React.FC = () => {
     updateSettings,
     facilities,
     backendStatus,
-    hardwareConnected,
-    pushToast,
   } = useApp();
 
   const [searchParams] = useSearchParams();
@@ -63,13 +59,14 @@ export const SettingsPage: React.FC = () => {
     'Appearance',
     'Equipment',
     'Notifications',
-    'Integrations',
   ];
   const rawTab = searchParams.get('tab');
   const activeTab: SettingsSection = sections.includes(rawTab as SettingsSection)
     ? (rawTab as SettingsSection)
     : 'Profile';
-  const [profileName, setProfileName] = useState(() => currentUser?.username ?? '');
+  const [profileName, setProfileName] = useState(
+    () => currentUser?.operatorId ?? currentUser?.username ?? ''
+  );
   const [profileAvatar, setProfileAvatar] = useState<string | null>(
     () => currentUser?.avatarUrl ?? null
   );
@@ -82,7 +79,6 @@ export const SettingsPage: React.FC = () => {
   const [tankLowOverride, setTankLowOverride] = useState<string | null>(null);
   const [tankHighOverride, setTankHighOverride] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState('');
-  const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
 
   const draft = draftOverride ? { ...settings, ...draftOverride } : settings;
   const telemetryInput = telemetryOverride ?? String(settings.telemetryIntervalSec);
@@ -114,10 +110,10 @@ export const SettingsPage: React.FC = () => {
     setSavingProfile(true);
     try {
       const updated = await updateUserProfile({
-        username: profileName,
+        displayName: profileName,
         avatarUrl: profileAvatar ?? '',
       });
-      setProfileName(updated.username);
+      setProfileName(updated.operatorId || updated.username);
       setProfileAvatar(updated.avatarUrl ?? null);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Could not update profile.');
@@ -448,7 +444,7 @@ export const SettingsPage: React.FC = () => {
                 {
                   key: 'notifyCriticalAlarms' as const,
                   title: 'Critical Alarm Banner & Toast',
-                  desc: 'Surface critical simulated alerts immediately inside the workspace.',
+                  desc: 'Surface critical alerts immediately inside the workspace.',
                 },
                 {
                   key: 'notifyModeChanges' as const,
@@ -479,94 +475,6 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 </label>
               ))}
-            </div>
-          )}
-
-          {activeTab === 'Integrations' && (
-            <div className="space-y-3.5">
-              <div className="gsv-section-head -mx-3.5 -mt-3.5 mb-3 rounded-t-[7px] px-4 py-2.5 sm:-mx-4 sm:-mt-4">
-                <h2 className="gsv-heading">
-                  Software Backend, Mobile Endpoint &amp; Hardware Bridge
-                </h2>
-              </div>
-              <p className="text-xs text-[#74817B]">
-                In standalone desktop downloads or iOS/Android mobile builds, point this URL to your
-                cloud API (<span className="font-mono">https://...</span>) or local Wi-Fi server
-                (<span className="font-mono">http://192.168.x.x:4000</span>) instead of localhost.
-              </p>
-
-              <div className="rounded-md border border-[#DCE5DA] bg-[#FAFBF9] p-3.5 space-y-2.5">
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-[#26343A]">
-                  <Globe className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                  Backend API &amp; WebSocket Server URL
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    type="url"
-                    value={serverUrl}
-                    onChange={(e) => setServerUrl(e.target.value)}
-                    placeholder="http://localhost:4000 or https://api.motorops.in"
-                    className="h-9 min-w-[240px] flex-1 rounded-md border border-[#DCE3DD] bg-white px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      setApiBaseUrlOverride(serverUrl);
-                      pushToast({
-                        title: 'Backend Endpoint Updated',
-                        description: `Reconnecting REST & WebSocket to ${getApiBaseUrl()}`,
-                        variant: 'info',
-                      });
-                    }}
-                  >
-                    Apply &amp; Reconnect
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setApiBaseUrlOverride(null);
-                      setServerUrl(getApiBaseUrl());
-                      pushToast({
-                        title: 'Endpoint Reset',
-                        description: 'Restored default localhost backend endpoint.',
-                        variant: 'info',
-                      });
-                    }}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reset
-                  </Button>
-                </div>
-              </div>
-
-              <div className="divide-y divide-[#EEF2EE] rounded-md border border-[#E3E9E4]">
-                {[
-                  {
-                    name: 'MotorOps Backend API & WebSocket',
-                    state: backendStatus === 'connected' ? 'Connected' : 'Offline',
-                    tone: backendStatus === 'connected' ? ('green' as const) : ('red' as const),
-                  },
-                  {
-                    name: 'Field Hardware Telemetry Link',
-                    state: hardwareConnected ? 'Live Hardware' : 'Awaiting Hardware (Simulated)',
-                    tone: hardwareConnected ? ('green' as const) : ('orange' as const),
-                  },
-                  {
-                    name: 'Supabase PostgreSQL Sync',
-                    state: 'Configured via backend/.env',
-                    tone: 'neutral' as const,
-                  },
-                ].map((intg) => (
-                  <div key={intg.name} className="flex items-center justify-between px-4 py-3 text-xs">
-                    <span className="font-medium text-[#26343A]">{intg.name}</span>
-                    <Badge tone={intg.tone}>{intg.state}</Badge>
-                  </div>
-                ))}
-              </div>
             </div>
           )}
 

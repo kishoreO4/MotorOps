@@ -6,7 +6,6 @@ import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
-import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { ProjectStatus } from '../types/domain';
 
 export const ProjectsPage: React.FC = () => {
@@ -57,8 +56,6 @@ export const ProjectsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <HomeExtensionNav />
-
       <PageHeader
         eyebrow="Home · Projects"
         title="Projects"
@@ -196,8 +193,8 @@ export const ProjectsPage: React.FC = () => {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="Create Project (Demo)"
-        subtitle="Creates a local workspace project entry for Phase 1 demonstration."
+        title="Create Project"
+        subtitle="Creates a new workspace project entry."
         footer={
           <>
             <Button variant="secondary" size="sm" onClick={() => setModalOpen(false)}>

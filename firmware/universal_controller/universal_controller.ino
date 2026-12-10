@@ -67,8 +67,14 @@ void loop() {
 
   float distM = halReadUltrasonicMeters(hal);
   float levelPct = halCalcTankPercent(distM, hal.ultraStartM, hal.ultraEndM);
+#ifdef HAL_ESP8266_SINGLE_ADC
+  // ESP8266 has a single ADC pin (A0); dedicate it to the CT Current Sensor unless an external ADC/mux is fitted.
+  float currentA = (analogRead(hal.currPin) / HAL_ADC_MAX) * 15.0f;
+  float voltageV = (hal.voltPin != hal.currPin) ? ((analogRead(hal.voltPin) / HAL_ADC_MAX) * 250.0f) : 230.0f;
+#else
   float voltageV = (analogRead(hal.voltPin) / HAL_ADC_MAX) * 250.0f;
   float currentA = (analogRead(hal.currPin) / HAL_ADC_MAX) * 15.0f;
+#endif
 
   bool protectionOk = (voltageV >= hal.vLower && voltageV <= hal.vUpper && currentA <= hal.iUpper);
   if (levelPct >= 85.0f) pumpRequested = false;
@@ -81,6 +87,8 @@ void loop() {
   payload += "\"device_id\":\"" + String(DEVICE_ID) + "\",";
   payload += "\"system_id\":\"" + String(SYSTEM_ID) + "\",";
   payload += "\"board_type\":\"" + String(HAL_BOARD_NAME) + "\",";
+  payload += "\"supportsGpioIo\":true,";
+  payload += "\"gpioProtocolVersion\":1,";
   payload += "\"voltage_v\":" + String(voltageV, 1) + ",";
   payload += "\"current_a\":" + String(currentA, 1) + ",";
   payload += "\"ultrasonic_distance_m\":" + String(distM, 2) + ",";

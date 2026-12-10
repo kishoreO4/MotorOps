@@ -12,8 +12,10 @@ import {
   Sliders,
   Trash2,
   Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
+import { ApiError } from '../services/apiClient';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
@@ -21,6 +23,7 @@ import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
 import { ResidentSetupCard } from '../components/workspace/EspPairingModal';
+import { getFrontendBoardProfile } from '../utils/boardPins';
 import type {
   DiscoveredEspDevice,
   PinAssignment,
@@ -30,14 +33,18 @@ import type {
 
 type ProvisionStep = 'discover' | 'configure_router' | 'completed';
 
+const CLOUD_SCAN_UNAVAILABLE_MSG =
+  'Wi-Fi hardware service is not reachable from this device right now. Make sure MotorOps Hardware Service is running on this PC or connect directly by controller IP (192.168.4.1) below.';
+
 const PIN_OPTIONS = [
-  'D1 (GPIO5)',
-  'D2 (GPIO4)',
   'D5 (GPIO14)',
   'D6 (GPIO12)',
   'D7 (GPIO13)',
+  'D0 (GPIO16)',
+  'D1 (GPIO5)',
+  'D2 (GPIO4)',
   'D8 (GPIO15)',
-  'A0 (ADC)',
+  'A0',
 ];
 
 const ROLE_OPTIONS = [
@@ -47,7 +54,14 @@ const ROLE_OPTIONS = [
   { value: 'HOUSE_SUPPLY_VALVE', label: 'House Supply Valve' },
   { value: 'SUCTION_VALVE', label: 'Suction Valve (VLV-101)' },
   { value: 'DISCHARGE_VALVE', label: 'Transfer Valve (VLV-102)' },
-  { value: 'ULTRASONIC_SENSOR', label: 'Ultrasonic / Level Sensor' },
+  { value: 'VALVE_103_OUTLET', label: 'House Outlet Solenoid (VLV-103)' },
+  { value: 'DISPLAY_SCL', label: 'I2C Display SCL (D1 / GPIO5)' },
+  { value: 'DISPLAY_SDA', label: 'I2C Display SDA (D2 / GPIO4)' },
+  { value: 'ULTRASONIC_TRIG', label: 'Ultrasonic Trig (Digital Output)' },
+  { value: 'ULTRASONIC_ECHO', label: 'Ultrasonic Echo (Digital Input)' },
+  { value: 'ULTRASONIC_SENSOR', label: 'Ultrasonic / Level Sensor (Legacy)' },
+  { value: 'CURRENT_SENSOR', label: 'CT Current Sensor (A0 / ADC)' },
+  { value: 'VOLTAGE_SENSOR', label: 'Line Voltage Sensor (ADC)' },
   { value: 'FLOW_SENSOR', label: 'Water Flow Sensor' },
 ];
 
@@ -65,7 +79,7 @@ const NETWORK_GRADIENTS = [
 function getNetworkLogoMeta(ssid: string): { letter: string; gradient: string } {
   const clean = ssid.trim();
   const firstAlnum = clean.match(/[A-Za-z0-9]/)?.[0]?.toUpperCase() ?? '?';
-  if (clean.toLowerCase().startsWith('kvip-varman')) {
+  if (clean.toLowerCase().startsWith('kvip')) {
     return { letter: firstAlnum, gradient: NETWORK_GRADIENTS[0] };
   }
   let hash = 0;
@@ -115,6 +129,9 @@ export const PairDevicePage: React.FC = () => {
     provisionWifiRouter,
     cancelWifiPairing,
     pairEspDevice,
+    connectDirectDevice,
+    forgetEspWifi,
+    removeEspDevice,
     assignDevicePins,
     pushToast,
   } = useApp();
@@ -140,8 +157,10 @@ export const PairDevicePage: React.FC = () => {
   const [scanSecondsLeft, setScanSecondsLeft] = useState(15);
   const [confirmPairAp, setConfirmPairAp] = useState<ScannedApDevice | null>(null);
   const [devicePassword, setDevicePassword] = useState('');
+  const [overrideSavedPassword, setOverrideSavedPassword] = useState(false);
   const [showDevicePass, setShowDevicePass] = useState(false);
   const [pairModalError, setPairModalError] = useState('');
+  const [directTarget, setDirectTarget] = useState('');
   const [step, setStep] = useState<ProvisionStep>('discover');
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingSsid, setPairingSsid] = useState<string | null>(null);
@@ -178,7 +197,10 @@ export const PairDevicePage: React.FC = () => {
   });
   const [pinModalDevice, setPinModalDevice] = useState<DiscoveredEspDevice | null>(null);
   const [pinDraft, setPinDraft] = useState<PinAssignment[]>([]);
+  const [pinModalError, setPinModalError] = useState('');
   const [savingPins, setSavingPins] = useState(false);
+  const [forgetTargetDevice, setForgetTargetDevice] = useState<DiscoveredEspDevice | null>(null);
+  const [forgettingWifi, setForgettingWifi] = useState(false);
 
   useEffect(() => {
     void refreshWifiStatus();
@@ -217,6 +239,7 @@ export const PairDevicePage: React.FC = () => {
   const effectiveHouseId =
     userTier === 'Admin' ? targetHouseId : currentUser?.assignedHouseId || '';
   const selectedBlock = scadaSystems[effectiveSystemId];
+  const controllableDevices = discoveredEsps.filter((dev) => dev.remoteControllable === true);
 
   const runDeviceScan = async () => {
     setScanning(true);
@@ -234,7 +257,9 @@ export const PairDevicePage: React.FC = () => {
 
     try {
       const latestRes = await scanWifiDevices();
-      const leftover = SCAN_DURATION_MS - (Date.now() - startedAt);
+      const targetDurationMs =
+        latestRes.wifiStatus?.interfaceName === 'Cloud / Browser' ? 1800 : SCAN_DURATION_MS;
+      const leftover = targetDurationMs - (Date.now() - startedAt);
       if (leftover > 0) {
         await new Promise((resolve) => window.setTimeout(resolve, leftover));
       }
@@ -247,11 +272,15 @@ export const PairDevicePage: React.FC = () => {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to scan Wi-Fi devices.';
-      await refreshWifiStatus();
-      if (/turned off|wi-?fi settings|disabled|powered down/i.test(msg)) {
-        setWifiConfirmOpen(true);
+      if ((err instanceof ApiError && err.status === 404) || /404\b.*\/api\/hardware/i.test(msg)) {
+        setError(CLOUD_SCAN_UNAVAILABLE_MSG);
       } else {
-        setError(msg);
+        await refreshWifiStatus();
+        if (/turned off|wi-?fi settings|disabled|powered down/i.test(msg)) {
+          setWifiConfirmOpen(true);
+        } else {
+          setError(msg);
+        }
       }
     } finally {
       window.clearInterval(timer);
@@ -265,15 +294,15 @@ export const PairDevicePage: React.FC = () => {
     setCheckingWifi(true);
     try {
       const liveStatus = await refreshWifiStatus();
-      if (liveStatus?.radioOn) {
+      if (liveStatus && !liveStatus.radioOn) {
         setCheckingWifi(false);
-        await runDeviceScan();
+        setWifiConfirmOpen(true);
         return;
       }
     } finally {
       setCheckingWifi(false);
     }
-    setWifiConfirmOpen(true);
+    await runDeviceScan();
   };
 
   const handleConfirmAndScan = async () => {
@@ -288,7 +317,12 @@ export const PairDevicePage: React.FC = () => {
       }
     } catch (err) {
       setWifiConfirmOpen(false);
-      setError(err instanceof Error ? err.message : 'Could not enable Wi-Fi on this device.');
+      const msg = err instanceof Error ? err.message : 'Could not enable Wi-Fi on this device.';
+      if ((err instanceof ApiError && err.status === 404) || /404\b.*\/api\/hardware/i.test(msg)) {
+        setError(CLOUD_SCAN_UNAVAILABLE_MSG);
+      } else {
+        setError(msg);
+      }
       return;
     } finally {
       setEnablingWifi(false);
@@ -300,6 +334,7 @@ export const PairDevicePage: React.FC = () => {
   const openConfirmPair = (ap: ScannedApDevice) => {
     setConfirmPairAp(ap);
     setDevicePassword('');
+    setOverrideSavedPassword(false);
     setShowDevicePass(false);
     setPairModalError('');
   };
@@ -312,7 +347,7 @@ export const PairDevicePage: React.FC = () => {
     const needsPassword =
       !/^open$/i.test(ap.authentication) &&
       wifiStatus?.connectedSsid !== ap.ssid &&
-      !ap.savedProfile;
+      (!ap.savedProfile || overrideSavedPassword);
     if (needsPassword && !devicePassword.trim()) {
       setPairModalError('Enter the Wi-Fi password to connect to this device.');
       return;
@@ -324,7 +359,7 @@ export const PairDevicePage: React.FC = () => {
     try {
       const res = await pairWifiDevice({
         ssid: ap.ssid,
-        apPassword: devicePassword || undefined,
+        apPassword: !ap.savedProfile || overrideSavedPassword ? devicePassword || undefined : undefined,
         authentication: ap.authentication,
         systemId: effectiveSystemId || undefined,
         houseId: targetScope === 'HOUSE' ? effectiveHouseId || undefined : undefined,
@@ -363,6 +398,7 @@ export const PairDevicePage: React.FC = () => {
     } finally {
       setPairingBusy(false);
       setPairingSsid(null);
+      void refreshWifiStatus();
     }
   };
 
@@ -419,8 +455,36 @@ export const PairDevicePage: React.FC = () => {
     }
   };
 
+  const handleDirectConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = directTarget.trim();
+    if (!clean) return;
+    setPairingBusy(true);
+    setError('');
+    try {
+      const looksLikeHost =
+        /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/i.test(clean) ||
+        /^https?:\/\//i.test(clean) ||
+        clean.toLowerCase().endsWith('.local');
+      await connectDirectDevice({
+        ...(looksLikeHost ? { ipOrHost: clean } : { pairingCode: clean.toUpperCase() }),
+        systemId: effectiveSystemId || undefined,
+        houseId: targetScope === 'HOUSE' ? effectiveHouseId || undefined : undefined,
+        scope: userTier === 'Admin' ? targetScope : 'HOUSE',
+      });
+      setDirectTarget('');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not connect to controller with that IP or code.'
+      );
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
   const openPinAssignment = (dev: DiscoveredEspDevice) => {
     setPinModalDevice(dev);
+    setPinModalError('');
     setPinDraft(
       dev.pinAssignments && dev.pinAssignments.length > 0
         ? dev.pinAssignments
@@ -431,11 +495,32 @@ export const PairDevicePage: React.FC = () => {
   const handleSavePins = async () => {
     if (!pinModalDevice) return;
     setSavingPins(true);
+    setPinModalError('');
     try {
       await assignDevicePins(pinModalDevice.pairingCode, pinDraft);
       setPinModalDevice(null);
+    } catch (err) {
+      setPinModalError(err instanceof Error ? err.message : 'Failed to save pin assignments.');
     } finally {
       setSavingPins(false);
+    }
+  };
+
+  const handleConfirmForgetWifi = async () => {
+    if (!forgetTargetDevice) return;
+    setForgettingWifi(true);
+    setError('');
+    try {
+      await forgetEspWifi(forgetTargetDevice.pairingCode);
+      setForgetTargetDevice(null);
+      if (pairedInfo?.device.pairingCode === forgetTargetDevice.pairingCode) {
+        setPairedInfo(null);
+        setStep('discover');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reset controller Wi-Fi.');
+    } finally {
+      setForgettingWifi(false);
     }
   };
 
@@ -760,6 +845,12 @@ export const PairDevicePage: React.FC = () => {
                   </div>
                 </div>
 
+                <p className="rounded-md border border-[#E5EDE2] bg-[#FAFBF9] px-3 py-2 text-[11px] leading-relaxed text-[#55625C]">
+                  Saving restarts the controller onto this router and stores the credentials in
+                  permanent NVS flash—it will auto-reconnect on every power cycle until you use{' '}
+                  <strong className="text-[#1E2B30]">Forget Wi-Fi</strong> or full factory reset.
+                </p>
+
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                   <Button
                     type="button"
@@ -828,34 +919,77 @@ export const PairDevicePage: React.FC = () => {
 
                 {scannedAps.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-[#FAFBF9] px-3 py-4 text-center text-xs text-[#74817B]">
-                    Tap <strong>Scan Devices</strong> to search for nearby controllers.
+                    Tap <strong>Scan Devices</strong> to search for nearby Wi-Fi hotspots, or
+                    connect directly by controller IP / pairing code below.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {scannedAps.map((ap) => (
-                      <button
-                        key={ap.ssid}
-                        type="button"
-                        disabled={pairingBusy}
-                        onClick={() => openConfirmPair(ap)}
-                        className="group flex items-center gap-3 rounded-lg border border-[#D4E2CF] bg-white p-3 text-left shadow-xs transition hover:border-[#4E9B2A] hover:bg-[#F8FCF6]"
-                      >
-                        <DeviceLogoBadge
-                          ssid={ap.ssid}
-                          size="md"
-                          className="transition-transform group-hover:scale-105"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-bold text-[#1E2B30]">{ap.ssid}</p>
-                          <div className="mt-0.5 flex items-center gap-1.5">
-                            <Wifi className="h-3 w-3 text-[#4E9B2A]" />
-                            <span className="text-[11px] text-[#55625C]">{ap.signalPct}%</span>
+                    {scannedAps.map((ap) => {
+                      const isActiveWifi = wifiStatus?.connectedSsid === ap.ssid;
+                      return (
+                        <button
+                          key={ap.ssid}
+                          type="button"
+                          disabled={pairingBusy}
+                          onClick={() => openConfirmPair(ap)}
+                          className="group flex items-center gap-3 rounded-lg border border-[#D4E2CF] bg-white p-3 text-left shadow-xs transition hover:border-[#4E9B2A] hover:bg-[#F8FCF6]"
+                        >
+                          <DeviceLogoBadge
+                            ssid={ap.ssid}
+                            size="md"
+                            className="transition-transform group-hover:scale-105"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-bold text-[#1E2B30]">{ap.ssid}</p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              <Wifi className="h-3 w-3 text-[#4E9B2A]" />
+                              <span className="text-[11px] text-[#55625C]">{ap.signalPct}%</span>
+                              {isActiveWifi ? (
+                                <span className="rounded bg-[#EAF4E4] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#2D6E15]">
+                                  Current Wi-Fi
+                                </span>
+                              ) : ap.savedProfile ? (
+                                <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[9.5px] font-medium text-[#475569]">
+                                  Saved
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
-                        </div>
-                      </button>
-                    ))}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
+
+                <form
+                  onSubmit={(e) => void handleDirectConnect(e)}
+                  className="rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-2.5"
+                >
+                  <label
+                    htmlFor="direct-device-target"
+                    className="block text-[10.5px] font-semibold text-[#26343A]"
+                  >
+                    Connect Directly by Pairing Code or Controller IP
+                  </label>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <input
+                      id="direct-device-target"
+                      type="text"
+                      value={directTarget}
+                      onChange={(e) => setDirectTarget(e.target.value)}
+                      placeholder="e.g. GSV-48A2, CTRL-C-01, or 192.168.1.120"
+                      className="h-8 min-w-[190px] flex-1 rounded border border-[#DCE3DD] bg-white px-2.5 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="secondary"
+                      disabled={pairingBusy || !directTarget.trim()}
+                    >
+                      {pairingBusy && !pairingSsid ? 'Connecting…' : 'Connect Device'}
+                    </Button>
+                  </div>
+                </form>
               </div>
             )}
           </div>
@@ -871,7 +1005,7 @@ export const PairDevicePage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Router className="h-4 w-4 text-[#2D6E15]" />
               <h2 className="gsv-heading">
-                Connected Devices ({discoveredEsps.length})
+                Connected Devices ({controllableDevices.length})
               </h2>
             </div>
             <Button
@@ -886,24 +1020,31 @@ export const PairDevicePage: React.FC = () => {
           </div>
 
           <div className="bg-[#FAFBF9]/50 p-2.5 sm:p-3.5">
-            {discoveredEsps.length === 0 ? (
+            {controllableDevices.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-white px-3 py-4 text-center text-xs text-[#74817B]">
-                No devices connected yet.
+                No remotely controllable ESP devices online right now. Devices appear here with
+                their hardware name (e.g. <span className="font-mono">KVIP ESP32</span>) only
+                while actively connected and reachable for remote control.
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-2.5">
-                {discoveredEsps.map((dev, idx) => {
+                {controllableDevices.map((dev, idx) => {
                   const isPaired = Boolean(dev.pairedSystemId || dev.pairedHouseId);
                   const assignedBlock = dev.pairedSystemId ? scadaSystems[dev.pairedSystemId] : undefined;
                   const assignedHouse =
                     assignedBlock && dev.pairedHouseId
                       ? assignedBlock.destinationTank.floorUsers.find((h) => h.id === dev.pairedHouseId)
                       : undefined;
-                  const friendlyName = assignedHouse
+                  const deviceTitle =
+                    dev.deviceName?.trim() ||
+                    (dev.apSsid?.trim()
+                      ? `KVIP ${dev.boardType || 'ESP32'} (${dev.apSsid.trim()})`
+                      : `KVIP ${dev.boardType || 'ESP32'} (${dev.deviceId || `Controller ${idx + 1}`})`);
+                  const assignedLabel = assignedHouse
                     ? `${assignedBlock?.blockCode ?? ''} · ${assignedHouse.userName}`
                     : assignedBlock
-                      ? `${assignedBlock.blockCode} Controller`
-                      : `Controller ${idx + 1}`;
+                      ? assignedBlock.blockCode
+                      : undefined;
                   return (
                     <article
                       key={dev.pairingCode}
@@ -911,20 +1052,29 @@ export const PairDevicePage: React.FC = () => {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <DeviceLogoBadge ssid={friendlyName} size="sm" />
+                          <DeviceLogoBadge ssid={deviceTitle} size="sm" />
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="truncate text-xs font-bold text-[#1E2B30]">
-                                {friendlyName}
+                                {deviceTitle}
                               </span>
-                              <Badge tone={isPaired ? 'green' : 'neutral'} dot>
-                                {isPaired ? 'Connected' : 'Ready'}
+                              <Badge tone="green" dot>
+                                Remote Ready
                               </Badge>
+                              {assignedLabel && (
+                                <Badge tone="neutral">{assignedLabel}</Badge>
+                              )}
                             </div>
+                            <p className="mt-0.5 truncate font-mono text-[10.5px] text-[#74817B]">
+                              {dev.deviceId} · {dev.pairingCode}
+                              {dev.wifiSsid ? ` · Wi-Fi: ${dev.wifiSsid}` : ''}
+                              {dev.ipAddress ? ` · ${dev.ipAddress}` : ''}
+                              {dev.firmwareVersion ? ` · v${dev.firmwareVersion}` : ''}
+                            </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Button
                             size="sm"
                             variant="secondary"
@@ -933,18 +1083,111 @@ export const PairDevicePage: React.FC = () => {
                             <Sliders className="h-3.5 w-3.5 text-[#3C7B1F]" />
                             Configure
                           </Button>
-                          {!isPaired && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            title="Erase saved Wi-Fi router details so ESP restarts into setup AP mode"
+                            onClick={() => setForgetTargetDevice(dev)}
+                          >
+                            <WifiOff className="h-3.5 w-3.5 text-[#D1602D]" />
+                            Forget Wi-Fi
+                          </Button>
+                          {(!isPaired ||
+                            (effectiveSystemId && dev.pairedSystemId !== effectiveSystemId) ||
+                            (targetScope === 'HOUSE' &&
+                              effectiveHouseId &&
+                              dev.pairedHouseId !== effectiveHouseId)) && (
                             <Button
                               size="sm"
                               variant="primary"
                               disabled={pairingBusy}
                               onClick={() => void handleManualPair(dev.pairingCode)}
                             >
-                              Connect
+                              {isPaired ? 'Connect Here' : 'Connect'}
                             </Button>
                           )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Remove ${dev.deviceId}`}
+                            title="Remove controller"
+                            onClick={() =>
+                              void removeEspDevice(dev.pairingCode).catch((err) =>
+                                pushToast({
+                                  title: 'Remove Failed',
+                                  description:
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not remove controller.',
+                                  variant: 'error',
+                                })
+                              )
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-[#C82820]" />
+                          </Button>
                         </div>
                       </div>
+
+                      {assignedBlock && (
+                        <div className="grid grid-cols-2 gap-1.5 rounded-md border border-[#E4EDE1] bg-[#FAFDF8] px-2.5 py-2 text-[11px] sm:grid-cols-4">
+                          <div>
+                            <span className="block text-[9.5px] uppercase tracking-wide text-[#74817B]">
+                              Flow Sensor
+                            </span>
+                            <span className="font-mono font-semibold text-[#1E2B30]">
+                              {(assignedBlock.hardware?.flowRateLpm ?? 0).toFixed(2)} L/m
+                            </span>
+                            <span className="block font-mono text-[9.5px] text-[#55625C]">
+                              {assignedBlock.hardware?.flowPulses ?? 0} Hz ·{' '}
+                              {(assignedBlock.hardware?.totalFlowLiters ?? 0).toFixed(1)} L
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-[9.5px] uppercase tracking-wide text-[#74817B]">
+                              Ultrasonic
+                            </span>
+                            <span className="font-mono font-semibold text-[#1E2B30]">
+                              {assignedBlock.destinationTank.levelPercent.toFixed(1)}%
+                            </span>
+                            {typeof assignedBlock.hardware?.ultrasonicDistanceCm === 'number' &&
+                              assignedBlock.hardware.ultrasonicDistanceCm > 0 && (
+                                <span className="block font-mono text-[9.5px] text-[#55625C]">
+                                  {assignedBlock.hardware.ultrasonicDistanceCm.toFixed(1)} cm
+                                </span>
+                              )}
+                          </div>
+                          <div>
+                            <span className="block text-[9.5px] uppercase tracking-wide text-[#74817B]">
+                              Line / Motor
+                            </span>
+                            <span className="font-mono font-semibold text-[#1E2B30]">
+                              {assignedBlock.supplyVoltageVolts} V ·{' '}
+                              {assignedBlock.motorCurrentAmps.toFixed(2)} A
+                            </span>
+                            <span className="block font-mono text-[9.5px] text-[#55625C]">
+                              {assignedBlock.motorPowerKw.toFixed(2)} kW
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-[9.5px] uppercase tracking-wide text-[#74817B]">
+                              Telemetry
+                            </span>
+                            <span
+                              className={`font-mono font-semibold ${
+                                assignedBlock.dataSource === 'LIVE_HARDWARE'
+                                  ? 'text-[#2D6E15]'
+                                  : 'text-[#74817B]'
+                              }`}
+                            >
+                              {assignedBlock.dataSource === 'LIVE_HARDWARE' ? 'LIVE' : 'STANDBY'}
+                            </span>
+                            <span className="block font-mono text-[9.5px] text-[#55625C]">
+                              Probe: {assignedBlock.hardware?.dualProbeOk === false ? 'DRY' : 'WET'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
 
                       {dev.pinAssignments && dev.pinAssignments.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 border-t border-[#EEF2EE] pt-2">
@@ -1056,44 +1299,76 @@ export const PairDevicePage: React.FC = () => {
             </div>
 
             {!/^open$/i.test(confirmPairAp.authentication) &&
-              wifiStatus?.connectedSsid !== confirmPairAp.ssid &&
-              (confirmPairAp.savedProfile ? (
+              wifiStatus?.connectedSsid === confirmPairAp.ssid && (
                 <div className="rounded-md border border-[#C8DFBD] bg-[#F3FAF0] px-3 py-2 text-xs text-[#2D6E15]">
-                  Saved on this device — uses your saved Wi-Fi password automatically.
+                  Already connected to <strong>{confirmPairAp.ssid}</strong> — click{' '}
+                  <strong>Pair</strong> to open Router Wi-Fi setup.
                 </div>
-              ) : (
-                <div>
-                  <label
-                    htmlFor="pair-device-password"
-                    className="block text-xs font-medium text-[#1E2B30]"
-                  >
-                    Wi-Fi Password
-                  </label>
-                  <div className="relative mt-1">
-                    <input
-                      id="pair-device-password"
-                      type={showDevicePass ? 'text' : 'password'}
-                      autoFocus
-                      value={devicePassword}
-                      onChange={(e) => setDevicePassword(e.target.value)}
-                      placeholder={`Enter password for ${confirmPairAp.ssid}`}
-                      className="h-9 w-full rounded-md border border-[#DCE3DD] bg-white pl-3 pr-9 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowDevicePass((v) => !v)}
-                      aria-label={showDevicePass ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#74817B] hover:text-[#26343A]"
-                    >
-                      {showDevicePass ? (
-                        <EyeOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
+              )}
+
+            {!/^open$/i.test(confirmPairAp.authentication) &&
+              wifiStatus?.connectedSsid !== confirmPairAp.ssid && (
+                <div className="space-y-2">
+                  {confirmPairAp.savedProfile && !overrideSavedPassword ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#C8DFBD] bg-[#F3FAF0] px-3 py-2 text-xs text-[#2D6E15]">
+                      <span>Saved on this device — uses your saved Wi-Fi password automatically.</span>
+                      <button
+                        type="button"
+                        onClick={() => setOverrideSavedPassword(true)}
+                        className="font-semibold underline hover:text-[#1E3B16]"
+                      >
+                        Use different password
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <label
+                          htmlFor="pair-device-password"
+                          className="block text-xs font-medium text-[#1E2B30]"
+                        >
+                          Wi-Fi Password
+                        </label>
+                        {confirmPairAp.savedProfile && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverrideSavedPassword(false);
+                              setDevicePassword('');
+                            }}
+                            className="text-[11px] font-medium text-[#3C7B1F] underline"
+                          >
+                            Use saved profile
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative mt-1">
+                        <input
+                          id="pair-device-password"
+                          type={showDevicePass ? 'text' : 'password'}
+                          autoFocus
+                          value={devicePassword}
+                          onChange={(e) => setDevicePassword(e.target.value)}
+                          placeholder={`Enter password for ${confirmPairAp.ssid}`}
+                          className="h-9 w-full rounded-md border border-[#DCE3DD] bg-white pl-3 pr-9 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowDevicePass((v) => !v)}
+                          aria-label={showDevicePass ? 'Hide password' : 'Show password'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#74817B] hover:text-[#26343A]"
+                        >
+                          {showDevicePass ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ))}
+              )}
 
             {pairModalError && (
               <div className="rounded-md border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
@@ -1158,31 +1433,9 @@ export const PairDevicePage: React.FC = () => {
             </ol>
           </div>
 
-          <div className="space-y-2 rounded-lg border border-[#E5EDE2] bg-[#FAFBF9] p-3">
-            <span className="block font-semibold text-[#1E2B30]">Example</span>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div>
-                <span className="block text-[11px] font-medium text-[#55625C]">
-                  Wi-Fi Name
-                </span>
-                <input
-                  readOnly
-                  value="Home_Fiber_5G"
-                  className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A]"
-                />
-              </div>
-              <div>
-                <span className="block text-[11px] font-medium text-[#55625C]">
-                  Wi-Fi Password
-                </span>
-                <input
-                  readOnly
-                  type="password"
-                  value="••••••••••••"
-                  className="mt-1 h-8 w-full rounded-md border border-[#DCE3DD] bg-white px-2.5 text-xs text-[#26343A]"
-                />
-              </div>
-            </div>
+          <div className="rounded-lg border border-[#E5EDE2] bg-[#FAFBF9] p-3 text-xs text-[#55625C]">
+            Enter your actual local 2.4 GHz router Wi-Fi SSID and password in the setup fields on
+            the main pairing form once your controller hotspot is connected.
           </div>
         </div>
       </Modal>
@@ -1190,11 +1443,21 @@ export const PairDevicePage: React.FC = () => {
       {/* Port Function Assignment Modal */}
       <Modal
         open={Boolean(pinModalDevice)}
-        onClose={() => setPinModalDevice(null)}
+        onClose={() => {
+          setPinModalDevice(null);
+          setPinModalError('');
+        }}
         title="Device Functions"
         footer={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setPinModalDevice(null)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setPinModalDevice(null);
+                setPinModalError('');
+              }}
+            >
               Cancel
             </Button>
             <Button
@@ -1208,77 +1471,157 @@ export const PairDevicePage: React.FC = () => {
           </>
         }
       >
-        <div className="space-y-3">
-          {pinDraft.map((row, index) => (
-            <div
-              key={index}
-              className="grid grid-cols-1 gap-2 rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-2.5 sm:grid-cols-12 sm:items-center"
-            >
-              <div className="sm:col-span-4">
-                <Select
-                  size="sm"
-                  wrapperClassName="w-full"
-                  aria-label="GPIO Pin"
-                  value={row.pin}
-                  onChange={(e) =>
-                    setPinDraft((prev) =>
-                      prev.map((item, i) => (i === index ? { ...item, pin: e.target.value } : item))
-                    )
-                  }
+        {(() => {
+          const boardProfile = getFrontendBoardProfile(
+            pinModalDevice?.boardType ?? pinModalDevice?.firmwareVersion
+          );
+          const boardPins = boardProfile.pins.filter((p) => !p.isReserved).map((p) => p.pin);
+          const dynamicPinOptions = Array.from(
+            new Set([
+              ...boardPins,
+              ...PIN_OPTIONS,
+              ...pinDraft.map((r) => r.pin).filter(Boolean),
+            ])
+          );
+          return (
+            <div className="space-y-3">
+              {pinDraft.map((row, index) => (
+                <div
+                  key={index}
+                  className="grid grid-cols-1 gap-2 rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-2.5 sm:grid-cols-12 sm:items-center"
                 >
-                  {PIN_OPTIONS.map((pin) => (
-                    <option key={pin} value={pin}>
-                      {pin}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div className="sm:col-span-7">
-                <Select
-                  size="sm"
-                  wrapperClassName="w-full"
-                  aria-label="Port Function"
-                  value={row.role}
-                  onChange={(e) =>
-                    setPinDraft((prev) =>
-                      prev.map((item, i) => (i === index ? { ...item, role: e.target.value } : item))
-                    )
-                  }
-                >
-                  {ROLE_OPTIONS.map((role) => (
-                    <option key={role.value} value={role.value}>
-                      {role.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div className="flex justify-end sm:col-span-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setPinDraft((prev) => prev.filter((_, i) => i !== index))}
-                  title="Remove pin mapping"
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-[#74817B] hover:text-[#C82820]" />
-                </Button>
-              </div>
-            </div>
-          ))}
+                  <div className="sm:col-span-4">
+                    <Select
+                      size="sm"
+                      wrapperClassName="w-full"
+                      aria-label="GPIO Pin"
+                      value={row.pin}
+                      onChange={(e) =>
+                        setPinDraft((prev) =>
+                          prev.map((item, i) => (i === index ? { ...item, pin: e.target.value } : item))
+                        )
+                      }
+                    >
+                      {dynamicPinOptions.map((pin) => (
+                        <option key={pin} value={pin}>
+                          {pin}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="sm:col-span-7">
+                    <Select
+                      size="sm"
+                      wrapperClassName="w-full"
+                      aria-label="Port Function"
+                      value={row.role}
+                      onChange={(e) =>
+                        setPinDraft((prev) =>
+                          prev.map((item, i) => (i === index ? { ...item, role: e.target.value } : item))
+                        )
+                      }
+                    >
+                      {ROLE_OPTIONS.map((role) => (
+                        <option key={role.value} value={role.value}>
+                          {role.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="flex justify-end sm:col-span-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setPinDraft((prev) => prev.filter((_, i) => i !== index))}
+                      title="Remove pin mapping"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-[#74817B] hover:text-[#C82820]" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
 
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              setPinDraft((prev) => [
-                ...prev,
-                { pin: 'D6 (GPIO12)', role: 'HOUSE_SUPPLY_VALVE' },
-              ])
-            }
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Pin Mapping
-          </Button>
-        </div>
+              {pinModalError && (
+                <div className="rounded-md border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
+                  {pinModalError}
+                </div>
+              )}
+
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  setPinDraft((prev) => [
+                    ...prev,
+                    { pin: boardPins[0] ?? 'D6 (GPIO12)', role: 'HOUSE_SUPPLY_VALVE' },
+                  ])
+                }
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Pin Mapping
+              </Button>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* Forget Wi-Fi Confirmation Modal */}
+      <Modal
+        open={Boolean(forgetTargetDevice)}
+        onClose={() => {
+          if (!forgettingWifi) setForgetTargetDevice(null);
+        }}
+        title="Forget Saved Router Wi-Fi?"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={forgettingWifi}
+              onClick={() => setForgetTargetDevice(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="warning"
+              size="sm"
+              disabled={forgettingWifi || !forgetTargetDevice}
+              onClick={() => void handleConfirmForgetWifi()}
+            >
+              <WifiOff className="h-3.5 w-3.5" />
+              {forgettingWifi ? 'Resetting Wi-Fi…' : 'Forget Wi-Fi & Restart AP'}
+            </Button>
+          </>
+        }
+      >
+        {forgetTargetDevice && (
+          <div className="space-y-2.5 text-xs text-[#55625C]">
+            <div className="rounded-md border border-[#E5EDE2] bg-[#FAFBF9] p-3">
+              <p className="font-bold text-[#1E2B30]">
+                {forgetTargetDevice.deviceId}{' '}
+                <span className="font-mono font-normal text-[#74817B]">
+                  ({forgetTargetDevice.pairingCode})
+                </span>
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-[#74817B]">
+                {forgetTargetDevice.wifiSsid
+                  ? `Current Router: ${forgetTargetDevice.wifiSsid}`
+                  : 'Router Wi-Fi stored in controller flash'}
+                {forgetTargetDevice.ipAddress ? ` · ${forgetTargetDevice.ipAddress}` : ''}
+              </p>
+            </div>
+            <p className="leading-relaxed">
+              This clears only the saved router Wi-Fi name and password on the ESP32 and restarts
+              it into setup hotspot mode (<span className="font-mono">KVIP-VARMAN-XXXX</span>) so
+              you can configure a different router.
+            </p>
+            <p className="text-[11px] text-[#74817B]">
+              Motor timers, protection limits, and EEPROM settings stay intact. If the controller is
+              currently offline, the command is queued and runs automatically when it next checks
+              in.
+            </p>
+          </div>
+        )}
       </Modal>
     </div>
   );

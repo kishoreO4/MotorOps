@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, CheckCheck, Droplets, Search, ShieldAlert } from 'lucide-react';
+import { Check, CheckCheck, Droplets, Search, ShieldAlert, X } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -7,15 +7,31 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
 import type { AlarmCategory, AlarmStatus } from '../types/domain';
 
+const RESOLVED_VIEW_TTL_MS = 24 * 60 * 60 * 1000;
+
 export const AlertsPage: React.FC = () => {
-  const { alarms, acknowledgeAlarm, resolveAlarm } = useApp();
+  const { alarms, acknowledgeAlarm, resolveAlarm, dismissAlarm } = useApp();
   const [query, setQuery] = useState('');
   const [statusTab, setStatusTab] = useState<'ALL' | AlarmStatus>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | AlarmCategory>('ALL');
 
+  const visibleAlarms = useMemo(() => {
+    const now = Date.now();
+    return alarms.filter((a) => {
+      if (a.dismissedFromView) return false;
+      if (a.status === 'Resolved' && a.resolvedAt) {
+        const resolvedMs = Date.parse(a.resolvedAt);
+        if (Number.isFinite(resolvedMs) && now - resolvedMs >= RESOLVED_VIEW_TTL_MS) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [alarms]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return alarms.filter((a) => {
+    return visibleAlarms.filter((a) => {
       const matchesQ =
         !q ||
         a.id.toLowerCase().includes(q) ||
@@ -26,13 +42,13 @@ export const AlertsPage: React.FC = () => {
       const matchesCategory = categoryFilter === 'ALL' || a.category === categoryFilter;
       return matchesQ && matchesStatus && matchesCategory;
     });
-  }, [alarms, categoryFilter, query, statusTab]);
+  }, [visibleAlarms, categoryFilter, query, statusTab]);
 
-  const activeCount = alarms.filter((a) => a.status === 'Active').length;
-  const ackCount = alarms.filter((a) => a.status === 'Acknowledged').length;
+  const activeCount = visibleAlarms.filter((a) => a.status === 'Active').length;
+  const ackCount = visibleAlarms.filter((a) => a.status === 'Acknowledged').length;
 
   return (
-    <div className="space-y-3 sm:space-y-3.5">
+    <div className="flex flex-1 flex-col space-y-2.5 sm:space-y-3">
       <PageHeader
         eyebrow="Monitoring"
         title="Alerts & Warnings"
@@ -94,14 +110,14 @@ export const AlertsPage: React.FC = () => {
       </div>
 
       {/* Alerts Card Setup */}
-      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
-        <div className="gsv-section-head flex items-center justify-between px-4 py-3">
+      <section className="flex flex-1 flex-col overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
+        <div className="gsv-section-head flex items-center justify-between px-4 py-2.5">
           <h2 className="gsv-heading">Alerts &amp; Rule Events ({filtered.length})</h2>
         </div>
 
-        <div className="p-3 sm:p-3.5">
+        <div className="flex flex-1 flex-col p-3 sm:p-3.5">
           {filtered.length === 0 ? (
-            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-4 text-center text-xs text-[#74817B]">
+            <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-6 text-center text-xs text-[#74817B]">
               No active violations. Alerts only appear when a house exceeds short-period water
               usage or when a Normal User modifies an Admin setting.
             </div>
@@ -119,9 +135,6 @@ export const AlertsPage: React.FC = () => {
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone={alarm.severity === 'Critical' ? 'red' : 'orange'} dot>
-                          {alarm.severity}
-                        </Badge>
                         <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-[#55625C]">
                           {alarm.category === 'ADMIN_SETTING_OVERRIDE' ? (
                             <>
@@ -136,17 +149,28 @@ export const AlertsPage: React.FC = () => {
                           )}
                         </span>
                       </div>
-                      <Badge
-                        tone={
-                          alarm.status === 'Active'
-                            ? 'orange'
-                            : alarm.status === 'Acknowledged'
-                              ? 'neutral'
-                              : 'green'
-                        }
-                      >
-                        {alarm.status}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge
+                          tone={
+                            alarm.status === 'Active'
+                              ? 'orange'
+                              : alarm.status === 'Acknowledged'
+                                ? 'neutral'
+                                : 'green'
+                          }
+                        >
+                          {alarm.status}
+                        </Badge>
+                        <button
+                          type="button"
+                          onClick={() => dismissAlarm(alarm.id)}
+                          aria-label={`Remove alert ${alarm.id}`}
+                          title="Remove from alerts view (saved in database for 6 months)"
+                          className="rounded p-1 text-[#74817B] transition-colors hover:bg-white/80 hover:text-[#26343A]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     <p className="mt-2 font-mono text-xs font-bold text-[#26343A]">

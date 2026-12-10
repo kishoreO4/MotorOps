@@ -56,7 +56,7 @@ export const EnergyMonitoringPage: React.FC = () => {
       />
 
       {/* Complex-wide Energy KPIs */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-3 sm:p-4">
           <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
             <span className="flex items-center gap-1 font-medium">

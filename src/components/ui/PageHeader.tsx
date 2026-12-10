@@ -20,7 +20,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
 }) => {
   const tipContent = infoText ?? subtitle;
   return (
-    <div className="rounded-xl border border-[#2D6E15]/30 bg-gradient-to-r from-[#21570E] via-[#3A841E] to-[#5CA630] px-3 py-2.5 shadow-[0_4px_14px_rgba(33,87,14,0.16)] sm:px-4 sm:py-3">
+    <div className="rounded-xl border border-[#1E4F0E]/35 bg-gradient-to-r from-[#19450A] via-[#2C6B16] to-[#458B22] px-3 py-2.5 shadow-[0_4px_14px_rgba(25,69,10,0.22)] sm:px-4 sm:py-3">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0">
           {eyebrow && (

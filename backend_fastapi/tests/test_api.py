@@ -38,7 +38,9 @@ class FailingCloudAdapter(DatabaseAdapter):
     def healthcheck(self) -> Dict[str, Any]:
         return {"provider": self.provider_name, "ok": self.online}
 
-    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_user_by_username(
+        self, username: str, user_tier: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
         return None
 
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
@@ -118,14 +120,17 @@ def client(tmp_path):
         yield tc
 
 
-def _login(tc: TestClient, username: str, password: str) -> str:
-    res = tc.post("/api/auth/login", json={"username": username, "password": password})
+def _login(tc: TestClient, username: str, password: str, user_tier: str = "Admin") -> str:
+    res = tc.post(
+        "/api/auth/login",
+        json={"username": username, "password": password, "user_tier": user_tier},
+    )
     assert res.status_code == 200
     return res.json()["token"]
 
 
 def test_hal_boards_and_device_registration(client: TestClient):
-    token = _login(client, "manager", "admin123")
+    token = _login(client, "12345678", "87654321", "Admin")
     headers = {"Authorization": f"Bearer {token}"}
 
     boards_res = client.get("/api/hal/boards")
@@ -161,7 +166,7 @@ def test_hal_boards_and_device_registration(client: TestClient):
 
 
 def test_sensors_motor_control_and_trip_automation(client: TestClient):
-    admin_token = _login(client, "manager", "admin123")
+    admin_token = _login(client, "12345678", "87654321", "Admin")
     headers = {"Authorization": f"Bearer {admin_token}"}
 
     sys_res = client.post("/api/systems", headers=headers, json={"name": "North Wing"})
@@ -221,8 +226,8 @@ def test_sensors_motor_control_and_trip_automation(client: TestClient):
 
 
 def test_ota_updates_capabilities_sha256_and_progress(client: TestClient):
-    admin_token = _login(client, "manager", "admin123")
-    user_token = _login(client, "resident", "user123")
+    admin_token = _login(client, "12345678", "87654321", "Admin")
+    user_token = _login(client, "12345678", "87654321", "User")
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
     user_headers = {"Authorization": f"Bearer {user_token}"}
 

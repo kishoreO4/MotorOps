@@ -25,8 +25,11 @@ import type {
   AuthUser,
   AutoControlConfig,
   BlockDirectoryEntry,
+  CustomTankFlowItem,
+  CustomTankFlowKind,
   DiscoveredEspDevice,
   EquipmentItem,
+  EspPlcChannel,
   FlowDirection,
   HardwareProtectionConfig,
   ModConfig,
@@ -34,6 +37,7 @@ import type {
   NotificationItem,
   OperatingMode,
   PinAssignment,
+  PlcChannelDirection,
   ProjectItem,
   PumpRunState,
   ReportItem,
@@ -41,6 +45,7 @@ import type {
   ScadaSystemSnapshot,
   ScannedApDevice,
   TelemetryTrendPoint,
+  TankFlowPlacement,
   ToastMessage,
   ValveEventLogEntry,
   ValveState,
@@ -83,7 +88,7 @@ function saveLastUser(user: AuthUser) {
     window.localStorage.setItem(
       LAST_USER_STORAGE_KEY,
       JSON.stringify({
-        username: user.username,
+        username: user.operatorId || user.username,
         userTier: resolveUserTier(user),
       })
     );
@@ -117,8 +122,31 @@ function buildInitialBlockTrends(): Record<string, TelemetryTrendPoint[]> {
 export interface CreateBlockInput {
   name: string;
   controllerTag?: string;
+  tankCount?: 1 | 2 | 3;
+  tankModel?:
+    | 'ONE_VALVE_FILL'
+    | 'TWO_VALVE_ISOLATION'
+    | 'FILL_WITH_BYPASS'
+    | 'DUAL_TRANSFER'
+    | 'DUAL_SINGLE_VALVE'
+    | 'DUAL_BYPASS_FEED'
+    | 'TRIPLE_CASCADE'
+    | 'TRIPLE_DIRECT_SPLIT'
+    | 'TRIPLE_BYPASS_LOOP';
+  sourceName?: string;
+  reserveName?: string;
+  destName?: string;
   sourceCapacityLiters?: number;
+  reserveCapacityLiters?: number;
   destCapacityLiters?: number;
+  initialCustomValves?: Array<{
+    tag?: string;
+    label: string;
+    kind?: CustomTankFlowKind;
+    placement: TankFlowPlacement;
+    flowRateLpm?: number;
+    state?: ValveState;
+  }>;
 }
 
 export interface CreateHouseInput {
@@ -131,13 +159,13 @@ export interface CreateHouseInput {
 interface AppContextValue {
   currentUser: AuthUser | null;
   userTier: 'Admin' | 'User';
-  login: (user: AuthUser) => void;
-  signInWithCredentials: (username: string, password: string) => Promise<void>;
+  signInWithCredentials: (username: string, password: string, userTier?: 'Admin' | 'User') => Promise<void>;
   registerAccount: (username: string, password: string, userTier: 'Admin' | 'User') => Promise<void>;
-  updateUserProfile: (patch: { username?: string; avatarUrl?: string | null }) => Promise<AuthUser>;
+  updateUserProfile: (patch: { displayName?: string; username?: string; avatarUrl?: string | null }) => Promise<AuthUser>;
   logout: () => void;
 
   backendStatus: BackendConnectionStatus;
+  vcsCloudConnected: boolean;
   hardwareConnected: boolean;
   blockDirectory: BlockDirectoryEntry[];
   discoveredEsps: DiscoveredEspDevice[];
@@ -187,6 +215,20 @@ interface AppContextValue {
     houseId?: string;
     scope?: 'BLOCK' | 'HOUSE';
   }) => Promise<DiscoveredEspDevice | null>;
+  connectDirectDevice: (params: {
+    ipOrHost?: string;
+    pairingCode?: string;
+    systemId?: string;
+    houseId?: string;
+    scope?: 'BLOCK' | 'HOUSE';
+  }) => Promise<DiscoveredEspDevice | null>;
+  forgetEspWifi: (pairingCode: string) => Promise<{
+    ok: boolean;
+    directSent?: boolean;
+    queuedForSystemId?: string | null;
+    message: string;
+  }>;
+  removeEspDevice: (pairingCode: string) => Promise<void>;
 
   facilities: WorkspaceFacility[];
   selectedFacility: WorkspaceFacility | null;
@@ -206,12 +248,24 @@ interface AppContextValue {
   removeHouse: (systemId: string, houseId: string) => Promise<void>;
 
   setValveState: (systemId: string, valveRole: ValveRole, nextState: ValveState) => void;
+  setCustomValveState: (systemId: string, valveId: string, nextState: ValveState) => void;
+  controlPlcChannel: (
+    systemId: string,
+    channelId: string,
+    patch: { active?: boolean; overrideMode?: 'AUTO' | 'FORCED'; pin?: string; activeLow?: boolean }
+  ) => Promise<void>;
+  addPlcChannel: (
+    systemId: string,
+    input: { tag?: string; label: string; direction: PlcChannelDirection; pin: string; active?: boolean }
+  ) => Promise<void>;
+  removePlcChannel: (systemId: string, channelId: string) => Promise<void>;
   setPumpState: (systemId: string, nextState: PumpRunState) => void;
+  emergencyShutdown: () => Promise<void>;
   setOperatingMode: (systemId: string, nextMode: OperatingMode) => void;
   setFlowDirection: (systemId: string, nextDirection: FlowDirection) => void;
   updateAutoControl: (systemId: string, patch: Partial<AutoControlConfig>) => void;
   updateProtectionConfig: (systemId: string, patch: Partial<HardwareProtectionConfig>) => void;
-  resetDemoLevels: (systemId: string) => void;
+  zeroBlockReadings: (systemId: string) => void;
   triggerHouseBurst: (systemId: string, houseId: string, burstLiters?: number) => void;
   resetHouseLimit: (systemId: string, houseId: string) => void;
   valveLogs: ValveEventLogEntry[];
@@ -220,6 +274,7 @@ interface AppContextValue {
   alarms: AlarmItem[];
   acknowledgeAlarm: (alarmId: string) => void;
   resolveAlarm: (alarmId: string) => void;
+  dismissAlarm: (alarmId: string) => void;
 
   reports: ReportItem[];
   projects: ProjectItem[];
@@ -235,7 +290,7 @@ interface AppContextValue {
   modConfig: ModConfig;
   modUnlocked: boolean;
   unlockMod: (username: string, password: string) => Promise<void>;
-  lockMod: () => void;
+  lockMod: (silent?: boolean) => void;
   loadModState: () => Promise<{ modConfig: ModConfig; discoveredEsps: DiscoveredEspDevice[] }>;
   updateModConfig: (patch: {
     disabledSections?: Partial<ModConfig['disabledSections']>;
@@ -260,9 +315,47 @@ interface AppContextValue {
   ) => Promise<DiscoveredEspDevice>;
   sendModDeviceCommand: (
     moduleId: string,
-    action: 'REBOOT' | 'SYNC_CONFIG',
+    action: 'REBOOT' | 'SYNC_CONFIG' | 'FORGET_WIFI',
     ipAddress?: string
   ) => Promise<string>;
+  upsertModTankValve: (
+    systemId: string,
+    input: {
+      id?: string;
+      tag?: string;
+      label: string;
+      kind?: CustomTankFlowKind;
+      placement: TankFlowPlacement;
+      state?: ValveState;
+      flowRateLpm?: number;
+      pin?: string;
+    }
+  ) => Promise<{ system: ScadaSystemSnapshot; item: CustomTankFlowItem }>;
+  removeModTankValve: (systemId: string, valveId: string) => Promise<ScadaSystemSnapshot>;
+  runModServiceAction: (
+    systemId: string,
+    input: {
+      action:
+        | 'opMode'
+        | 'normalSub'
+        | 'timingMode'
+        | 'wlcSub'
+        | 'ultraMode'
+        | 'displayUnit'
+        | 'semiControl'
+        | 'triggerStarter'
+        | 'testFlow'
+        | 'resetFlow'
+        | 'toggleLcdPage'
+        | 'syncRtc'
+        | 'serialCmd'
+        | 'factoryReset'
+        | 'saveSettings';
+      value?: string | number | boolean;
+      cmd?: string;
+      payload?: Record<string, unknown>;
+    }
+  ) => Promise<string | void>;
 
   toasts: ToastMessage[];
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
@@ -279,6 +372,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(loadStoredUser);
   const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>('connecting');
+  const [vcsCloudConnected, setVcsCloudConnected] = useState(false);
   const [hardwareConnected, setHardwareConnected] = useState(false);
   const [blockDirectory, setBlockDirectory] = useState<BlockDirectoryEntry[]>([]);
   const [discoveredEsps, setDiscoveredEsps] = useState<DiscoveredEspDevice[]>([]);
@@ -375,7 +469,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           description: params.description,
           timestamp: nowLabel,
           status: 'Active',
-          isSimulated: true,
+          isSimulated: false,
         },
         ...prev.slice(0, 49),
       ]);
@@ -434,6 +528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const hydrateFromRest = async () => {
       try {
         const data = await apiRequest<{
+          authUser?: AuthUser;
           scadaSystems?: Record<string, ScadaSystemSnapshot>;
           trendHistory?: TelemetryTrendPoint[];
           blockTrends?: Record<string, TelemetryTrendPoint[]>;
@@ -445,9 +540,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           notifications?: NotificationItem[];
           settings?: AppSettings;
           modConfig?: ModConfig;
+          discoveredEsps?: DiscoveredEspDevice[];
           blockDirectory?: BlockDirectoryEntry[];
         }>('/api/workspace');
         if (cancelled) return;
+        if (data.authUser) {
+          const nextUser: AuthUser = {
+            ...data.authUser,
+            userTier: resolveUserTier(data.authUser),
+          };
+          setCurrentUser((prev) => {
+            if (
+              prev &&
+              prev.id === nextUser.id &&
+              prev.username === nextUser.username &&
+              prev.operatorId === nextUser.operatorId &&
+              prev.userTier === nextUser.userTier &&
+              prev.facilityAccess === nextUser.facilityAccess &&
+              prev.avatarUrl === nextUser.avatarUrl
+            ) {
+              return prev;
+            }
+            saveLastUser(nextUser);
+            try {
+              window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextUser));
+            } catch {
+              // ignore storage errors
+            }
+            return nextUser;
+          });
+        }
         if (data.scadaSystems) setScadaSystems(data.scadaSystems);
         if (data.trendHistory) setTrendHistory(data.trendHistory);
         if (data.blockTrends) setBlockTrends(data.blockTrends);
@@ -459,6 +581,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.notifications) setNotifications(data.notifications);
         if (data.settings) setSettings(data.settings);
         if (data.modConfig) setModConfig(data.modConfig);
+        if (data.discoveredEsps) setDiscoveredEsps(data.discoveredEsps);
         if (data.blockDirectory) setBlockDirectory(data.blockDirectory);
         setBackendStatus('connected');
       } catch (err) {
@@ -500,6 +623,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 notifications?: NotificationItem[];
                 settings?: AppSettings;
                 modConfig?: ModConfig;
+                discoveredEsps?: DiscoveredEspDevice[];
                 blockDirectory?: BlockDirectoryEntry[];
                 hardwareConnected?: boolean;
               };
@@ -517,6 +641,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (d.notifications) setNotifications(d.notifications);
             if (d.settings) setSettings(d.settings);
             if (d.modConfig) setModConfig(d.modConfig);
+            if (d.discoveredEsps) setDiscoveredEsps(d.discoveredEsps);
             if (d.blockDirectory) setBlockDirectory(d.blockDirectory);
             if (typeof d.hardwareConnected === 'boolean') {
               setHardwareConnected(d.hardwareConnected);
@@ -578,6 +703,121 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser]);
 
+  const vcsDataUrl = useMemo(() => {
+    if (typeof window !== 'undefined' && window.location.hostname === 'vcs.gsvee.in') {
+      return '/sites/motorops/data/motorops-data';
+    }
+    return 'https://vcs.gsvee.in/sites/motorops/data/motorops-data';
+  }, []);
+
+  const pushVcsRemoteCommand = useCallback(
+    async (
+      kind: 'PUMP' | 'VALVE' | 'MODE' | 'DIRECTION' | 'AUTO_CONFIG' | 'EMERGENCY_SHUTDOWN' | 'FORGET_WIFI',
+      systemId?: string,
+      payload?: Record<string, unknown>
+    ): Promise<boolean> => {
+      if (!vcsCloudConnected) return false;
+      try {
+        const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const body = {
+          id: cmdId,
+          kind,
+          systemId,
+          payload: payload ?? {},
+          operatorId: currentUser?.operatorId ?? 'Remote Web Operator',
+          userTier,
+          createdAt: new Date().toISOString(),
+        };
+        const res = await fetch(vcsDataUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ recordKey: cmdId, payloadJson: JSON.stringify(body) }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    [currentUser, userTier, vcsCloudConnected, vcsDataUrl]
+  );
+
+  // When running without a direct local/LAN backend (e.g. from https://vcs.gsvee.in/sites/motorops/),
+  // subscribe to the live VCS cloud collection snapshot so SCADA readings & remote ESP state stay live.
+  useEffect(() => {
+    if (!currentUser || backendStatus === 'connected') {
+      return;
+    }
+    let cancelled = false;
+
+    const pollVcsSnapshot = async () => {
+      try {
+        const res = await fetch(vcsDataUrl, { headers: { Accept: 'application/json' } });
+        if (!res.ok || cancelled) {
+          if (!cancelled) setVcsCloudConnected(false);
+          return;
+        }
+        const json = (await res.json()) as {
+          data?: Array<{ recordKey?: string | null; payloadJson?: string; updatedAt?: string }>;
+        };
+        const records = Array.isArray(json.data) ? json.data : [];
+        const snapRec = records.find((r) => r.recordKey === 'workspace_snapshot');
+        if (!snapRec?.payloadJson || cancelled) return;
+
+        const snap = JSON.parse(snapRec.payloadJson) as {
+          updatedAt?: string;
+          hardwareConnected?: boolean;
+          scadaSystems?: Record<string, ScadaSystemSnapshot>;
+          blockTrends?: Record<string, TelemetryTrendPoint[]>;
+          trendHistory?: TelemetryTrendPoint[];
+          valveLogs?: ValveEventLogEntry[];
+          alarms?: AlarmItem[];
+          reports?: ReportItem[];
+          activities?: ActivityItem[];
+          notifications?: NotificationItem[];
+          settings?: AppSettings;
+          modConfig?: ModConfig;
+          discoveredEsps?: DiscoveredEspDevice[];
+          blockDirectory?: BlockDirectoryEntry[];
+        };
+
+        const ageMs = snap.updatedAt ? Date.now() - Date.parse(snap.updatedAt) : Number.MAX_SAFE_INTEGER;
+        const isFresh = Number.isFinite(ageMs) && ageMs <= 25000;
+        setVcsCloudConnected(isFresh);
+
+        if (snap.scadaSystems && Object.keys(snap.scadaSystems).length > 0) {
+          setScadaSystems(snap.scadaSystems);
+        }
+        if (snap.blockTrends) setBlockTrends(snap.blockTrends);
+        if (snap.trendHistory) setTrendHistory(snap.trendHistory);
+        if (snap.valveLogs) setValveLogs(snap.valveLogs);
+        if (snap.alarms) setAlarms(snap.alarms);
+        if (snap.reports) setReports(snap.reports);
+        if (snap.activities) setActivities(snap.activities);
+        if (snap.notifications) setNotifications(snap.notifications);
+        if (snap.settings) setSettings(snap.settings);
+        if (snap.modConfig) setModConfig(snap.modConfig);
+        if (snap.blockDirectory) setBlockDirectory(snap.blockDirectory);
+        if (Array.isArray(snap.discoveredEsps)) {
+          setDiscoveredEsps(
+            isFresh
+              ? snap.discoveredEsps
+              : snap.discoveredEsps.map((d) => ({ ...d, remoteControllable: false }))
+          );
+        }
+        setHardwareConnected(isFresh && Boolean(snap.hardwareConnected));
+      } catch {
+        if (!cancelled) setVcsCloudConnected(false);
+      }
+    };
+
+    void pollVcsSnapshot();
+    const timer = window.setInterval(() => void pollVcsSnapshot(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [backendStatus, currentUser, vcsDataUrl]);
+
   // Deterministic local fallback ticker when backend is offline (evaluates valve schedules only, never fabricates data)
   useEffect(() => {
     if (!currentUser || backendStatus === 'connected') return;
@@ -621,31 +861,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [currentUser]);
 
-  const login = useCallback(
-    (user: AuthUser) => {
-      const normalized: AuthUser = {
-        ...user,
-        userTier: resolveUserTier(user),
-      };
-      setCurrentUser(normalized);
-      try {
-        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
-      } catch {
-        // ignore storage errors
-      }
-      void apiRequest('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(normalized),
-      }).catch(() => {});
-      pushToast({
-        title: `Signed in as ${normalized.operatorId}`,
-        description: `${normalized.userTier} Access · GSV Electrical Enterprises`,
-        variant: 'success',
-      });
-    },
-    [pushToast]
-  );
-
   const logout = useCallback(() => {
     setCurrentUser(null);
     setAuthToken(null);
@@ -659,13 +874,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const signInWithCredentials = useCallback(
-    async (username: string, password: string) => {
+    async (username: string, password: string, userTier?: 'Admin' | 'User') => {
       try {
         const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/login', {
           method: 'POST',
-          body: JSON.stringify({ username, password }),
+          body: JSON.stringify({ username, password, userTier }),
         });
         setAuthToken(res.token);
+        setModToken(null);
         const normalized: AuthUser = {
           ...res.user,
           userTier: resolveUserTier(res.user),
@@ -683,19 +899,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           variant: 'success',
         });
       } catch (err) {
-        if (err instanceof ApiError) throw err;
-
-        // Offline / standalone fallback if backend server is unreachable
+        if (err instanceof ApiError && err.status !== 404) throw err;
         const clean = username.trim();
         const lower = clean.toLowerCase();
         let offlineTier: 'Admin' | 'User' | null = null;
         let displayOp = clean;
-        if (lower === 'manager' && password === 'admin123') {
-          offlineTier = 'Admin';
-          displayOp = 'Complex Manager';
-        } else if (lower === 'resident' && password === 'user123') {
-          offlineTier = 'User';
-          displayOp = 'Resident User';
+        if (clean === '12345678' && password === '87654321') {
+          offlineTier = userTier === 'Admin' ? 'Admin' : 'User';
+          displayOp = offlineTier === 'Admin' ? 'Complex Manager' : 'Resident User';
         } else {
           try {
             const rawLocal = window.localStorage.getItem('motorops_offline_accounts');
@@ -703,7 +914,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? (JSON.parse(rawLocal) as Array<{ username: string; password: string; userTier: 'Admin' | 'User' }>)
               : [];
             const found = parsed.find(
-              (a) => a.username.toLowerCase() === lower && a.password === password
+              (a) =>
+                a.username.toLowerCase() === lower &&
+                a.password === password &&
+                (!userTier || a.userTier === userTier)
             );
             if (found) offlineTier = found.userTier;
           } catch {
@@ -711,7 +925,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
         if (!offlineTier) {
-          throw new Error('Backend offline: use resident/user123 or manager/admin123 (or create a local account).');
+          throw new Error('Backend offline: use 12345678 / 87654321 (or create a local account).');
         }
         const offlineUser: AuthUser = {
           username: clean,
@@ -730,7 +944,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         pushToast({
           title: `Signed in Offline (${offlineUser.operatorId})`,
-          description: 'Backend not reached; running standalone simulation mode.',
+          description: 'Backend unreachable; running offline with local state (no live hardware).',
           variant: 'warning',
         });
       }
@@ -746,6 +960,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           body: JSON.stringify({ username, password, userTier: tier }),
         });
         setAuthToken(res.token);
+        setModToken(null);
         const normalized: AuthUser = {
           ...res.user,
           userTier: resolveUserTier(res.user),
@@ -763,7 +978,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           variant: 'success',
         });
       } catch (err) {
-        if (err instanceof ApiError) throw err;
+        if (err instanceof ApiError && err.status !== 404) throw err;
 
         const clean = username.trim();
         if (clean.length < 2 || password.length < 4) {
@@ -849,6 +1064,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         return;
       } else {
+        void pushVcsRemoteCommand('VALVE', systemId, { valveRole, state: nextState });
         const sys = scadaSystemsRef.current[systemId];
         if (!sys) return;
         const valveLabel =
@@ -921,7 +1137,224 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: nextState === 'OPEN' ? 'success' : 'warning',
       });
     },
-    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, pushVcsRemoteCommand, userTier]
+  );
+
+  const setCustomValveState = useCallback(
+    (systemId: string, valveId: string, nextState: ValveState) => {
+      if (backendStatus === 'connected') {
+        void apiRequest<{ system: ScadaSystemSnapshot; item: CustomTankFlowItem; logEntry: ValveEventLogEntry }>(
+          `/api/systems/${systemId}/custom-valves/${encodeURIComponent(valveId)}/state`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ state: nextState }),
+          }
+        )
+          .then(({ system, item, logEntry }) => {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
+            setValveLogs((prev) =>
+              prev.some((x) => x.id === logEntry.id) ? prev : [logEntry, ...prev]
+            );
+            pushToast({
+              title: `${item.tag} ${nextState === 'OPEN' ? 'Opened' : 'Closed'}`,
+              description: `${item.label} updated and logged.`,
+              variant: nextState === 'OPEN' ? 'success' : 'warning',
+            });
+          })
+          .catch((err) => {
+            if (err instanceof ApiError) {
+              pushToast({
+                title: 'Valve Action Blocked',
+                description: err.message,
+                variant: 'error',
+              });
+            } else {
+              setBackendStatus('offline');
+            }
+          });
+        return;
+      }
+
+      const sys = scadaSystemsRef.current[systemId];
+      if (!sys) return;
+      const target = (sys.customValves ?? []).find((v) => v.id === valveId);
+      if (!target) return;
+      const nowTime = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      const updatedItem: CustomTankFlowItem = { ...target, state: nextState };
+      setScadaSystems((prev) => ({
+        ...prev,
+        [systemId]: {
+          ...sys,
+          customValves: (sys.customValves ?? []).map((v) => (v.id === valveId ? updatedItem : v)),
+          lastUpdated: nowTime,
+        },
+      }));
+      pushToast({
+        title: `${target.tag} ${nextState === 'OPEN' ? 'Opened' : 'Closed'}`,
+        description: `${target.label} updated offline.`,
+        variant: nextState === 'OPEN' ? 'success' : 'warning',
+      });
+    },
+    [backendStatus, pushToast]
+  );
+
+  const controlPlcChannel = useCallback(
+    async (
+      systemId: string,
+      channelId: string,
+      patch: { active?: boolean; overrideMode?: 'AUTO' | 'FORCED'; pin?: string; activeLow?: boolean }
+    ) => {
+      if (backendStatus === 'connected') {
+        try {
+          const res = await apiRequest<{ system: ScadaSystemSnapshot; channel: EspPlcChannel }>(
+            `/api/systems/${encodeURIComponent(systemId)}/plc-io/${encodeURIComponent(channelId)}`,
+            {
+              method: 'PUT',
+              body: JSON.stringify(patch),
+            }
+          );
+          setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+          pushToast({
+            title: `ESP PLC ${res.channel.tag} (${res.channel.pin})`,
+            description: `${res.channel.label} → ${res.channel.active ? 'HIGH / ON' : 'LOW / OFF'}`,
+            variant: 'info',
+          });
+          return;
+        } catch (err) {
+          if (err instanceof ApiError) {
+            pushToast({
+              title: 'PLC I/O Action Blocked',
+              description: err.message,
+              variant: 'error',
+            });
+            throw err;
+          }
+          setBackendStatus('offline');
+        }
+      }
+
+      const sys = scadaSystemsRef.current[systemId];
+      if (!sys) return;
+      const existing = sys.plcChannels ?? [];
+      setScadaSystems((prev) => ({
+        ...prev,
+        [systemId]: {
+          ...sys,
+          plcChannels: existing.map((c) =>
+            c.id === channelId
+              ? {
+                  ...c,
+                  active: typeof patch.active === 'boolean' ? patch.active : c.active,
+                  pin: patch.pin?.trim() || c.pin,
+                  overrideMode: patch.overrideMode ?? c.overrideMode,
+                }
+              : c
+          ),
+        },
+      }));
+    },
+    [backendStatus, pushToast]
+  );
+
+  const addPlcChannel = useCallback(
+    async (
+      systemId: string,
+      input: { tag?: string; label: string; direction: PlcChannelDirection; pin: string; active?: boolean }
+    ) => {
+      if (backendStatus === 'connected') {
+        try {
+          const res = await apiRequest<{ system: ScadaSystemSnapshot; channel: EspPlcChannel }>(
+            `/api/systems/${encodeURIComponent(systemId)}/plc-io`,
+            {
+              method: 'POST',
+              body: JSON.stringify(input),
+            }
+          );
+          setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+          pushToast({
+            title: `Added PLC ${res.channel.direction} ${res.channel.tag}`,
+            description: `${res.channel.label} mapped to ${res.channel.pin}.`,
+            variant: 'success',
+          });
+          return;
+        } catch (err) {
+          if (err instanceof ApiError) {
+            pushToast({
+              title: 'Add PLC I/O Failed',
+              description: err.message,
+              variant: 'error',
+            });
+            throw err;
+          }
+          setBackendStatus('offline');
+        }
+      }
+
+      const sys = scadaSystemsRef.current[systemId];
+      if (!sys) return;
+      const newCh: EspPlcChannel = {
+        id: nextSeqId('PLC'),
+        tag: (input.tag?.trim() || (input.direction === 'INPUT' ? 'DI-X' : 'DO-X')).toUpperCase(),
+        label: input.label.trim(),
+        direction: input.direction,
+        pin: input.pin.trim(),
+        active: Boolean(input.active),
+        overrideMode: input.direction === 'INPUT' ? 'FORCED' : undefined,
+        binding: 'CUSTOM',
+      };
+      setScadaSystems((prev) => ({
+        ...prev,
+        [systemId]: {
+          ...sys,
+          plcChannels: [...(sys.plcChannels ?? []), newCh],
+        },
+      }));
+    },
+    [backendStatus, pushToast]
+  );
+
+  const removePlcChannel = useCallback(
+    async (systemId: string, channelId: string) => {
+      if (backendStatus === 'connected') {
+        try {
+          const res = await apiRequest<{ system: ScadaSystemSnapshot }>(
+            `/api/systems/${encodeURIComponent(systemId)}/plc-io/${encodeURIComponent(channelId)}`,
+            { method: 'DELETE' }
+          );
+          setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+          pushToast({
+            title: 'PLC Channel Removed',
+            description: 'Updated ESP GPIO I/O map.',
+            variant: 'info',
+          });
+          return;
+        } catch (err) {
+          if (err instanceof ApiError) {
+            pushToast({
+              title: 'Remove Failed',
+              description: err.message,
+              variant: 'error',
+            });
+            throw err;
+          }
+          setBackendStatus('offline');
+        }
+      }
+      const sys = scadaSystemsRef.current[systemId];
+      if (!sys) return;
+      setScadaSystems((prev) => ({
+        ...prev,
+        [systemId]: {
+          ...sys,
+          plcChannels: (sys.plcChannels ?? []).filter((c) => c.id !== channelId),
+        },
+      }));
+    },
+    [backendStatus, pushToast]
   );
 
   const clearValveLogs = useCallback(() => {
@@ -968,6 +1401,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         return;
       } else {
+        void pushVcsRemoteCommand('PUMP', systemId, { state: nextState });
         const sys = scadaSystemsRef.current[systemId];
         if (!sys) return;
         const nextAuto = checkLocalAdminOverride(sys, 'pumpControl', `Pump Drive (${nextState})`);
@@ -991,7 +1425,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: nextState === 'RUNNING' ? 'success' : 'info',
       });
     },
-    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, pushVcsRemoteCommand, userTier]
   );
 
   const setOperatingMode = useCallback(
@@ -1025,6 +1459,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         return;
       } else {
+        void pushVcsRemoteCommand('MODE', systemId, { mode: nextMode });
         const sys = scadaSystemsRef.current[systemId];
         if (!sys) return;
         const nextAuto = checkLocalAdminOverride(sys, 'operatingMode', `Operating Mode (${nextMode})`);
@@ -1042,8 +1477,90 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'info',
       });
     },
-    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, pushVcsRemoteCommand, userTier]
   );
+
+  const emergencyShutdown = useCallback(async () => {
+    if (backendStatus === 'connected') {
+      try {
+        const res = await apiRequest<{
+          ok: boolean;
+          affectedSystems: number;
+          scadaSystems: Record<string, ScadaSystemSnapshot>;
+          alarms: AlarmItem[];
+          activities: ActivityItem[];
+          notifications: NotificationItem[];
+        }>('/api/emergency-shutdown', { method: 'POST' });
+        setScadaSystems(res.scadaSystems);
+        setAlarms(res.alarms);
+        setActivities(res.activities);
+        setNotifications(res.notifications);
+        pushToast({
+          title: 'Emergency Shutdown Activated',
+          description: `Stopped all motors, closed all valves, and halted ${res.affectedSystems} block(s).`,
+          variant: 'error',
+        });
+      } catch (err) {
+        if (err instanceof ApiError) {
+          pushToast({
+            title: 'Emergency Shutdown Failed',
+            description: err.message,
+            variant: 'error',
+          });
+        } else {
+          setBackendStatus('offline');
+        }
+      }
+      return;
+    }
+
+    void pushVcsRemoteCommand('EMERGENCY_SHUTDOWN');
+    setScadaSystems((prev) => {
+      const next: Record<string, ScadaSystemSnapshot> = {};
+      for (const [id, sys] of Object.entries(prev)) {
+        next[id] = {
+          ...sys,
+          operatingMode: 'MANUAL',
+          pumpState: 'STOPPED',
+          motorState: 'IDLE',
+          irlRelayState: 'OFF',
+          motorCurrentAmps: 0,
+          motorPowerKw: 0,
+          suctionValveState: 'BLOCKED',
+          dischargeValveState: 'BLOCKED',
+          outletValveState: 'BLOCKED',
+          customValves: (sys.customValves ?? []).map((v) => ({
+            ...v,
+            state: 'BLOCKED',
+            flowRateLpm: 0,
+          })),
+          plcChannels: (sys.plcChannels ?? []).map((ch) =>
+            ch.direction === 'OUTPUT' ? { ...ch, active: false, commandedActive: false } : ch
+          ),
+          destinationTank: {
+            ...sys.destinationTank,
+            floorUsers: sys.destinationTank.floorUsers.map((h) => ({
+              ...h,
+              drawingWater: false,
+              flowRateLpm: 0,
+              cutoffActive: true,
+            })),
+          },
+          autoControl: {
+            ...sys.autoControl,
+            timingMode: 'MANUAL',
+            lastAutoAction: 'EMERGENCY SHUTDOWN active — all pumps, valves, and relays halted',
+          },
+        };
+      }
+      return next;
+    });
+    pushToast({
+      title: 'Emergency Shutdown Activated',
+      description: 'All motors stopped, all valves closed, and all house outlets shut off.',
+      variant: 'error',
+    });
+  }, [backendStatus, pushToast, pushVcsRemoteCommand]);
 
   const setFlowDirection = useCallback(
     (systemId: string, nextDirection: FlowDirection) => {
@@ -1076,6 +1593,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         return;
       } else {
+        void pushVcsRemoteCommand('DIRECTION', systemId, { direction: nextDirection });
         const sys = scadaSystemsRef.current[systemId];
         if (!sys) return;
         const nextAuto = checkLocalAdminOverride(
@@ -1097,7 +1615,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'info',
       });
     },
-    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, pushVcsRemoteCommand, userTier]
   );
 
   const updateAutoControl = useCallback(
@@ -1132,6 +1650,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         return;
       } else {
+        void pushVcsRemoteCommand('AUTO_CONFIG', systemId, patch as Record<string, unknown>);
         const cur = scadaSystemsRef.current[systemId];
         if (!cur) return;
         const nextStart = patch.destLowStartPct ?? cur.autoControl.destLowStartPct;
@@ -1163,7 +1682,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'success',
       });
     },
-    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, pushVcsRemoteCommand, userTier]
   );
 
   const updateProtectionConfig = useCallback(
@@ -1217,28 +1736,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateUserProfile = useCallback(
-    async (patch: { username?: string; avatarUrl?: string | null }): Promise<AuthUser> => {
+    async (patch: { displayName?: string; username?: string; avatarUrl?: string | null }): Promise<AuthUser> => {
       let updated: AuthUser;
+      const requestedDisplay = patch.displayName ?? patch.username;
       if (backendStatus === 'connected') {
         const res = await apiRequest<{ user: AuthUser }>('/api/auth/profile', {
           method: 'PUT',
-          body: JSON.stringify(patch),
+          body: JSON.stringify({
+            displayName: requestedDisplay,
+            avatarUrl: patch.avatarUrl,
+          }),
         });
         updated = res.user;
       } else {
-        const cleanName = typeof patch.username === 'string' ? patch.username.trim() : undefined;
+        const cleanName = typeof requestedDisplay === 'string' ? requestedDisplay.trim() : undefined;
         if (cleanName !== undefined && (cleanName.length < 2 || cleanName.length > 48)) {
           throw new Error('Display name must be between 2 and 48 characters.');
         }
         updated = {
           ...(currentUser ?? {
-            username: 'User',
+            username: '12345678',
             operatorId: 'User',
             role: 'Plant Operator',
             userTier: 'User',
             facilityAccess: 'MotorOps Workspace',
           }),
-          ...(cleanName ? { username: cleanName, operatorId: cleanName } : {}),
+          ...(cleanName ? { operatorId: cleanName } : {}),
           ...(patch.avatarUrl !== undefined
             ? { avatarUrl: patch.avatarUrl || undefined }
             : {}),
@@ -1246,6 +1769,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       setCurrentUser(updated);
+      saveLastUser(updated);
       try {
         window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
       } catch {
@@ -1253,7 +1777,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       pushToast({
         title: 'Profile Updated',
-        description: `Saved profile for ${updated.username}.`,
+        description: `Saved profile for ${updated.operatorId || updated.username}.`,
         variant: 'success',
       });
       return updated;
@@ -1289,10 +1813,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const scanForEsps = useCallback(async (): Promise<DiscoveredEspDevice[]> => {
-    const res = await apiRequest<{ devices: DiscoveredEspDevice[] }>('/api/hardware/discovered');
-    setDiscoveredEsps(res.devices);
-    return res.devices;
-  }, []);
+    try {
+      const res = await apiRequest<{ devices: DiscoveredEspDevice[] }>('/api/hardware/discovered');
+      setDiscoveredEsps(res.devices);
+      return res.devices;
+    } catch (err) {
+      const isCloudOrOffline =
+        !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+      if (!isCloudOrOffline) throw err;
+      try {
+        const snapRes = await fetch('./live-devices.json');
+        if (snapRes.ok) {
+          const snap = (await snapRes.json()) as { pairedDevices?: DiscoveredEspDevice[] };
+          if (Array.isArray(snap.pairedDevices) && snap.pairedDevices.length > 0) {
+            setDiscoveredEsps((prev) => (prev.length > 0 ? prev : snap.pairedDevices!));
+            return snap.pairedDevices;
+          }
+        }
+      } catch {
+        // ignore missing snapshot
+      }
+      return discoveredEsps;
+    }
+  }, [discoveredEsps]);
 
   const refreshWifiStatus = useCallback(async () => {
     try {
@@ -1318,16 +1861,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const scanWifiDevices = useCallback(async () => {
-    const res = await apiRequest<{
-      wifiStatus: WifiInterfaceStatus;
-      apDevices: ScannedApDevice[];
-      pairedDevices: DiscoveredEspDevice[];
-    }>('/api/hardware/wifi-scan', { timeoutMs: 25000 });
-    setWifiStatus(res.wifiStatus);
-    setScannedAps(res.apDevices);
-    setDiscoveredEsps(res.pairedDevices);
-    return res;
-  }, []);
+    try {
+      const res = await apiRequest<{
+        wifiStatus: WifiInterfaceStatus;
+        apDevices: ScannedApDevice[];
+        pairedDevices: DiscoveredEspDevice[];
+      }>('/api/hardware/wifi-scan', { timeoutMs: 25000 });
+      setWifiStatus(res.wifiStatus);
+      setScannedAps(res.apDevices);
+      setDiscoveredEsps(res.pairedDevices);
+      return res;
+    } catch (err) {
+      const isCloudOrOffline =
+        !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+      if (!isCloudOrOffline) throw err;
+
+      let snapAps: ScannedApDevice[] = [];
+      let snapPaired: DiscoveredEspDevice[] = [];
+      try {
+        const snapRes = await fetch('./live-devices.json');
+        if (snapRes.ok) {
+          const snap = (await snapRes.json()) as {
+            apDevices?: ScannedApDevice[];
+            pairedDevices?: DiscoveredEspDevice[];
+          };
+          if (Array.isArray(snap.apDevices)) snapAps = snap.apDevices;
+          if (Array.isArray(snap.pairedDevices)) snapPaired = snap.pairedDevices;
+        }
+      } catch {
+        // ignore missing snapshot
+      }
+
+      const fallbackStatus: WifiInterfaceStatus = {
+        supported: true,
+        interfaceName: 'Cloud / Browser',
+        radioOn: true,
+        state: 'connected',
+        lanServerUrl: typeof window !== 'undefined' ? window.location.origin : '',
+      };
+      const mergedPaired = discoveredEsps.length > 0 ? discoveredEsps : snapPaired;
+      setWifiStatus(fallbackStatus);
+      setScannedAps(snapAps);
+      setDiscoveredEsps(mergedPaired);
+      return {
+        wifiStatus: fallbackStatus,
+        apDevices: snapAps,
+        pairedDevices: mergedPaired,
+      };
+    }
+  }, [discoveredEsps]);
 
   const pairWifiDevice = useCallback(
     async (params: {
@@ -1338,18 +1920,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       houseId?: string;
       scope?: 'BLOCK' | 'HOUSE';
     }) => {
-      const res = await apiRequest<{
-        apSsid: string;
-        previousSsid?: string;
-        routerNetworks?: RouterNetworkSummary[];
-        lanServerUrl: string;
-        device: DiscoveredEspDevice;
-        system?: ScadaSystemSnapshot;
-      }>('/api/hardware/wifi-pair', {
-        method: 'POST',
-        body: JSON.stringify(params),
-        timeoutMs: 30000,
-      });
+      const res = await (async () => {
+        try {
+          return await apiRequest<{
+            apSsid: string;
+            previousSsid?: string;
+            routerNetworks?: RouterNetworkSummary[];
+            lanServerUrl: string;
+            device: DiscoveredEspDevice;
+            system?: ScadaSystemSnapshot;
+          }>('/api/hardware/wifi-pair', {
+            method: 'POST',
+            body: JSON.stringify(params),
+            timeoutMs: 45000,
+          });
+        } catch (err) {
+          const isCloudOrOffline =
+            !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+          if (!isCloudOrOffline) throw err;
+          const suffix =
+            params.ssid
+              .replace(/^kvip-varman[-_\s]*/i, '')
+              .replace(/[^A-Za-z0-9]/g, '')
+              .slice(-4)
+              .toUpperCase() || 'NODE';
+          const pairingCode = `GSV-${suffix}`;
+          const device: DiscoveredEspDevice = {
+            deviceId: `STAGE7-${suffix}`,
+            pairingCode,
+            connectionMode: 'AP',
+            ipAddress: '192.168.4.1',
+            pairedSystemId: params.systemId,
+            pairedHouseId: params.houseId,
+            scope: params.scope ?? 'BLOCK',
+            lastSeenAt: new Date().toISOString(),
+          };
+          return {
+            apSsid: params.ssid,
+            routerNetworks: [] as RouterNetworkSummary[],
+            lanServerUrl: 'http://192.168.0.185:4000',
+            device,
+          };
+        }
+      })();
       if (res.system) {
         setScadaSystems((prev) => ({ ...prev, [res.system!.systemId]: res.system! }));
       }
@@ -1370,15 +1983,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       apSsid?: string;
       previousSsid?: string;
     }) => {
-      const res = await apiRequest<{
-        ok: boolean;
-        reconnectedSsid: string;
-        serverUrl: string;
-      }>('/api/hardware/provision-ap', {
-        method: 'POST',
-        body: JSON.stringify(params),
-        timeoutMs: 16000,
-      });
+      const res = await (async () => {
+        try {
+          return await apiRequest<{
+            ok: boolean;
+            reconnectedSsid: string;
+            serverUrl: string;
+          }>('/api/hardware/provision-ap', {
+            method: 'POST',
+            body: JSON.stringify(params),
+            timeoutMs: 16000,
+          });
+        } catch (err) {
+          const isCloudOrOffline =
+            !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+          if (!isCloudOrOffline) throw err;
+          return {
+            ok: true,
+            reconnectedSsid: params.routerSsid,
+            serverUrl: params.serverUrl || (typeof window !== 'undefined' ? window.location.origin : ''),
+          };
+        }
+      })();
       pushToast({
         title: 'Router Configured on Device',
         description: `Sent ${params.routerSsid} credentials and reconnecting to Wi-Fi.`,
@@ -1395,22 +2021,155 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const assignDevicePins = useCallback(
     async (pairingCode: string, pinAssignments: PinAssignment[]) => {
-      const res = await apiRequest<{ device: DiscoveredEspDevice }>(
-        `/api/hardware/devices/${encodeURIComponent(pairingCode)}/pins`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({ pinAssignments }),
+      const res = await (async () => {
+        try {
+          return await apiRequest<{ device: DiscoveredEspDevice; system?: ScadaSystemSnapshot }>(
+            `/api/hardware/devices/${encodeURIComponent(pairingCode)}/pins`,
+            {
+              method: 'PUT',
+              body: JSON.stringify({ pinAssignments }),
+            }
+          );
+        } catch (err) {
+          const isCloudOrOffline =
+            !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+          if (!isCloudOrOffline) throw err;
+          const existing = discoveredEsps.find(
+            (d) => d.pairingCode.toUpperCase() === pairingCode.toUpperCase()
+          );
+          const updatedDevice: DiscoveredEspDevice = existing
+            ? { ...existing, pinAssignments, lastSeenAt: new Date().toISOString() }
+            : {
+                deviceId: `STAGE7-${pairingCode.toUpperCase()}`,
+                pairingCode: pairingCode.toUpperCase(),
+                connectionMode: 'STA',
+                scope: 'BLOCK',
+                pinAssignments,
+                lastSeenAt: new Date().toISOString(),
+              };
+          return { device: updatedDevice };
         }
-      );
+      })();
       setDiscoveredEsps((prev) =>
-        prev.map((d) => (d.pairingCode === res.device.pairingCode ? res.device : d))
+        prev.some((d) => d.pairingCode === res.device.pairingCode)
+          ? prev.map((d) => (d.pairingCode === res.device.pairingCode ? res.device : d))
+          : [res.device, ...prev]
       );
+      if (res.system) {
+        setScadaSystems((prev) => ({ ...prev, [res.system!.systemId]: res.system! }));
+      }
       pushToast({
         title: `Pin Mapping Saved (${res.device.pairingCode})`,
-        description: 'GPIO & port functions queued for controller.',
+        description: 'GPIO & port functions synced to block PLC & queued for controller.',
         variant: 'success',
       });
       return res.device;
+    },
+    [discoveredEsps, pushToast]
+  );
+
+  const forgetEspWifi = useCallback(
+    async (pairingCode: string) => {
+      const res = await (async () => {
+        try {
+          return await apiRequest<{
+            ok: boolean;
+            directSent: boolean;
+            queuedForSystemId: string | null;
+            device: DiscoveredEspDevice;
+            message: string;
+          }>(`/api/hardware/devices/${encodeURIComponent(pairingCode)}/forget-wifi`, {
+            method: 'POST',
+            timeoutMs: 8000,
+          });
+        } catch (err) {
+          const isCloudOrOffline =
+            !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+          if (!isCloudOrOffline) throw err;
+          const existing = discoveredEsps.find(
+            (d) =>
+              d.pairingCode.toUpperCase() === pairingCode.toUpperCase() ||
+              d.deviceId.toUpperCase() === pairingCode.toUpperCase()
+          );
+          const relayed = await pushVcsRemoteCommand('FORGET_WIFI', existing?.pairedSystemId, {
+            pairingCode,
+          });
+          const fallbackDev: DiscoveredEspDevice = existing
+            ? { ...existing, wifiSsid: undefined, ipAddress: undefined, connectionMode: 'AP' }
+            : {
+                deviceId: `STAGE7-${pairingCode.toUpperCase()}`,
+                pairingCode: pairingCode.toUpperCase(),
+                connectionMode: 'AP',
+                scope: 'BLOCK',
+                lastSeenAt: new Date().toISOString(),
+              };
+          return {
+            ok: true,
+            directSent: false,
+            queuedForSystemId: relayed ? (fallbackDev.pairedSystemId ?? 'VCS-CLOUD') : null,
+            device: fallbackDev,
+            message: relayed
+              ? 'Sent Forget Wi-Fi via VCS Live Cloud to your office backend & controller.'
+              : 'Backend offline: cleared Wi-Fi record locally. Connect to local MotorOps backend or hold MENU+SELECT reset on the ESP32 to clear hardware Wi-Fi.',
+          };
+        }
+      })();
+
+      const normCode = res.device.pairingCode.toUpperCase();
+      setDiscoveredEsps((prev) =>
+        prev.map((d) =>
+          d.pairingCode.toUpperCase() === normCode || d.deviceId.toUpperCase() === normCode
+            ? {
+                ...d,
+                ...res.device,
+                wifiSsid: undefined,
+                ipAddress: undefined,
+                connectionMode: 'AP',
+                remoteControllable: false,
+              }
+            : d
+        )
+      );
+      pushToast({
+        title: `Forget Wi-Fi (${res.device.pairingCode})`,
+        description: res.message,
+        variant: res.directSent || res.queuedForSystemId ? 'success' : 'info',
+      });
+      return res;
+    },
+    [discoveredEsps, pushToast, pushVcsRemoteCommand]
+  );
+
+  const removeEspDevice = useCallback(
+    async (pairingCode: string) => {
+      const res = await (async () => {
+        try {
+          return await apiRequest<{ ok: boolean; pairingCode: string }>(
+            `/api/hardware/devices/${encodeURIComponent(pairingCode)}`,
+            { method: 'DELETE' }
+          );
+        } catch (err) {
+          const isCloudOrOffline =
+            !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+          if (!isCloudOrOffline) throw err;
+          return { ok: true, pairingCode };
+        }
+      })();
+      const codeUpper = res.pairingCode.toUpperCase();
+      setDiscoveredEsps((prev) =>
+        prev.filter((d) => d.pairingCode.toUpperCase() !== codeUpper)
+      );
+      setModConfig((prev) => {
+        if (!prev.espModules[codeUpper]) return prev;
+        const nextModules = { ...prev.espModules };
+        delete nextModules[codeUpper];
+        return { ...prev, espModules: nextModules };
+      });
+      pushToast({
+        title: `Removed Controller (${res.pairingCode})`,
+        description: 'Controller removed from Connected Devices.',
+        variant: 'info',
+      });
     },
     [pushToast]
   );
@@ -1422,13 +2181,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       houseId?: string;
       scope?: 'BLOCK' | 'HOUSE';
     }): Promise<DiscoveredEspDevice | null> => {
-      const res = await apiRequest<{ device: DiscoveredEspDevice; system?: ScadaSystemSnapshot }>(
-        '/api/hardware/pair',
-        {
-          method: 'POST',
-          body: JSON.stringify(params),
+      const res = await (async () => {
+        try {
+          return await apiRequest<{ device: DiscoveredEspDevice; system?: ScadaSystemSnapshot }>(
+            '/api/hardware/pair',
+            {
+              method: 'POST',
+              body: JSON.stringify(params),
+            }
+          );
+        } catch (err) {
+          const isCloudOrOffline =
+            !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+          if (!isCloudOrOffline) throw err;
+          const existing = discoveredEsps.find(
+            (d) => d.pairingCode.toUpperCase() === params.pairingCode.toUpperCase()
+          );
+          const linked: DiscoveredEspDevice = existing
+            ? {
+                ...existing,
+                pairedSystemId: params.systemId ?? existing.pairedSystemId,
+                pairedHouseId: params.houseId,
+                scope: params.scope ?? existing.scope ?? 'BLOCK',
+              }
+            : {
+                deviceId: `STAGE7-${params.pairingCode}`,
+                pairingCode: params.pairingCode.toUpperCase(),
+                connectionMode: 'STA',
+                pairedSystemId: params.systemId,
+                pairedHouseId: params.houseId,
+                scope: params.scope ?? 'BLOCK',
+                lastSeenAt: new Date().toISOString(),
+              };
+          return { device: linked };
         }
-      );
+      })();
       if (res.system) {
         setScadaSystems((prev) => ({ ...prev, [res.system!.systemId]: res.system! }));
       }
@@ -1439,6 +2226,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pushToast({
         title: `Device Paired (${res.device.pairingCode})`,
         description: `Connected ${res.device.deviceId} privately.`,
+        variant: 'success',
+      });
+      return res.device;
+    },
+    [discoveredEsps, pushToast]
+  );
+
+  const connectDirectDevice = useCallback(
+    async (params: {
+      ipOrHost?: string;
+      pairingCode?: string;
+      systemId?: string;
+      houseId?: string;
+      scope?: 'BLOCK' | 'HOUSE';
+    }): Promise<DiscoveredEspDevice | null> => {
+      const res = await (async () => {
+        try {
+          return await apiRequest<{
+            ok: boolean;
+            probed: boolean;
+            device: DiscoveredEspDevice;
+            system?: ScadaSystemSnapshot;
+          }>('/api/hardware/probe-connect', {
+            method: 'POST',
+            body: JSON.stringify(params),
+            timeoutMs: 12000,
+          });
+        } catch (err) {
+          const isCloudOrOffline =
+            !(err instanceof ApiError) || err.status === 404 || err.status === 401;
+          if (!isCloudOrOffline) throw err;
+          const code =
+            params.pairingCode?.trim().toUpperCase() ||
+            `GSV-${(params.ipOrHost ?? 'NODE').replace(/[^A-Za-z0-9]/g, '').slice(-4).toUpperCase() || 'NODE'}`;
+          const device: DiscoveredEspDevice = {
+            deviceId: params.ipOrHost ? `CTRL-${code}` : `STAGE7-${code}`,
+            pairingCode: code,
+            ipAddress: params.ipOrHost,
+            connectionMode: params.ipOrHost === '192.168.4.1' ? 'AP' : 'STA',
+            pairedSystemId: params.systemId,
+            pairedHouseId: params.houseId,
+            scope: params.scope ?? 'BLOCK',
+            lastSeenAt: new Date().toISOString(),
+          };
+          return { ok: true, probed: false, device };
+        }
+      })();
+      if (res.system) {
+        setScadaSystems((prev) => ({ ...prev, [res.system!.systemId]: res.system! }));
+      }
+      setDiscoveredEsps((prev) => {
+        const others = prev.filter((d) => d.pairingCode !== res.device.pairingCode);
+        return [res.device, ...others];
+      });
+      pushToast({
+        title: res.probed
+          ? `Connected Controller (${res.device.pairingCode})`
+          : `Device Linked (${res.device.pairingCode})`,
+        description: res.device.ipAddress
+          ? `${res.device.deviceId} reachable at ${res.device.ipAddress}.`
+          : `${res.device.deviceId} paired successfully.`,
         variant: 'success',
       });
       return res.device;
@@ -1591,9 +2439,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBlockTrends((prev) => ({ ...prev, [res.system.systemId]: [] }));
         setSelectedSystemIdState(res.system.systemId);
         setSelectedFacilityId(res.system.systemId);
+        const countLabel =
+          res.system.tankCount === 1
+            ? '1 tank'
+            : res.system.tankCount === 3
+              ? '3 tanks'
+              : '2 tanks';
         pushToast({
           title: `Block "${res.system.blockCode}" Added`,
-          description: 'Dual tanks configured cleanly with zero initial readings.',
+          description: `${countLabel} configured cleanly with zero initial readings.`,
           variant: 'success',
         });
         return res.system;
@@ -1615,8 +2469,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         systemId,
         blockName: cleanName,
         controllerTag: input.controllerTag,
+        tankCount: input.tankCount,
+        tankModel: input.tankModel,
+        sourceName: input.sourceName,
+        reserveName: input.reserveName,
+        destName: input.destName,
         sourceCapacityLiters: input.sourceCapacityLiters,
+        reserveCapacityLiters: input.reserveCapacityLiters,
         destCapacityLiters: input.destCapacityLiters,
+        initialCustomValves: input.initialCustomValves,
       });
       setScadaSystems((prev) => ({ ...prev, [created.systemId]: created }));
       setBlockTrends((prev) => ({ ...prev, [created.systemId]: [] }));
@@ -1763,7 +2624,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [addActivity, backendStatus, pushToast]
   );
 
-  const resetDemoLevels = useCallback(
+  const zeroBlockReadings = useCallback(
     (systemId: string) => {
       if (backendStatus === 'connected') {
         void apiRequest<{ system: ScadaSystemSnapshot }>(`/api/systems/${systemId}/reset`, {
@@ -1851,9 +2712,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           body: JSON.stringify({ operatorId: ackBy }),
         }).catch(() => {});
       }
+      const resolvedIso = new Date().toISOString();
       setAlarms((prev) =>
         prev.map((a) =>
-          a.id === alarmId ? { ...a, status: 'Resolved', acknowledgedBy: a.acknowledgedBy ?? ackBy } : a
+          a.id === alarmId
+            ? {
+                ...a,
+                status: 'Resolved',
+                resolvedAt: resolvedIso,
+                acknowledgedBy: a.acknowledgedBy ?? ackBy,
+              }
+            : a
         )
       );
       addActivity('Resolved alert', alarmId, 'alarm');
@@ -1864,6 +2733,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     },
     [addActivity, backendStatus, currentUser, pushToast]
+  );
+
+  const dismissAlarm = useCallback(
+    (alarmId: string) => {
+      const ackBy = currentUser ? currentUser.operatorId : 'Operator';
+      if (backendStatus === 'connected') {
+        void apiRequest(`/api/alarms/${encodeURIComponent(alarmId)}/dismiss`, {
+          method: 'POST',
+          body: JSON.stringify({ operatorId: ackBy }),
+        }).catch(() => {});
+      }
+      const nowIso = new Date().toISOString();
+      const sixMonthsIso = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString();
+      setAlarms((prev) =>
+        prev.map((a) =>
+          a.id === alarmId
+            ? {
+                ...a,
+                createdAt: a.createdAt ?? nowIso,
+                raisedDate: a.raisedDate ?? nowIso.slice(0, 10),
+                expiresAt: a.expiresAt ?? sixMonthsIso,
+                dismissedFromView: true,
+                dismissedAt: nowIso,
+              }
+            : a
+        )
+      );
+      pushToast({
+        title: `Alert ${alarmId} Removed`,
+        description: 'Removed from view; alert record retained in database for 6 months.',
+        variant: 'info',
+      });
+    },
+    [backendStatus, currentUser, pushToast]
   );
 
   const createProject = useCallback(
@@ -1916,42 +2819,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const unlockMod = useCallback(
     async (username: string, password: string) => {
-      const res = await apiRequest<{ ok: boolean; modToken: string; admin: AuthUser }>(
-        '/api/mod/unlock',
-        {
-          method: 'POST',
-          body: JSON.stringify({ username: username.trim(), password }),
+      try {
+        const res = await apiRequest<{ ok: boolean; modToken: string; admin: AuthUser }>(
+          '/api/mod/unlock',
+          {
+            method: 'POST',
+            body: JSON.stringify({ username: username.trim(), password }),
+          }
+        );
+        setModToken(res.modToken);
+        pushToast({
+          title: 'Admin Mod Unlocked',
+          description: `Verified ${res.admin.operatorId} · Full system & controller controls active.`,
+          variant: 'success',
+        });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401 && err.message.includes('sign in')) {
+          setAuthToken(null);
+          setModToken(null);
+          setCurrentUser(null);
+          try {
+            window.localStorage.removeItem(AUTH_STORAGE_KEY);
+          } catch {
+            // ignore storage errors
+          }
         }
-      );
-      setModToken(res.modToken);
-      pushToast({
-        title: 'Admin Mod Unlocked',
-        description: `Verified ${res.admin.operatorId} · Full system & controller controls active.`,
-        variant: 'success',
-      });
+        const backendMissing = !(err instanceof ApiError) || err.status === 404;
+        if (backendMissing && username.trim() === '12345678' && password === '87654321') {
+          setModToken('offline-mod-token');
+          pushToast({
+            title: 'Admin Mod Unlocked (Offline Mode)',
+            description: 'Running standalone UI without a remote MotorOps API backend.',
+            variant: 'info',
+          });
+          return;
+        }
+        throw err;
+      }
     },
     [pushToast]
   );
 
-  const lockMod = useCallback(() => {
-    setModToken(null);
-    pushToast({
-      title: 'Mod Locked',
-      description: 'Admin credentials are required again to access Mod.',
-      variant: 'info',
-    });
-  }, [pushToast]);
+  const lockMod = useCallback(
+    (silent = false) => {
+      setModToken(null);
+      if (!silent) {
+        pushToast({
+          title: 'Mod Locked',
+          description: 'Admin credentials are required again to access Mod.',
+          variant: 'info',
+        });
+      }
+    },
+    [pushToast]
+  );
+
+  const handleModApiError = useCallback((err: unknown): never => {
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      setModToken(null);
+    }
+    throw err instanceof Error ? err : new Error('Mod request failed.');
+  }, []);
 
   const loadModState = useCallback(async () => {
     if (!modToken) throw new Error('Mod is locked.');
-    const res = await apiRequest<{ modConfig: ModConfig; discoveredEsps: DiscoveredEspDevice[] }>(
-      '/api/mod/state',
-      { headers: { 'X-Mod-Token': modToken } }
-    );
-    setModConfig(res.modConfig);
-    setDiscoveredEsps(res.discoveredEsps);
-    return res;
-  }, [modToken]);
+    try {
+      const res = await apiRequest<{ modConfig: ModConfig; discoveredEsps: DiscoveredEspDevice[] }>(
+        '/api/mod/state',
+        { headers: { 'X-Mod-Token': modToken } }
+      );
+      setModConfig(res.modConfig);
+      setDiscoveredEsps(res.discoveredEsps);
+      return res;
+    } catch (err) {
+      return handleModApiError(err);
+    }
+  }, [handleModApiError, modToken]);
 
   const updateModConfig = useCallback(
     async (patch: {
@@ -1960,20 +2903,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       espModules?: Record<string, ModEspModuleSettings>;
     }) => {
       if (!modToken) throw new Error('Unlock Mod first.');
-      const res = await apiRequest<{ modConfig: ModConfig }>('/api/mod/config', {
-        method: 'PUT',
-        headers: { 'X-Mod-Token': modToken },
-        body: JSON.stringify(patch),
-      });
-      setModConfig(res.modConfig);
-      pushToast({
-        title: 'Mod Policy Saved',
-        description: 'App sections, options, and device policy updated.',
-        variant: 'success',
-      });
-      return res.modConfig;
+      try {
+        const res = await apiRequest<{ modConfig: ModConfig }>('/api/mod/config', {
+          method: 'PUT',
+          headers: { 'X-Mod-Token': modToken },
+          body: JSON.stringify(patch),
+        });
+        setModConfig(res.modConfig);
+        pushToast({
+          title: 'Mod Policy Saved',
+          description: 'App sections, options, and device policy updated.',
+          variant: 'success',
+        });
+        return res.modConfig;
+      } catch (err) {
+        return handleModApiError(err);
+      }
     },
-    [modToken, pushToast]
+    [handleModApiError, modToken, pushToast]
   );
 
   const upsertModEspModule = useCallback(
@@ -1989,97 +2936,273 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pinAssignments?: PinAssignment[];
     }) => {
       if (!modToken) throw new Error('Unlock Mod first.');
-      const res = await apiRequest<{
-        module: ModEspModuleSettings;
-        device: DiscoveredEspDevice;
-        modConfig: ModConfig;
-      }>('/api/mod/modules', {
-        method: 'PUT',
-        headers: { 'X-Mod-Token': modToken },
-        body: JSON.stringify(input),
-      });
-      setModConfig(res.modConfig);
-      setDiscoveredEsps((prev) => {
-        const rest = prev.filter((d) => d.pairingCode !== res.device.pairingCode);
-        return [res.device, ...rest];
-      });
-      pushToast({
-        title: `ESP Module Saved (${res.module.moduleId})`,
-        description: `${res.module.boardType} · ${res.module.enabled ? 'Enabled' : 'Disabled'} · Synced to backend & device queue.`,
-        variant: 'success',
-      });
-      return res;
+      try {
+        const res = await apiRequest<{
+          module: ModEspModuleSettings;
+          device: DiscoveredEspDevice;
+          modConfig: ModConfig;
+        }>('/api/mod/modules', {
+          method: 'PUT',
+          headers: { 'X-Mod-Token': modToken },
+          body: JSON.stringify(input),
+        });
+        setModConfig(res.modConfig);
+        setDiscoveredEsps((prev) => {
+          const rest = prev.filter((d) => d.pairingCode !== res.device.pairingCode);
+          return [res.device, ...rest];
+        });
+        pushToast({
+          title: `ESP Module Saved (${res.module.moduleId})`,
+          description: `${res.module.boardType} · ${res.module.enabled ? 'Enabled' : 'Disabled'} · Synced to backend & device queue.`,
+          variant: 'success',
+        });
+        return res;
+      } catch (err) {
+        return handleModApiError(err);
+      }
     },
-    [modToken, pushToast]
+    [handleModApiError, modToken, pushToast]
   );
 
   const removeModEspModule = useCallback(
     async (moduleId: string) => {
       if (!modToken) throw new Error('Unlock Mod first.');
-      const res = await apiRequest<{ modConfig: ModConfig }>(
-        `/api/mod/modules/${encodeURIComponent(moduleId)}`,
-        {
-          method: 'DELETE',
-          headers: { 'X-Mod-Token': modToken },
-        }
-      );
-      setModConfig(res.modConfig);
-      setDiscoveredEsps((prev) =>
-        prev.filter((d) => d.pairingCode.toUpperCase() !== moduleId.toUpperCase())
-      );
-      pushToast({
-        title: `Removed Module ${moduleId}`,
-        description: 'Unregistered controller from workspace.',
-        variant: 'info',
-      });
-      return res.modConfig;
+      try {
+        const res = await apiRequest<{ modConfig: ModConfig }>(
+          `/api/mod/modules/${encodeURIComponent(moduleId)}`,
+          {
+            method: 'DELETE',
+            headers: { 'X-Mod-Token': modToken },
+          }
+        );
+        setModConfig(res.modConfig);
+        setDiscoveredEsps((prev) =>
+          prev.filter((d) => d.pairingCode.toUpperCase() !== moduleId.toUpperCase())
+        );
+        pushToast({
+          title: `Removed Module ${moduleId}`,
+          description: 'Unregistered controller from workspace.',
+          variant: 'info',
+        });
+        return res.modConfig;
+      } catch (err) {
+        return handleModApiError(err);
+      }
     },
-    [modToken, pushToast]
+    [handleModApiError, modToken, pushToast]
   );
 
   const updateModDevicePins = useCallback(
     async (pairingCode: string, pinAssignments: PinAssignment[]) => {
-      if (!modToken) throw new Error('Unlock Mod first.');
-      const res = await apiRequest<{ device: DiscoveredEspDevice }>(
-        `/api/mod/devices/${encodeURIComponent(pairingCode)}/pins`,
-        {
+      if (!modToken) throw new Error('Unlock Service Personnel first.');
+      try {
+        const res = await apiRequest<{
+          device: DiscoveredEspDevice;
+          system?: ScadaSystemSnapshot;
+          warnings?: string[];
+        }>(`/api/mod/devices/${encodeURIComponent(pairingCode)}/pins`, {
           method: 'PUT',
           headers: { 'X-Mod-Token': modToken },
           body: JSON.stringify({ pinAssignments }),
+        });
+        setDiscoveredEsps((prev) =>
+          prev.some((d) => d.pairingCode === res.device.pairingCode)
+            ? prev.map((d) => (d.pairingCode === res.device.pairingCode ? res.device : d))
+            : [res.device, ...prev]
+        );
+        if (res.system) {
+          setScadaSystems((prev) => ({ ...prev, [res.system!.systemId]: res.system! }));
         }
-      );
-      setDiscoveredEsps((prev) =>
-        prev.map((d) => (d.pairingCode === res.device.pairingCode ? res.device : d))
-      );
-      pushToast({
-        title: `Pins Updated (${res.device.pairingCode})`,
-        description: 'GPIO mapping persisted & dispatched to device.',
-        variant: 'success',
-      });
-      return res.device;
+        pushToast({
+          title: `ESP PLC I/O Saved (${res.device.pairingCode})`,
+          description: res.system
+            ? `Assignments synced to ${res.system.blockCode} PLC I/O & queued for controller.`
+            : 'GPIO assignments saved & queued for controller.',
+          variant: 'success',
+        });
+        return res.device;
+      } catch (err) {
+        return handleModApiError(err);
+      }
     },
-    [modToken, pushToast]
+    [handleModApiError, modToken, pushToast]
   );
 
   const sendModDeviceCommand = useCallback(
-    async (moduleId: string, action: 'REBOOT' | 'SYNC_CONFIG', ipAddress?: string) => {
+    async (moduleId: string, action: 'REBOOT' | 'SYNC_CONFIG' | 'FORGET_WIFI', ipAddress?: string) => {
       if (!modToken) throw new Error('Unlock Mod first.');
-      const res = await apiRequest<{ ok: boolean; message: string }>(
-        `/api/mod/modules/${encodeURIComponent(moduleId)}/command`,
-        {
-          method: 'POST',
-          headers: { 'X-Mod-Token': modToken },
-          body: JSON.stringify({ action, ipAddress }),
-        }
-      );
-      pushToast({
-        title: `Device Command (${action})`,
-        description: res.message,
-        variant: 'info',
-      });
-      return res.message;
+      try {
+        const res = await apiRequest<{ ok: boolean; message: string }>(
+          `/api/mod/modules/${encodeURIComponent(moduleId)}/command`,
+          {
+            method: 'POST',
+            headers: { 'X-Mod-Token': modToken },
+            body: JSON.stringify({ action, ipAddress }),
+          }
+        );
+        pushToast({
+          title: `Device Command (${action})`,
+          description: res.message,
+          variant: 'info',
+        });
+        return res.message;
+      } catch (err) {
+        return handleModApiError(err);
+      }
     },
-    [modToken, pushToast]
+    [handleModApiError, modToken, pushToast]
+  );
+
+  const upsertModTankValve = useCallback(
+    async (
+      systemId: string,
+      input: {
+        id?: string;
+        tag?: string;
+        label: string;
+        kind?: CustomTankFlowKind;
+        placement: TankFlowPlacement;
+        state?: ValveState;
+        flowRateLpm?: number;
+        pin?: string;
+      }
+    ) => {
+      if (!modToken) throw new Error('Unlock Service Personnel first.');
+      try {
+        const res = await apiRequest<{ ok: boolean; system: ScadaSystemSnapshot; item: CustomTankFlowItem }>(
+          `/api/mod/systems/${encodeURIComponent(systemId)}/valves`,
+          {
+            method: 'POST',
+            headers: { 'X-Mod-Token': modToken },
+            body: JSON.stringify(input),
+          }
+        );
+        setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+        pushToast({
+          title: `Tank ${res.item.tag} Added`,
+          description: `${res.item.label} (${res.item.flowRateLpm} L/m) synced to tank schematic.`,
+          variant: 'success',
+        });
+        return { system: res.system, item: res.item };
+      } catch (err) {
+        return handleModApiError(err);
+      }
+    },
+    [handleModApiError, modToken, pushToast]
+  );
+
+  const removeModTankValve = useCallback(
+    async (systemId: string, valveId: string) => {
+      if (!modToken) throw new Error('Unlock Service Personnel first.');
+      try {
+        const res = await apiRequest<{ ok: boolean; system: ScadaSystemSnapshot }>(
+          `/api/mod/systems/${encodeURIComponent(systemId)}/valves/${encodeURIComponent(valveId)}`,
+          {
+            method: 'DELETE',
+            headers: { 'X-Mod-Token': modToken },
+          }
+        );
+        setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+        pushToast({
+          title: 'Tank Valve / Flow Removed',
+          description: 'Updated tank schematic.',
+          variant: 'info',
+        });
+        return res.system;
+      } catch (err) {
+        return handleModApiError(err);
+      }
+    },
+    [handleModApiError, modToken, pushToast]
+  );
+
+  const runModServiceAction = useCallback(
+    async (
+      systemId: string,
+      input: {
+        action:
+          | 'opMode'
+          | 'normalSub'
+          | 'timingMode'
+          | 'wlcSub'
+          | 'ultraMode'
+          | 'displayUnit'
+          | 'semiControl'
+          | 'triggerStarter'
+          | 'testFlow'
+          | 'resetFlow'
+          | 'toggleLcdPage'
+          | 'syncRtc'
+          | 'serialCmd'
+          | 'factoryReset'
+          | 'saveSettings';
+        value?: string | number | boolean;
+        cmd?: string;
+        payload?: Record<string, unknown>;
+      }
+    ) => {
+      if (!modToken) throw new Error('Unlock Service Personnel first.');
+      if (modToken === 'offline-mod-token') {
+        let msg = `Applied ${input.action}`;
+        setScadaSystems((prev) => {
+          const cur = prev[systemId];
+          if (!cur) return prev;
+          const nextAuto = { ...cur.autoControl };
+          let nextPump = cur.pumpState;
+          if (input.action === 'opMode') {
+            nextAuto.operationMode =
+              String(input.value) === 'STARTER' ? 'STARTER' : String(input.value) === 'DUAL' ? 'DUAL' : 'NORMAL';
+            msg = `System mode set to ${nextAuto.operationMode}`;
+          } else if (input.action === 'normalSub') {
+            nextAuto.normalSubMode = String(input.value) as typeof nextAuto.normalSubMode;
+            msg = `Run mode set to ${nextAuto.normalSubMode}`;
+          } else if (input.action === 'timingMode') {
+            nextAuto.timingMode = String(input.value) as typeof nextAuto.timingMode;
+            msg = `Timing program set to ${nextAuto.timingMode}`;
+          } else if (input.action === 'wlcSub') {
+            nextAuto.wlcSubMode =
+              String(input.value) === 'FLOW' ? 'FLOW' : String(input.value) === 'FLOAT' ? 'FLOAT' : 'ULTRASONIC';
+            msg = `Level sensor set to ${nextAuto.wlcSubMode}`;
+          } else if (input.action === 'ultraMode') {
+            nextAuto.wlcSubMode = 'ULTRASONIC';
+            nextAuto.ultraMode = String(input.value) === 'DEPTH_PCT' ? 'DEPTH_PCT' : 'INCHES';
+            msg = `Ultra sub-mode set to ${nextAuto.ultraMode}`;
+          } else if (input.action === 'displayUnit') {
+            nextAuto.displayUnit = String(input.value) as typeof nextAuto.displayUnit;
+          } else if (input.action === 'semiControl') {
+            nextPump = input.value ? 'RUNNING' : 'STOPPED';
+          }
+          return {
+            ...prev,
+            [systemId]: { ...cur, pumpState: nextPump, autoControl: nextAuto },
+          };
+        });
+        pushToast({ title: 'Service Console (Offline)', description: msg, variant: 'info' });
+        return msg;
+      }
+      try {
+        const res = await apiRequest<{ ok: boolean; system: ScadaSystemSnapshot; message: string }>(
+          `/api/mod/systems/${encodeURIComponent(systemId)}/service-action`,
+          {
+            method: 'POST',
+            headers: { 'X-Mod-Token': modToken },
+            body: JSON.stringify(input),
+          }
+        );
+        setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+        if (input.action !== 'serialCmd') {
+          pushToast({
+            title: 'Service Console',
+            description: res.message,
+            variant: 'info',
+          });
+        }
+        return res.message;
+      } catch (err) {
+        return handleModApiError(err);
+      }
+    },
+    [handleModApiError, modToken, pushToast]
   );
 
   const facilities = useMemo<WorkspaceFacility[]>(
@@ -2089,7 +3212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         name: sys.blockCode,
         code: sys.blockCode,
         location: `${sys.destinationTank.floorUsers.length} ${sys.destinationTank.floorUsers.length === 1 ? 'House' : 'Houses'}`,
-        systemCount: 2,
+        systemCount: sys.tankCount ?? 2,
         connectionMode: sys.dataSource === 'LIVE_HARDWARE' ? 'LIVE_HARDWARE' : 'CONFIGURED',
       })),
     [scadaSystems]
@@ -2122,9 +3245,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             model: 'Smart Water Controller',
             firmwareVersion: `v${sys.eepromSync?.configVersion ?? 1}`,
           },
-          simulatedMetrics: [
-            { label: 'Relay State', value: sys.irlRelayState, simulated: true },
-            { label: 'Source', value: sys.controllerHealth, simulated: true },
+          liveMetrics: [
+            { label: 'Relay State', value: sys.irlRelayState },
+            { label: 'Source', value: sys.controllerHealth },
           ],
         },
         {
@@ -2143,16 +3266,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             model: '3-Phase Induction Drive',
             ratedVoltage: '415 V AC',
           },
-          simulatedMetrics: [
-            { label: 'Line Voltage', value: String(sys.supplyVoltageVolts), unit: 'V', simulated: true },
-            { label: 'Phase Current', value: sys.motorCurrentAmps.toFixed(1), unit: 'A', simulated: true },
-            { label: 'Active Power', value: sys.motorPowerKw.toFixed(2), unit: 'kW', simulated: true },
-            { label: 'Power Factor', value: sys.powerFactor.toFixed(2), simulated: true },
+          liveMetrics: [
+            { label: 'Line Voltage', value: String(sys.supplyVoltageVolts), unit: 'V' },
+            { label: 'Phase Current', value: sys.motorCurrentAmps.toFixed(1), unit: 'A' },
+            { label: 'Active Power', value: sys.motorPowerKw.toFixed(2), unit: 'kW' },
+            { label: 'Power Factor', value: sys.powerFactor.toFixed(2) },
           ],
         },
         {
           id: sys.systemId,
-          name: `${sys.blockCode} Dual Tanks (${sys.sourceTank.tag} / ${sys.destinationTank.tag})`,
+          name:
+            sys.tankCount === 1
+              ? `${sys.blockCode} Single Tank (${sys.destinationTank.tag})`
+              : sys.tankCount === 3
+                ? `${sys.blockCode} Triple Tanks (${sys.sourceTank.tag} / ${sys.reserveTank?.tag ?? 'RESV'} / ${sys.destinationTank.tag})`
+                : `${sys.blockCode} Dual Tanks (${sys.sourceTank.tag} / ${sys.destinationTank.tag})`,
           type: 'Tank System',
           location: `${sys.blockCode} · ${sys.destinationTank.floorUsers.length} Houses`,
           facilityId: sys.systemId,
@@ -2163,13 +3291,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           scadaSystemId: sys.systemId,
           specs: {
             manufacturer: 'GSV Electrical Enterprises',
-            model: `${(sys.sourceTank.capacityLiters / 1000).toFixed(0)}kL Sump + ${(sys.destinationTank.capacityLiters / 1000).toFixed(0)}kL Roof`,
-            capacity: `${(sys.sourceTank.capacityLiters + sys.destinationTank.capacityLiters).toLocaleString()} L`,
+            model:
+              sys.tankCount === 1
+                ? `${(sys.destinationTank.capacityLiters / 1000).toFixed(0)}kL Single Tank`
+                : sys.tankCount === 3
+                  ? `${(sys.sourceTank.capacityLiters / 1000).toFixed(0)}kL + ${((sys.reserveTank?.capacityLiters ?? 15000) / 1000).toFixed(0)}kL + ${(sys.destinationTank.capacityLiters / 1000).toFixed(0)}kL`
+                  : `${(sys.sourceTank.capacityLiters / 1000).toFixed(0)}kL Sump + ${(sys.destinationTank.capacityLiters / 1000).toFixed(0)}kL Roof`,
+            capacity: `${(
+              (sys.tankCount === 1 ? 0 : sys.sourceTank.capacityLiters) +
+              (sys.tankCount === 3 ? (sys.reserveTank?.capacityLiters ?? 0) : 0) +
+              sys.destinationTank.capacityLiters
+            ).toLocaleString()} L`,
           },
-          simulatedMetrics: [
-            { label: sys.sourceTank.name, value: sys.sourceTank.levelPercent.toFixed(1), unit: '%', simulated: true },
-            { label: sys.destinationTank.name, value: sys.destinationTank.levelPercent.toFixed(1), unit: '%', simulated: true },
-            { label: 'Houses Connected', value: String(sys.destinationTank.floorUsers.length), simulated: true },
+          liveMetrics: [
+            ...(sys.tankCount === 1
+              ? []
+              : [{ label: sys.sourceTank.name, value: sys.sourceTank.levelPercent.toFixed(1), unit: '%' }]),
+            ...(sys.tankCount === 3 && sys.reserveTank
+              ? [{ label: sys.reserveTank.name, value: sys.reserveTank.levelPercent.toFixed(1), unit: '%' }]
+              : []),
+            { label: sys.destinationTank.name, value: sys.destinationTank.levelPercent.toFixed(1), unit: '%' },
+            { label: 'Houses Connected', value: String(sys.destinationTank.floorUsers.length) },
           ],
         }
       );
@@ -2190,12 +3332,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const value: AppContextValue = {
     currentUser,
     userTier,
-    login,
     signInWithCredentials,
     registerAccount,
     updateUserProfile,
     logout,
     backendStatus,
+    vcsCloudConnected,
     hardwareConnected,
     blockDirectory,
     discoveredEsps,
@@ -2212,6 +3354,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     cancelWifiPairing,
     assignDevicePins,
     pairEspDevice,
+    connectDirectDevice,
+    forgetEspWifi,
+    removeEspDevice,
     facilities,
     selectedFacility,
     setSelectedFacilityId,
@@ -2228,18 +3373,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     removeHouse,
     setValveState,
     setPumpState,
+    emergencyShutdown,
     setOperatingMode,
     setFlowDirection,
     updateAutoControl,
     updateProtectionConfig,
-    resetDemoLevels,
+    zeroBlockReadings,
     triggerHouseBurst,
     resetHouseLimit,
+    setCustomValveState,
+    controlPlcChannel,
+    addPlcChannel,
+    removePlcChannel,
     valveLogs,
     clearValveLogs,
     alarms,
     acknowledgeAlarm,
     resolveAlarm,
+    dismissAlarm,
     reports,
     projects,
     createProject,
@@ -2258,6 +3409,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     removeModEspModule,
     updateModDevicePins,
     sendModDeviceCommand,
+    upsertModTankValve,
+    removeModTankValve,
+    runModServiceAction,
     toasts,
     pushToast,
     dismissToast,

@@ -1,33 +1,48 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
+  CloudDownload,
   Cpu,
+  Droplets,
   Eye,
   EyeOff,
+  Globe,
   LayoutGrid,
   Lock,
+  Monitor,
   Plus,
   RefreshCw,
   RotateCcw,
-  Save,
   ShieldCheck,
   Sliders,
+  ToggleLeft,
+  ToggleRight,
   Trash2,
   Unlock,
+  WifiOff,
   Wrench,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
+import { getApiBaseUrl, setApiBaseUrlOverride } from '../services/apiClient';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
+import { EspPlcIoAssignmentPanel } from '../components/workspace/EspPlcIoAssignmentPanel';
+import { OtaFirmwarePanel } from '../components/workspace/OtaFirmwarePanel';
+import { ServiceControllerPanel } from '../components/workspace/ServiceControllerPanel';
 import type {
   AppSectionKey,
+  CustomTankFlowKind,
   ModEspModuleSettings,
   ModHiddenOptions,
-  PinAssignment,
+  TankFlowPlacement,
+  ValveState,
 } from '../types/domain';
+import { getFrontendBoardProfile } from '../utils/boardPins';
+import { getSystemTankPlacementChoices } from '../utils/tankPlacements';
 
-type ModTab = 'sections' | 'options' | 'esp' | 'pins';
+type ModTab = 'console' | 'sections' | 'options' | 'tankValves' | 'esp' | 'pins' | 'ota' | 'integrations';
 
 const SECTION_DEFINITIONS: Array<{
   key: AppSectionKey;
@@ -136,50 +151,6 @@ const OPTION_DEFINITIONS: Array<{
   },
 ];
 
-const GPIO_PINS = [
-  'GPIO2 (D4)',
-  'GPIO4 (D2)',
-  'GPIO5 (D1)',
-  'GPIO12 (D6)',
-  'GPIO13 (D7)',
-  'GPIO14 (D5)',
-  'GPIO15 (D8)',
-  'GPIO16 (RX2)',
-  'GPIO17 (TX2)',
-  'GPIO18',
-  'GPIO19',
-  'GPIO21',
-  'GPIO22',
-  'GPIO23',
-  'GPIO25',
-  'GPIO26',
-  'GPIO27',
-  'GPIO32',
-  'GPIO33',
-  'GPIO34 (ADC)',
-  'GPIO35 (ADC)',
-  'GPIO36 (VP)',
-  'GPIO39 (VN)',
-];
-
-const PIN_ROLES = [
-  { value: 'MOTOR_1_RELAY', label: 'Motor 1 Primary Relay' },
-  { value: 'MOTOR_2_RELAY', label: 'Motor 2 Relay' },
-  { value: 'MOTOR_3_RELAY', label: 'Motor 3 Relay' },
-  { value: 'VALVE_101_SUCTION', label: 'Suction Valve (VLV-101)' },
-  { value: 'VALVE_102_TRANSFER', label: 'Transfer Valve (VLV-102)' },
-  { value: 'VALVE_103_OUTLET', label: 'House Outlet Valve (VLV-103)' },
-  { value: 'HOUSE_SUPPLY_VALVE', label: 'House Supply Solenoid' },
-  { value: 'ULTRASONIC_TRIG', label: 'Ultrasonic Trigger (TRIG)' },
-  { value: 'ULTRASONIC_ECHO', label: 'Ultrasonic Echo (ECHO)' },
-  { value: 'FLOW_SENSOR', label: 'Water Flow Pulse Sensor' },
-  { value: 'VOLTAGE_SENSOR', label: 'AC Line Voltage Sensor' },
-  { value: 'CURRENT_SENSOR', label: 'CT Motor Current Sensor' },
-  { value: 'FLOAT_HIGH', label: 'Float Switch High Level' },
-  { value: 'FLOAT_LOW', label: 'Float Switch Dry Cutoff' },
-  { value: 'STATUS_LED', label: 'Controller Status LED' },
-];
-
 export const ModPage: React.FC = () => {
   const {
     modConfig,
@@ -192,13 +163,21 @@ export const ModPage: React.FC = () => {
     removeModEspModule,
     updateModDevicePins,
     sendModDeviceCommand,
+    upsertModTankValve,
+    removeModTankValve,
+    runModServiceAction,
+    setCustomValveState,
     discoveredEsps,
     scadaSystems,
+    backendStatus,
+    hardwareConnected,
+    pushToast,
   } = useApp();
 
   const blocks = Object.values(scadaSystems);
 
-  // Admin unlock form state
+  // Admin unlock form state — always requires fresh authentication each time Service Personnel mounts
+  const [unlockedThisVisit, setUnlockedThisVisit] = useState(false);
   const [adminUserId, setAdminUserId] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -206,8 +185,27 @@ export const ModPage: React.FC = () => {
   const [unlockError, setUnlockError] = useState('');
 
   // Unlocked console state
-  const [activeTab, setActiveTab] = useState<ModTab>('sections');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const validTabs: ModTab[] = [
+    'console',
+    'sections',
+    'options',
+    'tankValves',
+    'esp',
+    'pins',
+    'ota',
+    'integrations',
+  ];
+  const activeTab: ModTab =
+    requestedTab && validTabs.includes(requestedTab as ModTab)
+      ? (requestedTab as ModTab)
+      : 'console';
+  const setActiveTab = (next: ModTab) => {
+    setSearchParams({ tab: next }, { replace: true });
+  };
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
 
   // Add/Edit ESP Module draft
   const [modModuleId, setModModuleId] = useState('');
@@ -219,52 +217,58 @@ export const ModPage: React.FC = () => {
   const [modEnabled, setModEnabled] = useState(true);
   const [savingModule, setSavingModule] = useState(false);
 
-  // Pin mapping editor state (derived cleanly without setState in useEffect)
-  const availableModuleCodes = Array.from(
-    new Set([
-      ...discoveredEsps.map((d) => d.pairingCode),
-      ...Object.keys(modConfig.espModules),
-    ])
-  );
+  // Add Tank Valve / Flow draft
+  const [valveSystemId, setValveSystemId] = useState(blocks[0]?.systemId ?? '');
+  const [valveKind, setValveKind] = useState<CustomTankFlowKind>('VALVE_AND_FLOW');
+  const [valvePlacement, setValvePlacement] = useState<TankFlowPlacement>('SOURCE_INLET');
+  const [valveTag, setValveTag] = useState('');
+  const [valveLabel, setValveLabel] = useState('');
+  const [valveFlowRate, setValveFlowRate] = useState('15');
+  const [valveState, setValveStateDraft] = useState<ValveState>('OPEN');
+  const [valvePin, setValvePin] = useState('');
+  const [savingTankValve, setSavingTankValve] = useState(false);
+
+  const activeValveSystem = blocks.find((b) => b.systemId === valveSystemId) ?? blocks[0];
+  const activeValveSystemId = activeValveSystem?.systemId ?? '';
+  const valvePlacementOptions = getSystemTankPlacementChoices(activeValveSystem);
+
   const [selectedPinDeviceCode, setSelectedPinDeviceCode] = useState<string>('');
-  const activePinDeviceCode =
-    selectedPinDeviceCode && availableModuleCodes.includes(selectedPinDeviceCode)
-      ? selectedPinDeviceCode
-      : (availableModuleCodes[0] ?? '');
 
-  const basePinRows: PinAssignment[] = (() => {
-    if (!activePinDeviceCode) return [];
-    const dev = discoveredEsps.find(
-      (d) => d.pairingCode.toUpperCase() === activePinDeviceCode.toUpperCase()
-    );
-    if (dev?.pinAssignments && dev.pinAssignments.length > 0) {
-      return dev.pinAssignments.map((p) => ({
-        ...p,
-        enabled: p.enabled ?? true,
-        activeLow: p.activeLow ?? false,
-      }));
-    }
-    return [
-      { pin: 'GPIO14 (D5)', role: 'MOTOR_1_RELAY', label: 'Primary Relay', enabled: true, activeLow: false },
-      { pin: 'GPIO27', role: 'ULTRASONIC_TRIG', label: 'Tank Sensor Trig', enabled: true, activeLow: false },
-      { pin: 'GPIO26', role: 'ULTRASONIC_ECHO', label: 'Tank Sensor Echo', enabled: true, activeLow: false },
-    ];
-  })();
-
-  const [pinEditState, setPinEditState] = useState<{ code: string; rows: PinAssignment[] } | null>(
-    null
-  );
-  const pinDraft =
-    pinEditState && pinEditState.code === activePinDeviceCode ? pinEditState.rows : basePinRows;
-  const updatePinDraft = (updater: (prev: PinAssignment[]) => PinAssignment[]) => {
-    setPinEditState({ code: activePinDeviceCode, rows: updater(pinDraft) });
-  };
-  const [savingPins, setSavingPins] = useState(false);
+  const isConsoleUnlocked = modUnlocked && unlockedThisVisit;
 
   useEffect(() => {
-    if (!modUnlocked) return;
-    void loadModState().catch(() => {});
-  }, [modUnlocked, loadModState]);
+    if (!isConsoleUnlocked) return;
+    void loadModState().catch((err) => {
+      pushToast({
+        title: 'Unable to Load Mod State',
+        description: err instanceof Error ? err.message : 'Please unlock Mod with Admin credentials.',
+        variant: 'error',
+      });
+    });
+  }, [isConsoleUnlocked, loadModState, pushToast]);
+
+  // Ensure Service Personnel locks synchronously on entry/leave (even across rapid route switches)
+  useLayoutEffect(() => {
+    lockMod(true);
+    return () => {
+      lockMod(true);
+    };
+  }, [lockMod]);
+
+  const runModAction = async (busy: string, fn: () => Promise<unknown>) => {
+    setBusyKey(busy);
+    try {
+      await fn();
+    } catch (err) {
+      pushToast({
+        title: 'Mod Action Failed',
+        description: err instanceof Error ? err.message : 'Could not update Mod settings.',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -272,6 +276,8 @@ export const ModPage: React.FC = () => {
     setUnlocking(true);
     try {
       await unlockMod(adminUserId, adminPassword);
+      setUnlockedThisVisit(true);
+      setAdminUserId('');
       setAdminPassword('');
     } catch (err) {
       setUnlockError(
@@ -282,31 +288,23 @@ export const ModPage: React.FC = () => {
     }
   };
 
-  const handleToggleSection = async (key: AppSectionKey) => {
-    setBusyKey(`sec:${key}`);
-    try {
-      await updateModConfig({
+  const handleToggleSection = (key: AppSectionKey) =>
+    runModAction(`sec:${key}`, () =>
+      updateModConfig({
         disabledSections: {
           [key]: !modConfig.disabledSections[key],
         } as Record<AppSectionKey, boolean>,
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
+      })
+    );
 
-  const handleToggleOption = async (key: keyof ModHiddenOptions) => {
-    setBusyKey(`opt:${key}`);
-    try {
-      await updateModConfig({
+  const handleToggleOption = (key: keyof ModHiddenOptions) =>
+    runModAction(`opt:${key}`, () =>
+      updateModConfig({
         hiddenOptions: {
           [key]: !modConfig.hiddenOptions[key],
         } as Partial<ModHiddenOptions>,
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
+      })
+    );
 
   const handleSaveModule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -328,15 +326,20 @@ export const ModPage: React.FC = () => {
       setModIpAddress('');
       setModMacAddress('');
       setModEnabled(true);
+    } catch (err) {
+      pushToast({
+        title: 'Save ESP Module Failed',
+        description: err instanceof Error ? err.message : 'Could not save module.',
+        variant: 'error',
+      });
     } finally {
       setSavingModule(false);
     }
   };
 
-  const handleToggleModuleEnabled = async (mod: ModEspModuleSettings) => {
-    setBusyKey(`mod:${mod.moduleId}`);
-    try {
-      await upsertModEspModule({
+  const handleToggleModuleEnabled = (mod: ModEspModuleSettings) =>
+    runModAction(`mod:${mod.moduleId}`, () =>
+      upsertModEspModule({
         moduleId: mod.moduleId,
         name: mod.name,
         boardType: mod.boardType,
@@ -345,19 +348,15 @@ export const ModPage: React.FC = () => {
         ipAddress: mod.ipAddress,
         macAddress: mod.macAddress,
         features: mod.features,
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
+      })
+    );
 
-  const handleToggleModuleFeature = async (
+  const handleToggleModuleFeature = (
     mod: ModEspModuleSettings,
     feat: keyof ModEspModuleSettings['features']
-  ) => {
-    setBusyKey(`feat:${mod.moduleId}:${feat}`);
-    try {
-      await upsertModEspModule({
+  ) =>
+    runModAction(`feat:${mod.moduleId}:${feat}`, () =>
+      upsertModEspModule({
         moduleId: mod.moduleId,
         name: mod.name,
         boardType: mod.boardType,
@@ -367,30 +366,44 @@ export const ModPage: React.FC = () => {
           ...mod.features,
           [feat]: !mod.features[feat],
         },
+      })
+    );
+
+  const handleAddTankValve = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeValveSystemId || !valveLabel.trim()) return;
+    setSavingTankValve(true);
+    try {
+      await upsertModTankValve(activeValveSystemId, {
+        tag: valveTag.trim() || undefined,
+        label: valveLabel.trim(),
+        kind: valveKind,
+        placement: valvePlacement,
+        state: valveState,
+        flowRateLpm: Number(valveFlowRate) || 0,
+        pin: valvePin || undefined,
+      });
+      setValveTag('');
+      setValveLabel('');
+      setValvePin('');
+    } catch (err) {
+      pushToast({
+        title: 'Add Valve / Flow Failed',
+        description: err instanceof Error ? err.message : 'Could not add tank valve or flow line.',
+        variant: 'error',
       });
     } finally {
-      setBusyKey(null);
+      setSavingTankValve(false);
     }
   };
 
-  const handleSavePins = async () => {
-    if (!activePinDeviceCode) return;
-    setSavingPins(true);
-    try {
-      await updateModDevicePins(activePinDeviceCode, pinDraft);
-      setPinEditState(null);
-    } finally {
-      setSavingPins(false);
-    }
-  };
-
-  if (!modUnlocked) {
+  if (!isConsoleUnlocked) {
     return (
       <div className="space-y-4">
         <PageHeader
           eyebrow="Admin Restricted"
-          title="Mod"
-          subtitle="Protected workspace overrides, section switches, ESP modules, and GPIO pin controls."
+          title="Technician Settings"
+          subtitle="Protected mode switching, flow diagnostics, 16×2 LCD display, service monitor, ESP modules, and pin mapping."
           right={
             <Badge tone="orange" dot>
               Locked
@@ -410,8 +423,7 @@ export const ModPage: React.FC = () => {
           <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-3.5 p-5">
             <p className="text-xs leading-relaxed text-[#55625C]">
               Sign in with an <strong className="text-[#1E2B30]">Admin User ID and Password</strong>{' '}
-              to unlock hidden UI controls, section toggles, ESP controller modules, and GPIO pin
-              assignments.
+              to unlock mode switching, flow menu, 16×2 LCD display mirror, service monitor, section toggles, ESP modules, and pin assignments.
             </p>
 
             <div>
@@ -422,7 +434,7 @@ export const ModPage: React.FC = () => {
                 id="mod-admin-userid"
                 type="text"
                 required
-                autoComplete="username"
+                autoComplete="off"
                 value={adminUserId}
                 onChange={(e) => setAdminUserId(e.target.value)}
                 placeholder="Enter Admin User ID"
@@ -439,7 +451,7 @@ export const ModPage: React.FC = () => {
                   id="mod-admin-password"
                   type={showPass ? 'text' : 'password'}
                   required
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   value={adminPassword}
                   onChange={(e) => setAdminPassword(e.target.value)}
                   placeholder="Enter Admin Password"
@@ -464,7 +476,7 @@ export const ModPage: React.FC = () => {
 
             <Button type="submit" variant="primary" className="w-full" disabled={unlocking}>
               <Unlock className="h-3.5 w-3.5" />
-              {unlocking ? 'Verifying Admin…' : 'Unlock Mod'}
+              {unlocking ? 'Verifying Admin…' : 'Unlock Service Personnel'}
             </Button>
           </form>
         </div>
@@ -478,29 +490,40 @@ export const ModPage: React.FC = () => {
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
         eyebrow="Admin Console"
-        title="Mod"
-        subtitle="Disable sections, hide options, manage ESP modules, and remap controller pins live."
+        title="Technician Settings"
+        subtitle="Mode switching, flow diagnostics, LCD display mirror, service monitor, section locks, ESP modules, and pin mapping."
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="green" dot>
               Unlocked
             </Badge>
-            <Button size="sm" variant="secondary" onClick={lockMod}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setUnlockedThisVisit(false);
+                lockMod();
+              }}
+            >
               <Lock className="h-3.5 w-3.5 text-[#D1602D]" />
-              Lock Mod
+              Lock Console
             </Button>
           </div>
         }
       />
 
       {/* Mod Navigation Tabs */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5 sm:grid-cols-4 lg:grid-cols-8">
         {(
           [
+            { id: 'console', label: 'Main Menu & Monitor', icon: Monitor },
             { id: 'sections', label: 'Disable Sections', icon: LayoutGrid },
             { id: 'options', label: 'Hide Options', icon: Sliders },
+            { id: 'tankValves', label: 'Valves & Flow', icon: Droplets },
             { id: 'esp', label: 'ESP Modules', icon: Cpu },
-            { id: 'pins', label: 'Pin Mapping', icon: Wrench },
+            { id: 'pins', label: 'GPIO Pin Mapping', icon: Wrench },
+            { id: 'ota', label: 'Firmware OTA', icon: CloudDownload },
+            { id: 'integrations', label: 'Integrations', icon: Globe },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -522,6 +545,16 @@ export const ModPage: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Tab 0: Mode Switching, Flow Menu, LCD Display & Service Monitor */}
+      {activeTab === 'console' && (
+        <ServiceControllerPanel
+          blocks={blocks}
+          onRunAction={async (systemId, input) => {
+            await runModServiceAction(systemId, input);
+          }}
+        />
+      )}
 
       {/* Tab 1: Disable Entire Sections */}
       {activeTab === 'sections' && (
@@ -607,11 +640,12 @@ export const ModPage: React.FC = () => {
                   </div>
                   <Button
                     size="sm"
-                    variant={hidden ? 'primary' : 'secondary'}
+                    variant={hidden ? 'warning' : 'secondary'}
                     disabled={busyKey === `opt:${opt.key}`}
                     onClick={() => void handleToggleOption(opt.key)}
+                    title={hidden ? 'Click to show option again' : 'Click to hide option'}
                   >
-                    {hidden ? 'Show' : 'Hide'}
+                    {hidden ? 'Hidden' : 'Hide'}
                   </Button>
                 </div>
               );
@@ -620,7 +654,280 @@ export const ModPage: React.FC = () => {
         </section>
       )}
 
-      {/* Tab 3: ESP Modules */}
+      {/* Tab 3: Tank Valves & Flow Lines */}
+      {activeTab === 'tankValves' && (
+        <div className="space-y-3.5">
+          <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
+            <div className="gsv-section-head -mx-4 -mt-4 mb-3.5 flex items-center justify-between rounded-t-[7px] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Droplets className="h-4 w-4 text-[#2D6E15]" />
+                <h2 className="gsv-heading">Add Tank Valve / Flow Line</h2>
+              </div>
+              <Badge tone="neutral">Live Schematic Sync</Badge>
+            </div>
+
+            {blocks.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#74817B]">
+                Create a Block first in Live Operations before adding valves or flow lines to a tank.
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => void handleAddTankValve(e)}
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-6"
+              >
+                <div className="sm:col-span-2">
+                  <label className="block text-[10.5px] font-medium text-[#55625C]">
+                    Block / Tank System
+                  </label>
+                  <Select
+                    size="sm"
+                    wrapperClassName="mt-1 w-full"
+                    value={activeValveSystemId}
+                    onChange={(e) => setValveSystemId(e.target.value)}
+                  >
+                    {blocks.map((b) => (
+                      <option key={b.systemId} value={b.systemId}>
+                        {b.blockCode} · {b.sourceTank.tag} / {b.destinationTank.tag}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[10.5px] font-medium text-[#55625C]">
+                    Tank Placement
+                  </label>
+                  <Select
+                    size="sm"
+                    wrapperClassName="mt-1 w-full"
+                    value={valvePlacement}
+                    onChange={(e) => setValvePlacement(e.target.value as TankFlowPlacement)}
+                  >
+                    {valvePlacementOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[10.5px] font-medium text-[#55625C]">
+                    Element Type
+                  </label>
+                  <Select
+                    size="sm"
+                    wrapperClassName="mt-1 w-full"
+                    value={valveKind}
+                    onChange={(e) => setValveKind(e.target.value as CustomTankFlowKind)}
+                  >
+                    <option value="VALVE_AND_FLOW">Motorized Valve + Flow Line</option>
+                    <option value="VALVE">Control Valve Only</option>
+                    <option value="FLOW_LINE">Flow Pipe / Sensor Line</option>
+                  </Select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[10.5px] font-medium text-[#55625C]">
+                    Label / Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={valveLabel}
+                    onChange={(e) => setValveLabel(e.target.value)}
+                    placeholder="e.g. Borewell Fill or Flush Drain"
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-1">
+                  <label className="block text-[10.5px] font-medium text-[#55625C]">
+                    Tag (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={valveTag}
+                    onChange={(e) => setValveTag(e.target.value)}
+                    placeholder="Auto (VLV-104)"
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-1">
+                  <label className="block text-[10.5px] font-medium text-[#55625C]">
+                    Flow (L/m)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    step={0.5}
+                    value={valveFlowRate}
+                    onChange={(e) => setValveFlowRate(e.target.value)}
+                    className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-1">
+                  <label className="block text-[10.5px] font-medium text-[#55625C]">
+                    Initial State
+                  </label>
+                  <Select
+                    size="sm"
+                    wrapperClassName="mt-1 w-full"
+                    value={valveState}
+                    onChange={(e) => setValveStateDraft(e.target.value as ValveState)}
+                  >
+                    <option value="OPEN">OPEN</option>
+                    <option value="BLOCKED">CLOSED</option>
+                  </Select>
+                </div>
+
+                <div className="flex items-end gap-2 sm:col-span-1">
+                  <div className="flex-1 min-w-0">
+                    <label className="block text-[10.5px] font-medium text-[#55625C]">
+                      GPIO Pin
+                    </label>
+                    <Select
+                      size="sm"
+                      wrapperClassName="mt-1 w-full"
+                      value={valvePin}
+                      onChange={(e) => setValvePin(e.target.value)}
+                    >
+                      <option value="">None</option>
+                      {getFrontendBoardProfile(
+                        Object.values(modConfig.espModules).find(
+                          (m) => m.systemId === activeValveSystemId
+                        )?.boardType
+                      )
+                        .pins.filter((p) => !p.isReserved && p.supportsOutput)
+                        .map((p) => (
+                          <option key={p.canonicalPin} value={p.pin}>
+                            {p.pin}
+                          </option>
+                        ))}
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-6 flex justify-end pt-1">
+                  <Button type="submit" size="sm" variant="primary" disabled={savingTankValve}>
+                    <Plus className="h-3.5 w-3.5" />
+                    {savingTankValve ? 'Adding…' : 'Add Valve / Flow to Tank'}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </section>
+
+          <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
+            <div className="gsv-section-head -mx-4 -mt-4 mb-3.5 flex items-center justify-between rounded-t-[7px] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-[#2D6E15]" />
+                <h2 className="gsv-heading">
+                  Added Tank Valves &amp; Flow Lines (
+                  {blocks.reduce((sum, b) => sum + (b.customValves?.length ?? 0), 0)})
+                </h2>
+              </div>
+              <span className="text-[11px] text-[#55625C]">
+                Displayed directly on the tank SCADA schematic in Live Operations
+              </span>
+            </div>
+
+            {blocks.every((b) => (b.customValves?.length ?? 0) === 0) ? (
+              <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#74817B]">
+                No custom valves or flow lines added yet. Use the form above to add valves/flow onto any tank.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {blocks.flatMap((blk) =>
+                  (blk.customValves ?? []).map((item) => {
+                    const isOpen = item.state === 'OPEN';
+                    const placementLabel =
+                      getSystemTankPlacementChoices(blk).find((p) => p.value === item.placement)?.label ??
+                      item.placement;
+                    const kindLabel =
+                      item.kind === 'FLOW_LINE'
+                        ? 'Flow Line'
+                        : item.kind === 'VALVE'
+                          ? 'Valve'
+                          : 'Valve + Flow';
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#DCE5DA] bg-[#FAFBF9] p-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone="neutral">{blk.blockCode}</Badge>
+                          <span className="rounded border border-[#DCE3DD] bg-white px-2 py-0.5 font-mono font-bold text-[#1E2B30]">
+                            {item.tag}
+                          </span>
+                          <span className="font-semibold text-[#1E2B30]">{item.label}</span>
+                          <Badge tone="neutral">{kindLabel}</Badge>
+                          <span className="text-[11px] text-[#55625C]">{placementLabel}</span>
+                          <Badge tone={isOpen ? 'green' : 'red'} dot>
+                            {isOpen ? 'OPEN' : 'CLOSED'}
+                          </Badge>
+                          <span className="font-mono text-[11px] text-[#2D6E15]">
+                            {isOpen ? `${item.flowRateLpm.toFixed(1)} L/m` : '0.0 L/m'}
+                          </span>
+                          {item.pin && (
+                            <span className="rounded bg-[#EAF4E4] px-1.5 py-0.5 font-mono text-[10px] text-[#2D6E15]">
+                              {item.pin}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant={isOpen ? 'warning' : 'primary'}
+                            onClick={() =>
+                              setCustomValveState(
+                                blk.systemId,
+                                item.id,
+                                isOpen ? 'BLOCKED' : 'OPEN'
+                              )
+                            }
+                          >
+                            {isOpen ? (
+                              <>
+                                <ToggleRight className="h-3.5 w-3.5" />
+                                Close
+                              </>
+                            ) : (
+                              <>
+                                <ToggleLeft className="h-3.5 w-3.5" />
+                                Open
+                              </>
+                            )}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busyKey === `delv:${item.id}`}
+                            onClick={() =>
+                              void runModAction(`delv:${item.id}`, () =>
+                                removeModTankValve(blk.systemId, item.id)
+                              )
+                            }
+                            title="Remove from tank"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-[#C82820]" />
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Tab 4: ESP Modules */}
       {activeTab === 'esp' && (
         <div className="space-y-3.5">
           <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
@@ -676,6 +983,9 @@ export const ModPage: React.FC = () => {
                   <option value="ESP32">ESP32</option>
                   <option value="ESP8266">ESP8266</option>
                   <option value="RP2040-W">RP2040-W</option>
+                  <option value="ARDUINO_UNO">Arduino UNO</option>
+                  <option value="ARDUINO_MEGA">Arduino Mega</option>
+                  <option value="ARDUINO_NANO">Arduino Nano</option>
                 </Select>
               </div>
 
@@ -815,8 +1125,11 @@ export const ModPage: React.FC = () => {
                           <Button
                             size="sm"
                             variant="secondary"
+                            disabled={busyKey === `cmd:${mod.moduleId}:SYNC_CONFIG`}
                             onClick={() =>
-                              void sendModDeviceCommand(mod.moduleId, 'SYNC_CONFIG', mod.ipAddress)
+                              void runModAction(`cmd:${mod.moduleId}:SYNC_CONFIG`, () =>
+                                sendModDeviceCommand(mod.moduleId, 'SYNC_CONFIG', mod.ipAddress)
+                              )
                             }
                           >
                             <RefreshCw className="h-3.5 w-3.5" />
@@ -825,8 +1138,11 @@ export const ModPage: React.FC = () => {
                           <Button
                             size="sm"
                             variant="secondary"
+                            disabled={busyKey === `cmd:${mod.moduleId}:REBOOT`}
                             onClick={() =>
-                              void sendModDeviceCommand(mod.moduleId, 'REBOOT', mod.ipAddress)
+                              void runModAction(`cmd:${mod.moduleId}:REBOOT`, () =>
+                                sendModDeviceCommand(mod.moduleId, 'REBOOT', mod.ipAddress)
+                              )
                             }
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
@@ -834,8 +1150,33 @@ export const ModPage: React.FC = () => {
                           </Button>
                           <Button
                             size="sm"
+                            variant="warning"
+                            disabled={busyKey === `cmd:${mod.moduleId}:FORGET_WIFI`}
+                            title="Forget saved Wi-Fi router details and restart ESP in AP setup mode"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Forget saved Wi-Fi router on ${mod.moduleId} (${mod.name}) and restart it into KVIP-VARMAN setup AP mode?`
+                                )
+                              ) {
+                                void runModAction(`cmd:${mod.moduleId}:FORGET_WIFI`, () =>
+                                  sendModDeviceCommand(mod.moduleId, 'FORGET_WIFI', mod.ipAddress)
+                                );
+                              }
+                            }}
+                          >
+                            <WifiOff className="h-3.5 w-3.5" />
+                            Forget Wi-Fi
+                          </Button>
+                          <Button
+                            size="sm"
                             variant="ghost"
-                            onClick={() => void removeModEspModule(mod.moduleId)}
+                            disabled={busyKey === `del:${mod.moduleId}`}
+                            onClick={() =>
+                              void runModAction(`del:${mod.moduleId}`, () =>
+                                removeModEspModule(mod.moduleId)
+                              )
+                            }
                             title="Delete ESP module"
                           >
                             <Trash2 className="h-3.5 w-3.5 text-[#C82820]" />
@@ -898,17 +1239,20 @@ export const ModPage: React.FC = () => {
                       <Button
                         size="sm"
                         variant="secondary"
+                        disabled={busyKey === `add:${dev.pairingCode}`}
                         onClick={() =>
-                          void upsertModEspModule({
-                            moduleId: dev.pairingCode,
-                            name: dev.deviceId,
-                            boardType: 'ESP32',
-                            enabled: true,
-                            systemId: dev.pairedSystemId ?? blocks[0]?.systemId,
-                            ipAddress: dev.ipAddress,
-                            macAddress: dev.macAddress,
-                            pinAssignments: dev.pinAssignments,
-                          })
+                          void runModAction(`add:${dev.pairingCode}`, () =>
+                            upsertModEspModule({
+                              moduleId: dev.pairingCode,
+                              name: dev.deviceId,
+                              boardType: 'ESP32',
+                              enabled: true,
+                              systemId: dev.pairedSystemId ?? blocks[0]?.systemId,
+                              ipAddress: dev.ipAddress,
+                              macAddress: dev.macAddress,
+                              pinAssignments: dev.pinAssignments,
+                            })
+                          )
                         }
                       >
                         <Plus className="h-3.5 w-3.5" />
@@ -922,174 +1266,125 @@ export const ModPage: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 4: GPIO Pin Mapping */}
+      {/* Tab 4: ESP PLC I/O Assignment */}
       {activeTab === 'pins' && (
-        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
-          <div className="gsv-section-head -mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Wrench className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">GPIO Pin Assignments (App &amp; ESP Sync)</h2>
-            </div>
+        <EspPlcIoAssignmentPanel
+          discoveredEsps={discoveredEsps}
+          espModules={modConfig.espModules}
+          scadaSystems={scadaSystems}
+          backendStatus={backendStatus}
+          selectedDeviceCode={selectedPinDeviceCode}
+          onSelectDeviceCode={setSelectedPinDeviceCode}
+          onSaveDevicePins={async (pairingCode, pins) => {
+            await updateModDevicePins(pairingCode, pins);
+          }}
+          onNavigateToEspTab={() => setActiveTab('esp')}
+        />
+      )}
 
+      {/* Tab 6: GitHub & Remote OTA Firmware */}
+      {activeTab === 'ota' && (
+        <OtaFirmwarePanel
+          discoveredEsps={discoveredEsps}
+          espModules={modConfig.espModules}
+          backendStatus={backendStatus}
+          onToast={pushToast}
+        />
+      )}
+
+      {/* Tab 7: Backend, Cloud & Hardware Integrations */}
+      {activeTab === 'integrations' && (
+        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
+          <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex items-center justify-between rounded-t-[7px] px-4 py-3">
             <div className="flex items-center gap-2">
-              <Select
+              <Globe className="h-4 w-4 text-[#2D6E15]" />
+              <h2 className="gsv-heading">
+                Software Backend, Mobile Endpoint &amp; Hardware Bridge
+              </h2>
+            </div>
+            <Badge tone={backendStatus === 'connected' ? 'green' : 'red'} dot>
+              {backendStatus === 'connected' ? 'Connected' : 'Offline'}
+            </Badge>
+          </div>
+
+          <p className="text-xs text-[#74817B]">
+            Point standalone desktop or mobile builds to your cloud API (
+            <span className="font-mono">https://...</span>) or local Wi-Fi server (
+            <span className="font-mono">http://192.168.x.x:4000</span>) instead of localhost.
+          </p>
+
+          <div className="space-y-2.5 rounded-md border border-[#DCE5DA] bg-[#FAFBF9] p-3.5">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-[#26343A]">
+              <Globe className="h-3.5 w-3.5 text-[#4E9B2A]" />
+              Backend API &amp; WebSocket Server URL
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="url"
+                value={serverUrl}
+                onChange={(e) => setServerUrl(e.target.value)}
+                placeholder="http://localhost:4000 or https://api.motorops.in"
+                className="h-9 min-w-[240px] flex-1 rounded-md border border-[#DCE3DD] bg-white px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+              />
+              <Button
+                type="button"
                 size="sm"
-                aria-label="Select ESP Module"
-                value={activePinDeviceCode}
-                onChange={(e) => {
-                  setSelectedPinDeviceCode(e.target.value);
-                  setPinEditState(null);
+                variant="secondary"
+                onClick={() => {
+                  setApiBaseUrlOverride(serverUrl);
+                  pushToast({
+                    title: 'Backend Endpoint Updated',
+                    description: `Reconnecting REST & WebSocket to ${getApiBaseUrl()}`,
+                    variant: 'info',
+                  });
                 }}
               >
-                {availableModuleCodes.length === 0 ? (
-                  <option value="">No ESP Module Registered</option>
-                ) : (
-                  availableModuleCodes.map((code) => (
-                    <option key={code} value={code}>
-                      {code}
-                    </option>
-                  ))
-                )}
-              </Select>
+                Apply &amp; Reconnect
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setApiBaseUrlOverride(null);
+                  setServerUrl(getApiBaseUrl());
+                  pushToast({
+                    title: 'Endpoint Reset',
+                    description: 'Restored default localhost backend endpoint.',
+                    variant: 'info',
+                  });
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </Button>
             </div>
           </div>
 
-          {!activePinDeviceCode ? (
-            <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#74817B]">
-              Register or link an ESP Module in the <strong className="text-[#1E2B30]">ESP Modules</strong>{' '}
-              tab first to configure GPIO pin assignments.
-            </div>
-          ) : (
-            <>
-              <div className="space-y-2">
-                {pinDraft.map((row, idx) => (
-                  <div
-                    key={idx}
-                    className="grid grid-cols-1 gap-2 rounded-lg border border-[#DCE5DA] bg-[#FAFBF9] p-2.5 sm:grid-cols-12 sm:items-center"
-                  >
-                    <div className="sm:col-span-3">
-                      <Select
-                        size="sm"
-                        wrapperClassName="w-full"
-                        aria-label="GPIO Pin"
-                        value={GPIO_PINS.includes(row.pin) ? row.pin : GPIO_PINS[0]}
-                        onChange={(e) =>
-                          updatePinDraft((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, pin: e.target.value } : item
-                            )
-                          )
-                        }
-                      >
-                        {GPIO_PINS.map((pin) => (
-                          <option key={pin} value={pin}>
-                            {pin}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-
-                    <div className="sm:col-span-4">
-                      <Select
-                        size="sm"
-                        wrapperClassName="w-full"
-                        aria-label="Pin Function"
-                        value={row.role}
-                        onChange={(e) =>
-                          updatePinDraft((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, role: e.target.value } : item
-                            )
-                          )
-                        }
-                      >
-                        {PIN_ROLES.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-
-                    <div className="flex items-center gap-3 sm:col-span-4 text-xs text-[#26343A]">
-                      <label className="flex cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={row.enabled ?? true}
-                          onChange={(e) =>
-                            updatePinDraft((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, enabled: e.target.checked } : item
-                              )
-                            )
-                          }
-                          className="accent-[#4E9B2A]"
-                        />
-                        Active
-                      </label>
-                      <label className="flex cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={row.activeLow ?? false}
-                          onChange={(e) =>
-                            updatePinDraft((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, activeLow: e.target.checked } : item
-                              )
-                            )
-                          }
-                          className="accent-[#D1602D]"
-                        />
-                        Active-Low
-                      </label>
-                    </div>
-
-                    <div className="flex justify-end sm:col-span-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => updatePinDraft((prev) => prev.filter((_, i) => i !== idx))}
-                        title="Remove pin"
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-[#C82820]" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+          <div className="divide-y divide-[#EEF2EE] rounded-md border border-[#E3E9E4]">
+            {[
+              {
+                name: 'MotorOps Backend API & WebSocket',
+                state: backendStatus === 'connected' ? 'Connected' : 'Offline',
+                tone: backendStatus === 'connected' ? ('green' as const) : ('red' as const),
+              },
+              {
+                name: 'Field Hardware Telemetry Link',
+                state: hardwareConnected ? 'Live Hardware' : 'Awaiting Hardware',
+                tone: hardwareConnected ? ('green' as const) : ('orange' as const),
+              },
+              {
+                name: 'Supabase PostgreSQL Sync',
+                state: 'Configured via backend/.env',
+                tone: 'neutral' as const,
+              },
+            ].map((intg) => (
+              <div key={intg.name} className="flex items-center justify-between px-4 py-3 text-xs">
+                <span className="font-medium text-[#26343A]">{intg.name}</span>
+                <Badge tone={intg.tone}>{intg.state}</Badge>
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF2EE] pt-3">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() =>
-                    updatePinDraft((prev) => [
-                      ...prev,
-                      {
-                        pin: 'GPIO12 (D6)',
-                        role: 'VALVE_101_SUCTION',
-                        enabled: true,
-                        activeLow: false,
-                      },
-                    ])
-                  }
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Pin Row
-                </Button>
-
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={savingPins}
-                  onClick={() => void handleSavePins()}
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {savingPins ? 'Pushing to Device…' : 'Save & Push Pin Map'}
-                </Button>
-              </div>
-            </>
-          )}
+            ))}
+          </div>
         </section>
       )}
     </div>

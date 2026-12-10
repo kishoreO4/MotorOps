@@ -3,14 +3,15 @@
 
 CREATE TABLE IF NOT EXISTS users (
   id VARCHAR(64) PRIMARY KEY,
-  username VARCHAR(64) NOT NULL UNIQUE,
+  username VARCHAR(64) NOT NULL,
   operator_id VARCHAR(64) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   role VARCHAR(48) NOT NULL,
   user_tier VARCHAR(16) NOT NULL,
   facility_access VARCHAR(128) NOT NULL,
   created_at VARCHAR(40) NOT NULL,
-  last_login_at VARCHAR(40) NULL
+  last_login_at VARCHAR(40) NULL,
+  UNIQUE KEY uniq_username_tier (username, user_tier)
 );
 
 CREATE TABLE IF NOT EXISTS devices (

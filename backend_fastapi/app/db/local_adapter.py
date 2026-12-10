@@ -29,7 +29,7 @@ class LocalSQLiteAdapter(DatabaseAdapter):
                 """
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY,
-                    username TEXT UNIQUE NOT NULL,
+                    username TEXT NOT NULL,
                     data_json TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS devices (
@@ -91,13 +91,21 @@ class LocalSQLiteAdapter(DatabaseAdapter):
         return {"provider": self.provider_name, "ok": True, "path": self.db_path}
 
     # Users
-    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_user_by_username(
+        self, username: str, user_tier: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
         conn = self._require_conn()
         with self._lock:
-            row = conn.execute(
+            rows = conn.execute(
                 "SELECT data_json FROM users WHERE lower(username) = lower(?)", (username.strip(),)
-            ).fetchone()
-            return json.loads(row["data_json"]) if row else None
+            ).fetchall()
+            users = [json.loads(r["data_json"]) for r in rows]
+            if user_tier:
+                for u in users:
+                    if u.get("user_tier") == user_tier:
+                        return u
+                return None
+            return users[0] if users else None
 
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
         conn = self._require_conn()

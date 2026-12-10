@@ -51,7 +51,7 @@ export const ReportsPage: React.FC = () => {
   const noticeReports = reports.filter((r) => r.type === 'Excess Usage Notice');
 
   return (
-    <div className="space-y-3 sm:space-y-3.5">
+    <div className="flex flex-1 flex-col space-y-2.5 sm:space-y-3">
       <PageHeader
         eyebrow="Records"
         title="Quota Reports & Balance Logs"
@@ -65,14 +65,14 @@ export const ReportsPage: React.FC = () => {
         }
       />
 
-      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
-        <div className="gsv-section-head flex items-center justify-between px-4 py-3">
+      <section className="flex flex-1 flex-col overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
+        <div className="gsv-section-head flex items-center justify-between px-4 py-2.5">
           <h2 className="gsv-heading">Reports &amp; Notices ({reports.length})</h2>
         </div>
 
-        <div className="p-3 sm:p-3.5">
+        <div className="flex flex-1 flex-col p-3 sm:p-3.5">
           {reports.length === 0 ? (
-            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-4 text-center text-xs text-[#74817B]">
+            <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-6 text-center text-xs text-[#74817B]">
               No reports or violation notices recorded yet.
             </div>
           ) : (

@@ -31,6 +31,20 @@ export const TelemetryChart: React.FC<TelemetryChartProps> = ({
   height = 220,
   yDomain = ['auto', 'auto'],
 }) => {
+  if (!data || data.length === 0) {
+    return (
+      <div
+        style={{ minHeight: Math.min(140, height) }}
+        className="flex flex-col items-center justify-center rounded-md border border-dashed border-[#D4E2CF] bg-[#FAFBF9] px-4 py-6 text-center"
+      >
+        <p className="text-xs font-semibold text-[#26343A]">No Live Samples Recorded Yet</p>
+        <p className="mt-1 text-[11px] text-[#74817B]">
+          Trend curves will appear automatically as live hardware telemetry arrives.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer>

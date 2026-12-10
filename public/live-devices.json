@@ -1,0 +1,26 @@
+{
+  "apDevices": [
+    {
+      "ssid": "KVIP-VARMAN-1B70",
+      "pairingCode": "GSV-1B70",
+      "signalPct": 87,
+      "authentication": "Open",
+      "channel": 6,
+      "bssid": "b4:bf:e9:02:1b:71"
+    }
+  ],
+  "pairedDevices": [
+    {
+      "deviceId": "STAGE7-ESP32-01",
+      "pairingCode": "GSV-1B70",
+      "macAddress": "B4:BF:E9:02:1B:70",
+      "connectionMode": "STA",
+      "ipAddress": "192.168.0.174",
+      "firmwareVersion": "stage7-esp32",
+      "boardType": "ESP32",
+      "pairedSystemId": "BLK-T1-M1",
+      "scope": "BLOCK",
+      "lastSeenAt": "2026-12-09T12:35:00.000Z"
+    }
+  ]
+}

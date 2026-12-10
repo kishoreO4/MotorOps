@@ -23,14 +23,17 @@
   #define HAL_BOARD_NAME "ESP8266"
   #define HAL_HAS_NATIVE_WIFI 1
   #define HAL_HAS_NATIVE_OTA 1
+  #define HAL_ESP8266_SINGLE_ADC 1
   #define HAL_ADC_VREF 3.3f
   #define HAL_ADC_MAX 1023.0f
-  #define HAL_DEFAULT_PIN_RELAY_1 14 // D5
-  #define HAL_DEFAULT_PIN_US_TRIG 5  // D1
-  #define HAL_DEFAULT_PIN_US_ECHO 4  // D2
-  #define HAL_DEFAULT_PIN_VOLT    A0
-  #define HAL_DEFAULT_PIN_CURR    A0
-  #define HAL_DEFAULT_PIN_FLOAT   12 // D6
+  #define HAL_DEFAULT_PIN_I2C_SCL 5  // D1 (GPIO5)  Hardware I2C SCL -> Display SCL
+  #define HAL_DEFAULT_PIN_I2C_SDA 4  // D2 (GPIO4)  Hardware I2C SDA -> Display SDA
+  #define HAL_DEFAULT_PIN_RELAY_1 14 // D5 (GPIO14) Digital Output -> Motor Relay
+  #define HAL_DEFAULT_PIN_US_TRIG 12 // D6 (GPIO12) Digital Output -> Ultrasonic TRIG
+  #define HAL_DEFAULT_PIN_US_ECHO 13 // D7 (GPIO13) Digital Input  <- Ultrasonic ECHO (3.3V divider if 5V sensor)
+  #define HAL_DEFAULT_PIN_CURR    A0 // TOUT/ADC0 (Single 10-bit ADC) <- CT Current Sensor
+  #define HAL_DEFAULT_PIN_VOLT    A0 // Shared ADC placeholder (ESP8266 has 1 ADC pin only)
+  #define HAL_DEFAULT_PIN_FLOAT   16 // D0 (GPIO16) Digital Output/Input <- Outlet Solenoid / Float (no interrupt)
 #elif defined(__AVR_ATmega2560__)
   #define HAL_BOARD_NAME "ARDUINO_MEGA"
   #define HAL_HAS_NATIVE_WIFI 0

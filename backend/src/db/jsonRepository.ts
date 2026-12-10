@@ -54,9 +54,9 @@ export function createDefaultDatabase(): PersistedDatabase {
     users: [
       {
         id: 'USR-1',
-        username: 'resident',
+        username: '12345678',
         operatorId: 'Resident User',
-        passwordHash: hashPassword('user123'),
+        passwordHash: hashPassword('87654321'),
         role: 'Plant Operator',
         userTier: 'User',
         facilityAccess: 'MotorOps Workspace',
@@ -64,9 +64,9 @@ export function createDefaultDatabase(): PersistedDatabase {
       },
       {
         id: 'USR-2',
-        username: 'manager',
+        username: '12345678',
         operatorId: 'Complex Manager',
-        passwordHash: hashPassword('admin123'),
+        passwordHash: hashPassword('87654321'),
         role: 'SCADA Administrator',
         userTier: 'Admin',
         facilityAccess: 'MotorOps Workspace',

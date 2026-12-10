@@ -75,10 +75,21 @@ class MySQLDatabaseAdapter(DatabaseAdapter):
             cur.fetchone()
         return {"provider": self.provider_name, "ok": True, "host": self.host, "database": self.database}
 
-    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_user_by_username(
+        self, username: str, user_tier: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
         conn = self._connect()
         with self._lock, conn.cursor() as cur:
-            cur.execute("SELECT * FROM users WHERE LOWER(username) = LOWER(%s) LIMIT 1", (username.strip(),))
+            if user_tier:
+                cur.execute(
+                    "SELECT * FROM users WHERE LOWER(username) = LOWER(%s) AND user_tier = %s LIMIT 1",
+                    (username.strip(), user_tier),
+                )
+            else:
+                cur.execute(
+                    "SELECT * FROM users WHERE LOWER(username) = LOWER(%s) LIMIT 1",
+                    (username.strip(),),
+                )
             return cur.fetchone()
 
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:

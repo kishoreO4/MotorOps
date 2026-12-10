@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { AppProvider, useApp } from './app/AppContext';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
@@ -33,10 +33,10 @@ const SectionGuard: React.FC<{
       <div className="mx-auto max-w-lg rounded-xl border border-[#F3C4C1] bg-white p-6 text-center shadow-xs">
         <Lock className="mx-auto h-8 w-8 text-[#C82820]" />
         <h2 className="mt-3 text-sm font-bold text-[#1E2B30]">
-          {title} Disabled by Admin Mod
+          {title} Disabled by Service Personnel
         </h2>
         <p className="mt-1 text-xs text-[#66756F]">
-          This workspace section has been disabled in the Mod console. Re-enable it in Mod to restore access.
+          This workspace section has been disabled in Service Personnel. Re-enable it there to restore access.
         </p>
       </div>
     );
@@ -45,7 +45,17 @@ const SectionGuard: React.FC<{
 };
 
 const AppRoutes: React.FC = () => {
-  const { currentUser } = useApp();
+  const { currentUser, modUnlocked, lockMod } = useApp();
+  const location = useLocation();
+
+  // Immediately lock Service Personnel synchronously before paint whenever navigating to any other route
+  React.useLayoutEffect(() => {
+    const onServicePersonnelRoute =
+      location.pathname === '/mod' || location.pathname === '/service-personnel';
+    if (!onServicePersonnelRoute && modUnlocked) {
+      lockMod(true);
+    }
+  }, [location.pathname, modUnlocked, lockMod]);
 
   if (!currentUser) {
     return (
@@ -137,21 +147,32 @@ const AppRoutes: React.FC = () => {
         <Route path="/documents" element={<Navigate to="/reports" replace />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/mod" element={<ModPage />} />
+        <Route path="/service-personnel" element={<ModPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );
 };
 
+function isHostedSubpath(): boolean {
+  return typeof window !== 'undefined' && /^\/sites\/[^/]+/.test(window.location.pathname);
+}
+
 export const App: React.FC = () => {
+  const router = isHostedSubpath() ? (
+    <HashRouter>
+      <AppRoutes />
+    </HashRouter>
+  ) : (
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
+  );
+
   return (
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>
-        <AppProvider>
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
-        </AppProvider>
+        <AppProvider>{router}</AppProvider>
       </ErrorBoundary>
     </MotionConfig>
   );

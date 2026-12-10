@@ -23,7 +23,9 @@ class DatabaseAdapter(ABC):
 
     # Users
     @abstractmethod
-    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_user_by_username(
+        self, username: str, user_tier: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
         raise NotImplementedError
 
     @abstractmethod

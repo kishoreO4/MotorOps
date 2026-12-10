@@ -19,7 +19,6 @@ import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 import { AddBlockModal, AddHouseModal } from '../components/workspace/BlockHouseModals';
 import { ResidentSetupCard } from '../components/workspace/EspPairingModal';
-import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -38,6 +37,7 @@ export const HomePage: React.FC = () => {
     scadaSystems,
     setSelectedSystemId,
     deleteBlock,
+    modConfig,
   } = useApp();
 
   const blocks = Object.values(scadaSystems);
@@ -68,12 +68,10 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-3 sm:space-y-3.5">
-      <HomeExtensionNav />
-
       <PageHeader
         eyebrow={`${selectedFacility ? selectedFacility.name : 'Complex Workspace'} · ${userTier}`}
         title={`${greeting}, ${currentUser?.username ?? currentUser?.operatorId ?? 'User'}`}
-        infoTitle="Complex Overview"
+        infoTitle="System Overview"
         infoText="Tracks your blocks, water tanks, houses, and connected controller readings. Add a block or house to get started."
         right={
           <>
@@ -83,7 +81,7 @@ export const HomePage: React.FC = () => {
                 Add Block
               </Button>
             )}
-            {userTier === 'Admin' && blocks.length > 0 && (
+            {userTier === 'Admin' && blocks.length > 0 && !modConfig.hiddenOptions.houseQuotaActions && (
               <Button variant="secondary" size="sm" onClick={() => setAddHouseOpen(true)}>
                 <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
                 Add House
@@ -92,7 +90,7 @@ export const HomePage: React.FC = () => {
             <Link to="/operations">
               <Button variant="primary" size="sm">
                 <Activity className="h-3.5 w-3.5" />
-                Live SCADA
+                Live Control
               </Button>
             </Link>
           </>
@@ -102,14 +100,14 @@ export const HomePage: React.FC = () => {
       <ResidentSetupCard />
 
       {/* 4 Compact Complex KPIs */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-3 sm:p-4">
           <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
             <span className="flex items-center gap-1 font-medium">
               Blocks &amp; Tanks
               <InfoTip
-                title="Complex Inventory"
-                content={`${totalHouses} connected houses · ${operationalCount}/${equipment.length} assets active`}
+                title="System Inventory"
+                content={`${totalHouses} connected houses · ${operationalCount}/${equipment.length} devices active`}
               />
             </span>
             <CheckCircle2 className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
@@ -300,16 +298,20 @@ export const HomePage: React.FC = () => {
                     </button>
                   ))}
                 </div>
-                <Button size="sm" variant="secondary" onClick={() => setAddHouseOpen(true)}>
-                  <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                  Add House
-                </Button>
-                <Link
-                  to="/water-usage"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
-                >
-                  All Houses ({totalHouses}) <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+                {!modConfig.hiddenOptions.houseQuotaActions && (
+                  <Button size="sm" variant="secondary" onClick={() => setAddHouseOpen(true)}>
+                    <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                    Add House
+                  </Button>
+                )}
+                {!modConfig.disabledSections.waterUsage && (
+                  <Link
+                    to="/water-usage"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
+                  >
+                    All Houses ({totalHouses}) <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
               </>
             )}
           </div>
@@ -320,7 +322,7 @@ export const HomePage: React.FC = () => {
             {!usageBlock
               ? 'Add a block first, then add houses to monitor water consumption.'
               : `No houses connected to ${usageBlock.blockCode} yet.`}
-            {usageBlock && (
+            {usageBlock && !modConfig.hiddenOptions.houseQuotaActions && (
               <div className="mt-2.5">
                 <Button size="sm" variant="secondary" onClick={() => setAddHouseOpen(true)}>
                   <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
@@ -388,12 +390,14 @@ export const HomePage: React.FC = () => {
                   content="VLV-101, VLV-102, and VLV-103 schedules & WLC relay interlock."
                 />
               </div>
-              <Link
-                to="/schedules"
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
-              >
-                Edit schedules <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              {!modConfig.disabledSections.schedules && (
+                <Link
+                  to="/schedules"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
+                >
+                  Edit schedules <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
             </div>
             {!activeScadaSystem ? (
               <div className="px-4 py-6 text-center text-xs text-[#74817B]">
@@ -448,12 +452,14 @@ export const HomePage: React.FC = () => {
                   content="Configured controllers & tank systems."
                 />
               </div>
-              <Link
-                to="/equipment"
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
-              >
-                All equipment <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              {!modConfig.disabledSections.equipment && (
+                <Link
+                  to="/equipment"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
+                >
+                  All equipment <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
             </div>
             {favoriteEquipment.length === 0 ? (
               <div className="px-4 py-6 text-center text-xs text-[#74817B]">
@@ -501,12 +507,14 @@ export const HomePage: React.FC = () => {
                 <Bell className="h-4 w-4 text-[#D1602D]" />
                 <h2 className="gsv-heading">Active Alerts Preview</h2>
               </div>
-              <Link
-                to="/alerts"
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
-              >
-                Manage alerts <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              {!modConfig.disabledSections.alerts && (
+                <Link
+                  to="/alerts"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
+                >
+                  Manage alerts <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
             </div>
             <div className="divide-y divide-[#EEF2EE]">
               {activeAlarms.length === 0 ? (

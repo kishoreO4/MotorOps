@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Lock, Play, Shield, User, UserPlus } from 'lucide-react';
+import { Lock, Shield, User, UserPlus } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
@@ -25,11 +25,13 @@ export const LoginPage: React.FC = () => {
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
-  const [accountType, setAccountType] = useState<'User' | 'Admin'>('User');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const lastUser = useMemo(() => readLastUser(), []);
+  const [accountType, setAccountType] = useState<'User' | 'Admin'>(
+    () => lastUser?.userTier ?? 'User'
+  );
   const typedName = name.trim();
   const activeGreetingName = typedName || lastUser?.username || '';
 
@@ -48,23 +50,15 @@ export const LoginPage: React.FC = () => {
         ? 'Setting up an Admin / Manager workspace account'
         : 'Setting up a Normal User workspace account';
     }
-    const lower = activeGreetingName.toLowerCase();
-    if (lower === 'manager' || (!typedName && lastUser?.userTier === 'Admin')) {
-      return 'Admin / Manager access · Apartment water & pump control';
-    }
-    if (lower === 'resident' || (!typedName && lastUser?.userTier === 'User')) {
-      return 'Operator access · Apartment water & pump control';
-    }
-    if (typedName) {
-      return `Signing in as ${typedName} · MotorOps workspace`;
-    }
-    return 'Apartment water level & pump control';
-  }, [accountType, activeGreetingName, authTab, lastUser?.userTier, typedName]);
+    return accountType === 'Admin'
+      ? 'Admin / Manager access · Apartment water & pump control'
+      : 'Normal User access · Apartment water & pump control';
+  }, [accountType, authTab]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !password.trim()) {
-      setError('Please enter your name and password.');
+      setError('Please enter your User ID and password.');
       return;
     }
     setError('');
@@ -73,22 +67,10 @@ export const LoginPage: React.FC = () => {
       if (authTab === 'register') {
         await registerAccount(name.trim(), password, accountType);
       } else {
-        await signInWithCredentials(name.trim(), password);
+        await signInWithCredentials(name.trim(), password, accountType);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      await signInWithCredentials('manager', 'admin123');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Demo login failed.');
     } finally {
       setSubmitting(false);
     }
@@ -155,41 +137,39 @@ export const LoginPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
-              {authTab === 'register' && (
-                <div>
-                  <span className="block text-xs font-medium text-[#1E2B30]">Account Role</span>
-                  <div className="mt-1 grid grid-cols-2 gap-2 rounded-lg border border-[#D4E2CE] bg-[#F2F7F0] p-1">
-                    <button
-                      type="button"
-                      onClick={() => setAccountType('User')}
-                      className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
-                        accountType === 'User'
-                          ? 'bg-white text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
-                          : 'text-[#66756F] hover:text-[#1E2B30]'
-                      }`}
-                    >
-                      <User className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                      Normal User
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAccountType('Admin')}
-                      className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
-                        accountType === 'Admin'
-                          ? 'bg-white text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
-                          : 'text-[#66756F] hover:text-[#1E2B30]'
-                      }`}
-                    >
-                      <Shield className="h-3.5 w-3.5 text-[#D1602D]" />
-                      Admin / Manager
-                    </button>
-                  </div>
+              <div>
+                <span className="block text-xs font-medium text-[#1E2B30]">Account Role</span>
+                <div className="mt-1 grid grid-cols-2 gap-2 rounded-lg border border-[#D4E2CE] bg-[#F2F7F0] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setAccountType('User')}
+                    className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
+                      accountType === 'User'
+                        ? 'bg-white text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
+                        : 'text-[#66756F] hover:text-[#1E2B30]'
+                    }`}
+                  >
+                    <User className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                    Normal User
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAccountType('Admin')}
+                    className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
+                      accountType === 'Admin'
+                        ? 'bg-white text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
+                        : 'text-[#66756F] hover:text-[#1E2B30]'
+                    }`}
+                  >
+                    <Shield className="h-3.5 w-3.5 text-[#D1602D]" />
+                    Admin / Manager
+                  </button>
                 </div>
-              )}
+              </div>
 
               <div>
                 <label htmlFor="login-name" className="block text-xs font-medium text-[#1E2B30]">
-                  Username
+                  User ID
                 </label>
                 <div className="relative mt-1">
                   <User className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
@@ -198,7 +178,7 @@ export const LoginPage: React.FC = () => {
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter username"
+                    placeholder="Enter User ID"
                     autoComplete="username"
                     className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
                   />
@@ -238,18 +218,6 @@ export const LoginPage: React.FC = () => {
                   : authTab === 'login'
                     ? 'Sign In'
                     : 'Create Account & Sign In'}
-              </Button>
-
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void handleDemoLogin()}
-                className="w-full"
-              >
-                <Play className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                Demo Login
               </Button>
             </form>
           </div>

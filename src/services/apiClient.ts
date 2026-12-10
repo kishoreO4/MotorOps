@@ -1,5 +1,51 @@
 const SERVER_OVERRIDE_KEY = 'motorops_server_url_override';
 const AUTH_TOKEN_KEY = 'motorops_gsv_auth_token';
+const LOCAL_BACKEND_CANDIDATE = 'http://localhost:4000';
+
+let detectedLocalBackendBase: string | null = null;
+let localBackendProbePromise: Promise<string | null> | null = null;
+
+function hasSavedOrEnvApiBase(): boolean {
+  const envUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
+  if (envUrl && envUrl.trim()) return true;
+  try {
+    const saved = window.localStorage.getItem(SERVER_OVERRIDE_KEY);
+    if (saved && saved.trim()) return true;
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+async function probeLocalBackend(): Promise<string | null> {
+  if (detectedLocalBackendBase) return detectedLocalBackendBase;
+  if (localBackendProbePromise) return localBackendProbePromise;
+
+  localBackendProbePromise = (async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 1800);
+    try {
+      const res = await fetch(`${LOCAL_BACKEND_CANDIDATE}/api/health`, {
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      const body = (await res.json()) as { ok?: boolean; service?: string };
+      if (body?.ok && body?.service === 'motorops-backend') {
+        detectedLocalBackendBase = LOCAL_BACKEND_CANDIDATE;
+        window.dispatchEvent(new Event('motorops:endpoint-changed'));
+        return detectedLocalBackendBase;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+      localBackendProbePromise = null;
+    }
+  })();
+
+  return localBackendProbePromise;
+}
 
 function defaultApiBase(): string {
   const envUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
@@ -11,6 +57,10 @@ function defaultApiBase(): string {
     window.location.port !== '4173'
   ) {
     return window.location.origin.replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location.hostname) {
+    const proto = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    return `${proto}//${window.location.hostname}:4000`;
   }
   return 'http://localhost:4000';
 }
@@ -43,6 +93,9 @@ export function getApiBaseUrl(): string {
     }
   } catch {
     // ignore storage errors in private mobile WebViews
+  }
+  if (detectedLocalBackendBase) {
+    return detectedLocalBackendBase;
   }
   return defaultApiBase();
 }
@@ -77,7 +130,7 @@ export function getWsUrl(): string {
   } else if (envWs && envWs.trim()) {
     baseWs = envWs.trim();
   } else {
-    const base = defaultApiBase();
+    const base = getApiBaseUrl();
     const wsProto = base.startsWith('https://') ? 'wss://' : 'ws://';
     baseWs = `${base.replace(/^https?:\/\//, wsProto)}/ws`;
   }
@@ -99,22 +152,41 @@ export async function apiRequest<T>(
   options?: RequestInit & { timeoutMs?: number }
 ): Promise<T> {
   const timeoutMs = options?.timeoutMs ?? 6000;
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const token = getAuthToken();
 
   const { headers: customHeaders, timeoutMs: _tm, signal: customSignal, ...restOptions } = options ?? {};
 
+  const runFetch = async (baseUrl: string): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(`${baseUrl}${path}`, {
+        ...restOptions,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(customHeaders ?? {}),
+        },
+        signal: customSignal ?? controller.signal,
+      });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
   try {
-    const res = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...restOptions,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(customHeaders ?? {}),
-      },
-      signal: customSignal ?? controller.signal,
-    });
+    const primaryBase = getApiBaseUrl();
+    let res = await runFetch(primaryBase);
+    if (
+      res.status === 404 &&
+      !hasSavedOrEnvApiBase() &&
+      primaryBase !== LOCAL_BACKEND_CANDIDATE
+    ) {
+      const localBase = await probeLocalBackend();
+      if (localBase) {
+        res = await runFetch(localBase);
+      }
+    }
     if (!res.ok) {
       let msg = `API ${res.status} on ${path}`;
       try {
@@ -126,7 +198,10 @@ export async function apiRequest<T>(
       throw new ApiError(res.status, msg);
     }
     return (await res.json()) as T;
-  } finally {
-    window.clearTimeout(timer);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(408, 'Request timed out — controller did not respond in time.');
+    }
+    throw err;
   }
 }

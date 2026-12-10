@@ -208,8 +208,10 @@ class DatabaseManager:
             "providers": providers,
         }
 
-    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
-        return self._read("get_user_by_username", username)
+    def get_user_by_username(
+        self, username: str, user_tier: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        return self._read("get_user_by_username", username, user_tier)
 
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
         return self._read("get_user_by_id", user_id)

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 class LoginRequest(BaseModel):
     username: str
     password: str
+    user_tier: Optional[Literal["Admin", "User"]] = None
 
 
 class RegisterRequest(BaseModel):

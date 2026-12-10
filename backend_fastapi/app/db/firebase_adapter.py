@@ -50,12 +50,17 @@ class FirebaseDatabaseAdapter(DatabaseAdapter):
         data = res.json()
         return data if isinstance(data, dict) else {}
 
-    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_user_by_username(
+        self, username: str, user_tier: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
         users = self._get_dict("users")
         target = username.strip().lower()
         for rec in users.values():
-            if isinstance(rec, dict) and str(rec.get("username", "")).lower() == target:
-                return rec
+            if not isinstance(rec, dict) or str(rec.get("username", "")).lower() != target:
+                continue
+            if user_tier and rec.get("user_tier") != user_tier:
+                continue
+            return rec
         return None
 
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:

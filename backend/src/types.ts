@@ -14,7 +14,11 @@ export type AlarmCategory =
 export type ProjectStatus = 'Active' | 'Commissioning' | 'Planning' | 'Completed';
 export type ValveRole = 'suction' | 'discharge' | 'outlet';
 export type HardwareSystemStatus = 'NORMAL' | 'NO_INPUT' | 'TRIP';
-export type WlcSubMode = 'FLOAT' | 'ULTRASONIC';
+export type WlcSubMode = 'FLOAT' | 'ULTRASONIC' | 'FLOW';
+export type StageOperationMode = 'NORMAL' | 'STARTER' | 'DUAL';
+export type StageNormalSubMode = 'SEMI' | 'FULLY' | 'TIMER' | 'TIMER_FULLY' | 'SEMI_TIMER';
+export type StarterStage = 'IDLE' | 'PRE_M3' | 'RUNNING' | 'POST_M3' | 'YIELDING';
+export type DisplayUnit = 'PCT' | 'IN' | 'CM';
 
 export interface AuthUser {
   id?: string;
@@ -134,6 +138,19 @@ export interface HardwareTelemetryState {
   wlcSubMode: WlcSubMode;
   ultrasonicDistanceCm?: number;
   rtcOk?: boolean;
+  flowRateLpm?: number;
+  totalFlowLiters?: number;
+  dryRunTripped?: boolean;
+  yieldingActive?: boolean;
+  yieldingRemainingSec?: number;
+  dualProbeOk?: boolean;
+  starterStage?: StarterStage;
+  lcdLine0?: string;
+  lcdLine1?: string;
+  lcdPage?: number;
+  displayUnit?: DisplayUnit;
+  flowPulses?: number;
+  serviceLogs?: string[];
   protection: HardwareProtectionConfig;
   lastHeartbeatAt?: string;
 }
@@ -152,10 +169,25 @@ export interface AutoControlConfig {
   combineWlcWithTimers: boolean;
   valveSchedules?: ValveSchedulesConfig;
   wlcSubMode?: WlcSubMode;
+  operationMode?: StageOperationMode;
+  normalSubMode?: StageNormalSubMode;
+  displayUnit?: DisplayUnit;
+  semiCountdownSec?: number;
+  preM3DelaySec?: number;
+  postM3DelaySec?: number;
+  yieldingTimeMin?: number;
+  dryRunDelaySec?: number;
+  dualProbeEnabled?: boolean;
   floatStartLevelM?: number;
   floatEndLevelM?: number;
   ultraStartLevelM?: number;
   ultraEndLevelM?: number;
+  ultraMode?: 'INCHES' | 'DEPTH_PCT';
+  ultraTankDepthIn?: number;
+  ultraLowPct?: number;
+  ultraHighPct?: number;
+  ultraStartLevelIn?: number;
+  ultraEndLevelIn?: number;
   wlcRelays?: [boolean, boolean, boolean];
   cyclicOnTimesSec?: [number, number, number];
   cyclicOffTimesSec?: [number, number, number];
@@ -176,10 +208,85 @@ export interface EepromSyncState {
   lastBootRestoredAt?: string;
 }
 
+export type TankFlowPlacement =
+  | 'SOURCE_INLET'
+  | 'SOURCE_DRAIN'
+  | 'TRANSFER_BYPASS'
+  | 'RESERVE_INLET'
+  | 'RESERVE_OUTLET'
+  | 'ROOF_INLET'
+  | 'ROOF_OUTLET';
+
+export type CustomTankFlowKind = 'VALVE' | 'FLOW_LINE' | 'VALVE_AND_FLOW';
+
+export interface CustomTankFlowItem {
+  id: string;
+  tag: string;
+  label: string;
+  kind: CustomTankFlowKind;
+  placement: TankFlowPlacement;
+  state: ValveState;
+  flowRateLpm: number;
+  pin?: string;
+  createdAt: string;
+}
+
+export type PlcChannelDirection = 'INPUT' | 'OUTPUT';
+
+export type PlcChannelBinding =
+  | 'MOTOR_1'
+  | 'MOTOR_2'
+  | 'MOTOR_3'
+  | 'VLV_101'
+  | 'VLV_102'
+  | 'VLV_103'
+  | 'FLOAT_LOW'
+  | 'FLOAT_HIGH'
+  | 'FLOW_PULSE'
+  | 'ULTRASONIC'
+  | 'CUSTOM';
+
+export type PlcSyncStatus =
+  | 'CONFIRMED'
+  | 'COMMAND_QUEUED'
+  | 'PENDING_HARDWARE'
+  | 'OFFLINE'
+  | 'UNSUPPORTED';
+
+export interface EspPlcChannel {
+  id: string;
+  tag: string;
+  label: string;
+  direction: PlcChannelDirection;
+  pin: string;
+  active: boolean;
+  commandedActive?: boolean;
+  reportedActive?: boolean;
+  syncStatus?: PlcSyncStatus;
+  overrideMode?: 'AUTO' | 'FORCED';
+  binding: PlcChannelBinding;
+  activeLow?: boolean;
+  devicePairingCode?: string;
+  lastReportedAt?: string;
+}
+
+export type TankHydraulicModel =
+  | 'ONE_VALVE_FILL'
+  | 'TWO_VALVE_ISOLATION'
+  | 'FILL_WITH_BYPASS'
+  | 'DUAL_TRANSFER'
+  | 'DUAL_SINGLE_VALVE'
+  | 'DUAL_BYPASS_FEED'
+  | 'TRIPLE_CASCADE'
+  | 'TRIPLE_DIRECT_SPLIT'
+  | 'TRIPLE_BYPASS_LOOP';
+
 export interface ScadaSystemSnapshot {
   systemId: string;
   blockCode: string;
   systemName: string;
+  tankCount?: 1 | 2 | 3;
+  tankModel?: TankHydraulicModel;
   equipmentId: string;
   facilityName: string;
   operatingMode: OperatingMode;
@@ -200,9 +307,12 @@ export interface ScadaSystemSnapshot {
   controllerTag: string;
   lastUpdated: string;
   sourceTank: TankState;
+  reserveTank?: TankState;
   destinationTank: TankState;
   autoControl: AutoControlConfig;
   hardware?: HardwareTelemetryState;
+  customValves?: CustomTankFlowItem[];
+  plcChannels?: EspPlcChannel[];
   dataSource: 'CONFIGURED' | 'LIVE_HARDWARE';
   isDemo: boolean;
 }
@@ -248,6 +358,11 @@ export interface TelemetryTrendPoint {
 export interface AlarmItem {
   id: string;
   createdAt?: string;
+  raisedDate?: string;
+  resolvedAt?: string;
+  dismissedFromView?: boolean;
+  dismissedAt?: string;
+  expiresAt?: string;
   systemId?: string;
   category?: AlarmCategory;
   severity: AlarmSeverity;
@@ -302,11 +417,17 @@ export interface ActivityItem {
 }
 
 export interface PinAssignment {
+  id?: string;
+  channelId?: string;
+  tag?: string;
   pin: string;
+  direction?: 'INPUT' | 'OUTPUT';
   role: string;
   label?: string;
   activeLow?: boolean;
   enabled?: boolean;
+  reportedActive?: boolean;
+  lastReportedAt?: string;
 }
 
 export type AppSectionKey =
@@ -333,7 +454,7 @@ export interface ModHiddenOptions {
 export interface ModEspModuleSettings {
   moduleId: string;
   name: string;
-  boardType: 'ESP32' | 'ESP8266' | 'RP2040-W';
+  boardType: 'ESP32' | 'ESP8266' | 'RP2040-W' | 'ARDUINO_UNO' | 'ARDUINO_MEGA' | 'ARDUINO_NANO';
   enabled: boolean;
   systemId?: string;
   ipAddress?: string;
@@ -357,12 +478,23 @@ export interface ModConfig {
 export interface DiscoveredEspDevice {
   pairingCode: string;
   deviceId: string;
+  deviceName?: string;
+  apSsid?: string;
   macAddress?: string;
   mdnsHost?: string;
   ipAddress?: string;
+  wifiSsid?: string;
   firmwareVersion?: string;
+  boardType?: string;
+  otaManifestUrl?: string;
+  otaAutoEnabled?: boolean;
+  otaStatus?: string;
+  supportsGpioIo?: boolean;
+  gpioProtocolVersion?: number;
   rssiDbm?: number;
   lastSeenAt: string;
+  lastTelemetryAt?: string;
+  remoteControllable?: boolean;
   connectionMode?: 'AP' | 'STA';
   pairedSystemId?: string;
   pairedHouseId?: string;
@@ -406,6 +538,19 @@ export interface HardwareHouseFlowSample {
 export interface HardwareTelemetryPacket {
   systemId?: string;
   deviceId: string;
+  deviceName?: string;
+  apSsid?: string;
+  boardType?: string;
+  firmwareVersion?: string;
+  ipAddress?: string;
+  wifiSsid?: string;
+  otaManifestUrl?: string;
+  otaAutoEnabled?: boolean;
+  otaStatus?: string;
+  supportsGpioIo?: boolean;
+  gpioProtocolVersion?: number;
+  gpioInputs?: Record<string, boolean>;
+  gpioOutputs?: Record<string, boolean>;
   voltageV: number;
   currentA: number;
   powerW?: number;
@@ -433,6 +578,21 @@ export interface HardwareTelemetryPacket {
   iLow?: boolean;
   rtcOk?: boolean;
   wlcSubMode?: WlcSubMode;
+  operationMode?: StageOperationMode;
+  normalSubMode?: StageNormalSubMode;
+  flowRateLpm?: number;
+  totalFlowLiters?: number;
+  dryRunTripped?: boolean;
+  yieldingActive?: boolean;
+  yieldingRemainingSec?: number;
+  dualProbeOk?: boolean;
+  starterStage?: StarterStage;
+  lcdLine0?: string;
+  lcdLine1?: string;
+  lcdPage?: number;
+  displayUnit?: DisplayUnit;
+  flowPulses?: number;
+  serviceLogs?: string[];
   houseFlows?: HardwareHouseFlowSample[];
   eepromSaved?: boolean;
   ackConfigVersion?: number;
@@ -446,13 +606,20 @@ export interface HardwareCommand {
   kind:
     | 'PUMP'
     | 'VALVE'
+    | 'CUSTOM_VALVE'
+    | 'PLC_IO'
     | 'MODE'
     | 'DIRECTION'
     | 'AUTO_CONFIG'
     | 'PROTECTION_CONFIG'
     | 'CALIBRATION'
     | 'PIN_ASSIGNMENT'
-    | 'ESP_MODULE_CONFIG';
+    | 'ESP_MODULE_CONFIG'
+    | 'EMERGENCY_SHUTDOWN'
+    | 'SERVICE_CMD'
+    | 'OTA_UPDATE'
+    | 'OTA_CONFIG'
+    | 'FORGET_WIFI';
   payload: Record<string, unknown>;
 }
 

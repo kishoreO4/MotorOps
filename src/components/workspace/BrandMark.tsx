@@ -6,11 +6,11 @@ interface BrandMarkProps {
 }
 
 export const BrandMark: React.FC<BrandMarkProps> = ({ collapsed = false, size = 'sm' }) => {
-  const iconBox = size === 'lg' ? 'h-14 w-14' : 'h-12 w-12';
-  const imgDim = size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
+  const iconBox = collapsed ? 'h-10 w-10' : size === 'lg' ? 'h-14 w-14' : 'h-12 w-12';
+  const imgDim = collapsed ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
 
   return (
-    <div className="flex items-center gap-3 overflow-hidden">
+    <div className={`flex items-center overflow-hidden ${collapsed ? 'justify-center' : 'gap-3'}`}>
       <div
         className={`flex ${iconBox} shrink-0 items-center justify-center rounded-xl border border-[#9ECC8D] bg-gradient-to-br from-white via-[#F5FBF2] to-[#DFF0D7] p-1 shadow-[0_2px_6px_rgba(38,52,58,0.12)]`}
       >

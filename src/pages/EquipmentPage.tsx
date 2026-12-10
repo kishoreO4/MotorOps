@@ -5,7 +5,6 @@ import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
-import { HomeExtensionNav } from '../components/workspace/HomeExtensionNav';
 import type { EquipmentStatus, EquipmentType } from '../types/domain';
 
 export const EquipmentPage: React.FC = () => {
@@ -38,14 +37,12 @@ export const EquipmentPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-3 sm:space-y-3.5">
-      <HomeExtensionNav />
-
+    <div className="flex flex-1 flex-col space-y-2.5 sm:space-y-3">
       <PageHeader
-        eyebrow="Home · Assets"
-        title="Equipment & Nodes"
+        eyebrow="Home · Devices"
+        title="Pumps & Devices"
         subtitle="Controllers, pumps, motors, and block tank systems."
-        infoTitle="Hardware Registry"
+        infoTitle="Device List"
         infoText="Lists your configured controllers, pumps, motors, and tank systems. Click Inspect on any item for live status."
         right={
           <span className="font-mono text-xs font-medium text-white/90">
@@ -93,14 +90,14 @@ export const EquipmentPage: React.FC = () => {
       </div>
 
       {/* Registered Equipment Card Setup */}
-      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
-        <div className="gsv-section-head flex items-center justify-between px-4 py-3">
-          <h2 className="gsv-heading">Equipment &amp; Nodes ({filtered.length})</h2>
+      <section className="flex flex-1 flex-col overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_1px_4px_rgba(38,52,58,0.04)]">
+        <div className="gsv-section-head flex items-center justify-between px-4 py-2.5">
+          <h2 className="gsv-heading">Pumps &amp; Devices ({filtered.length})</h2>
         </div>
 
-        <div className="p-3 sm:p-3.5">
+        <div className="flex flex-1 flex-col p-3 sm:p-3.5">
           {filtered.length === 0 ? (
-            <div className="rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-4 text-center text-xs text-[#74817B]">
+            <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-6 text-center text-xs text-[#74817B]">
               No equipment matches your filter criteria or no blocks have been added yet.
             </div>
           ) : (

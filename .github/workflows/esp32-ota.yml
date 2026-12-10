@@ -1,0 +1,82 @@
+name: ESP32 Stage 7 GitHub OTA Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'firmware/motorops_esp32_stage7/**'
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Optional OTA release notes'
+        required: false
+        default: 'Remote firmware fix published from GitHub Actions'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish-ota:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Arduino CLI & ESP32 core
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP32 core & required libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config set board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "hd44780" "EmonLib" "ArduinoJson"
+
+      - name: Compile Stage 7 ESP32 firmware (.bin)
+        run: |
+          mkdir -p build_ota
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/motorops_esp32_stage7 --output-dir build_ota
+
+      - name: Generate version.json & prepare release binary
+        id: meta
+        run: |
+          VERSION=$(grep -oE '#define\s+STAGE7_FW_VERSION\s+"[^"]+"' firmware/motorops_esp32_stage7/motorops_esp32_stage7.ino | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          [ -z "$VERSION" ] && VERSION="7.1.0"
+          cp build_ota/motorops_esp32_stage7.ino.bin firmware/ota/stage7/motorops_esp32_stage7.bin
+          SHA256=$(sha256sum firmware/ota/stage7/motorops_esp32_stage7.bin | awk '{print $1}')
+          SIZE=$(stat -c%s firmware/ota/stage7/motorops_esp32_stage7.bin)
+          NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          REPO="${GITHUB_REPOSITORY}"
+          BIN_URL="https://github.com/${REPO}/releases/download/v${VERSION}/motorops_esp32_stage7.bin"
+          cat > firmware/ota/stage7/version.json <<EOF
+          {
+            "version": "${VERSION}",
+            "boardType": "ESP32",
+            "binUrl": "${BIN_URL}",
+            "rawFallbackUrl": "https://raw.githubusercontent.com/${REPO}/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+            "sha256": "${SHA256}",
+            "sizeBytes": ${SIZE},
+            "publishedAt": "${NOW}",
+            "notes": "${{ github.event.inputs.notes || 'Automated GitHub OTA build' }}"
+          }
+          EOF
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: MotorOps ESP32 Stage 7 v${{ steps.meta.outputs.version }}
+          body: ${{ github.event.inputs.notes || 'Automated ESP32 OTA binary release' }}
+          files: |
+            firmware/ota/stage7/motorops_esp32_stage7.bin
+            firmware/ota/stage7/version.json
+
+      - name: Commit updated version.json & .bin back to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add firmware/ota/stage7/version.json firmware/ota/stage7/motorops_esp32_stage7.bin
+          git diff --cached --quiet || (git commit -m "chore(ota): publish Stage 7 v${{ steps.meta.outputs.version }} [skip ci]" && git push)

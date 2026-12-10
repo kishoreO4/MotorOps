@@ -81,7 +81,9 @@ class GoogleSheetsDatabaseAdapter(DatabaseAdapter):
         return res.get("values", [])
 
     # Google Sheets serves primarily as a cloud historical ledger; key-value queries fall back cleanly when not populated.
-    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_user_by_username(
+        self, username: str, user_tier: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
         return None
 
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
