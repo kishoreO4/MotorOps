@@ -1,11 +1,10 @@
 {
-    "version":  "7.1.1",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.1/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "bb72d3ed9b81972798151ba862575275b68d7c2193f329f37ce4733f76a60504",
-    "sizeBytes":  1167888,
-    "publishedAt":  "2026-12-10T09:59:46Z",
-    "notes":  "Stage 7 v7.1.1 with Forget Wi-Fi, deviceName telemetry, and HTTPS backend sync"
+  "version": "7.1.1",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.1/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "9dfb81d2297ce5692c3337257ebfa6f05f0ac01ed8850bc5881e9d66ed2ee006",
+  "sizeBytes": 1241872,
+  "publishedAt": "2026-12-10T10:34:07Z",
+  "notes": "Automated GitHub OTA build"
 }
