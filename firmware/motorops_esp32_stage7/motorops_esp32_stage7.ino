@@ -18,7 +18,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "7.1.4"
+#define STAGE7_FW_VERSION        "1.1.4"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 
 const char* WIFI_SSID   = "YOUR_WIFI_SSID";

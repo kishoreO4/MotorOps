@@ -156,7 +156,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
   const [releases, setReleases] = useState<OtaReleaseRecord[]>([]);
   const [jobs, setJobs] = useState<OtaJobRecord[]>([]);
   const [binFile, setBinFile] = useState<File | null>(null);
-  const [binVersion, setBinVersion] = useState('7.1.1');
+  const [binVersion, setBinVersion] = useState('1.1.4');
   const [binNotes, setBinNotes] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -474,7 +474,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
         timeoutMs: 15000,
         body: JSON.stringify({
           boardType: activeDevice?.boardType ?? 'ESP32',
-          version: binVersion.trim() || '7.1.1',
+          version: binVersion.trim() || '1.1.4',
           filename: binFile.name,
           binaryBase64,
           releaseNotes: binNotes.trim() || undefined,
@@ -560,7 +560,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
                 <Cpu className="h-3.5 w-3.5 text-[#4E9B2A]" />
                 {activeDevice?.id ?? selectedDeviceId}
               </span>
-              <Badge tone="green">FW v{activeDevice?.firmwareVersion ?? '7.1.0'}</Badge>
+              <Badge tone="green">FW v{activeDevice?.firmwareVersion ?? '1.1.4'}</Badge>
             </div>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[#55625C]">
               <span>Wi-Fi: {activeDevice?.wifiSsid || '—'}</span>
@@ -766,7 +766,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
         <p className="text-[11px] text-[#55625C]">
           Every tagged firmware build on <span className="font-mono">{repo}</span> keeps its saved{' '}
           <span className="font-mono">.bin</span> binary so you can fall back to an earlier release
-          like <span className="font-mono font-semibold">v7.1.1</span> over Wi-Fi. Rolling back
+          like <span className="font-mono font-semibold">v1.1.1</span> over Wi-Fi. Rolling back
           automatically pauses 3-minute auto-updates so the ESP stays on that version until you turn
           auto-checks back on.
         </p>
@@ -868,7 +868,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
               required
               value={binVersion}
               onChange={(e) => setBinVersion(e.target.value)}
-              placeholder="7.1.1"
+              placeholder="1.1.4"
               className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 font-mono text-xs text-[#26343A]"
             />
           </div>

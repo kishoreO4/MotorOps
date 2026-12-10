@@ -1,10 +1,11 @@
 {
-  "version": "7.1.4",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.4/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "b3be0e3fda04531ac33c98637bd2f26785466b3bd04c277fa74a7180e1db85cc",
-  "sizeBytes": 1243264,
-  "publishedAt": "2026-12-10T11:57:08Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "1.1.4",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.4/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "f64a2b4dc52c6eed3b4d25cf286c593595f9ce22ac683d26a48843247d4eb273",
+    "sizeBytes":  1169696,
+    "publishedAt":  "2026-12-10T12:21:32Z",
+    "notes":  "Stage 7 v1.1.4: fix HTTPClient client destruction order and expand response buffer to 8KB"
 }
