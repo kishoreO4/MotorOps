@@ -137,6 +137,64 @@ export class OtaService {
     return this.getGitHubConfig();
   }
 
+  private parseGitHubReleaseSummary(
+    data: Record<string, unknown>,
+    source: RemoteFirmwareSummary['source'],
+    sourceUrl: string
+  ): RemoteFirmwareSummary | null {
+    if (!Array.isArray(data.assets)) return null;
+    const binAsset = (data.assets as Array<Record<string, unknown>>).find(
+      (a) => typeof a.name === 'string' && a.name.endsWith('.bin') && typeof a.browser_download_url === 'string'
+    );
+    if (!binAsset) return null;
+    const rawTag = String(data.tag_name ?? data.name ?? '0.0.0').replace(/^v/i, '');
+    return {
+      source,
+      sourceUrl,
+      version: rawTag,
+      binUrl: String(binAsset.browser_download_url),
+      sizeBytes: typeof binAsset.size === 'number' ? binAsset.size : undefined,
+      releaseNotes: typeof data.body === 'string' ? data.body : undefined,
+      publishedAt: typeof data.published_at === 'string' ? data.published_at : undefined,
+    };
+  }
+
+  public async listGitHubReleases(repoOverride?: string): Promise<RemoteFirmwareSummary[]> {
+    const repo = (repoOverride ?? this.githubConfig.repo)
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/i, '');
+    if (!repo.includes('/')) {
+      throw new Error('GitHub repository must be formatted as owner/repo.');
+    }
+    const url = `https://api.github.com/repos/${repo}/releases?per_page=15`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'MotorOps-Backend-OTA/1.0',
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) {
+      throw new Error(`GitHub Releases API returned HTTP ${res.status}`);
+    }
+    const list = (await res.json()) as unknown;
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    const releases: RemoteFirmwareSummary[] = [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      if (rec.draft === true) continue;
+      const summary = this.parseGitHubReleaseSummary(rec, 'GITHUB_RELEASE', url);
+      if (summary) {
+        releases.push(summary);
+      }
+    }
+    return releases;
+  }
+
   public async checkRemoteManifest(customUrl?: string): Promise<RemoteFirmwareSummary> {
     const cleanCustom = customUrl?.trim();
     const candidates: Array<{ source: RemoteFirmwareSummary['source']; url: string }> = [];
@@ -182,23 +240,11 @@ export class OtaService {
         }
         const data = (await res.json()) as Record<string, unknown>;
         if (Array.isArray(data.assets)) {
-          const binAsset = (data.assets as Array<Record<string, unknown>>).find(
-            (a) => typeof a.name === 'string' && a.name.endsWith('.bin') && typeof a.browser_download_url === 'string'
-          );
-          if (!binAsset) {
+          const summary = this.parseGitHubReleaseSummary(data, candidate.source, candidate.url);
+          if (!summary) {
             errors.push(`${candidate.source} release has no .bin asset`);
             continue;
           }
-          const rawTag = String(data.tag_name ?? data.name ?? '0.0.0').replace(/^v/i, '');
-          const summary: RemoteFirmwareSummary = {
-            source: candidate.source,
-            sourceUrl: candidate.url,
-            version: rawTag,
-            binUrl: String(binAsset.browser_download_url),
-            sizeBytes: typeof binAsset.size === 'number' ? binAsset.size : undefined,
-            releaseNotes: typeof data.body === 'string' ? data.body : undefined,
-            publishedAt: typeof data.published_at === 'string' ? data.published_at : undefined,
-          };
           this.githubConfig.lastCheckedAt = new Date().toISOString();
           this.githubConfig.lastRemoteRelease = summary;
           this.saveMeta();

@@ -1903,11 +1903,16 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         url: 'https://github.com/kishoreO4/MotorOps/releases/download/v7.1.1/motorops_esp32_stage7.bin',
         version: '7.1.1',
         force: true,
+        pauseAutoOta: true,
       }),
     });
     assert.equal(deployUrlRes.status, 200);
-    const deployBody = (await deployUrlRes.json()) as { job: { jobId: string; status: string } };
+    const deployBody = (await deployUrlRes.json()) as {
+      job: { jobId: string; status: string };
+      autoOtaPaused?: boolean;
+    };
     assert.equal(deployBody.job.status, 'QUEUED');
+    assert.equal(deployBody.autoOtaPaused, true);
 
     const tel2 = await fetch(`${baseUrl}/api/hardware/telemetry`, {
       method: 'POST',
@@ -1916,19 +1921,19 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         systemId,
         deviceId: 'STAGE7-ESP32-01',
         boardType: 'ESP32',
-        firmwareVersion: '7.1.0',
+        firmwareVersion: '7.1.2',
         voltageV: 230,
         currentA: 0,
       }),
     });
     assert.equal(tel2.status, 200);
     const tel2Body = (await tel2.json()) as {
-      pendingCommands: Array<{ kind: string; payload: { url?: string } }>;
+      pendingCommands: Array<{ kind: string; payload: { url?: string; otaAutoEnabled?: boolean; force?: boolean } }>;
     };
-    assert.ok(tel2Body.pendingCommands.some((c) => c.kind === 'OTA_CONFIG'));
+    assert.ok(tel2Body.pendingCommands.some((c) => c.kind === 'OTA_CONFIG' && c.payload.otaAutoEnabled === false));
     assert.ok(
       tel2Body.pendingCommands.some(
-        (c) => c.kind === 'OTA_UPDATE' && c.payload.url?.includes('v7.1.1')
+        (c) => c.kind === 'OTA_UPDATE' && c.payload.url?.includes('v7.1.1') && c.payload.force === true
       )
     );
 

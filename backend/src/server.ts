@@ -2068,6 +2068,27 @@ export function createMotorOpsServer(
     })
   );
 
+  app.get(
+    '/api/ota/github/releases',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const repoParam = typeof req.query.repo === 'string' ? req.query.repo : undefined;
+      try {
+        const releases = await otaService.listGitHubReleases(repoParam);
+        res.json({
+          ok: true,
+          repo: repoParam?.trim() || otaService.getGitHubConfig().repo,
+          releases,
+        });
+      } catch (err) {
+        res.status(502).json({
+          error: err instanceof Error ? err.message : 'Unable to fetch GitHub release history.',
+          releases: [],
+        });
+      }
+    })
+  );
+
   app.post('/api/ota/devices/:deviceId/deploy-url', requireAuth, requireAdmin, (req, res) => {
     const deviceId = String(req.params.deviceId);
     const body = (req.body ?? {}) as {
@@ -2076,6 +2097,7 @@ export function createMotorOpsServer(
       version?: string;
       sha256?: string;
       force?: boolean;
+      pauseAutoOta?: boolean;
       systemId?: string;
     };
     const cfg = otaService.getGitHubConfig();
@@ -2098,7 +2120,17 @@ export function createMotorOpsServer(
       targetVersion: body.version ?? cfg.lastRemoteRelease?.version ?? 'latest',
       sha256: body.sha256,
     });
+    let autoOtaPaused = false;
     if (targetSystemId && store.db.scadaSystems[targetSystemId]) {
+      if (body.pauseAutoOta === true) {
+        const pauseCmd = store.queueCommand(targetSystemId, 'OTA_CONFIG', {
+          otaAutoEnabled: false,
+          checkNow: false,
+          force: false,
+        });
+        sendHardwareCommand(targetSystemId, pauseCmd);
+        autoOtaPaused = true;
+      }
       const cmdPayload = {
         ...job,
         url: targetUrl,
@@ -2109,7 +2141,7 @@ export function createMotorOpsServer(
       sendHardwareCommand(targetSystemId, queued);
     }
     broadcastState();
-    res.json({ ok: true, job, queuedForSystemId: targetSystemId || null });
+    res.json({ ok: true, job, queuedForSystemId: targetSystemId || null, autoOtaPaused });
   });
 
   app.post('/api/ota/devices/:deviceId/config', requireAuth, requireAdmin, (req, res) => {

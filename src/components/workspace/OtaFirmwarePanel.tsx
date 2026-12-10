@@ -7,6 +7,7 @@ import {
   Globe,
   RefreshCw,
   Rocket,
+  RotateCcw,
   Upload,
 } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
@@ -151,6 +152,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
   const [remoteBackendUrl, setRemoteBackendUrl] = useState('');
   const [otaAutoEnabled, setOtaAutoEnabled] = useState(true);
   const [latestRelease, setLatestRelease] = useState<RemoteFirmwareSummary | null>(null);
+  const [githubReleases, setGithubReleases] = useState<RemoteFirmwareSummary[]>([]);
   const [releases, setReleases] = useState<OtaReleaseRecord[]>([]);
   const [jobs, setJobs] = useState<OtaJobRecord[]>([]);
   const [binFile, setBinFile] = useState<File | null>(null);
@@ -159,6 +161,67 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const activeDevice = devices.find((d) => d.id === selectedDeviceId) ?? devices[0];
+
+  const fetchPublicGitHubReleases = useCallback(async (repoSlug: string): Promise<RemoteFirmwareSummary[]> => {
+    const cleanRepo = repoSlug
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/i, '');
+    if (!cleanRepo.includes('/')) return [];
+    const apiUrl = `https://api.github.com/repos/${cleanRepo}/releases?per_page=15`;
+    const res = await fetch(apiUrl, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return [];
+    const list = (await res.json()) as unknown;
+    if (!Array.isArray(list)) return [];
+    const items: RemoteFirmwareSummary[] = [];
+    for (const row of list) {
+      if (!row || typeof row !== 'object') continue;
+      const rec = row as Record<string, unknown>;
+      if (rec.draft === true || !Array.isArray(rec.assets)) continue;
+      const binAsset = (rec.assets as Array<Record<string, unknown>>).find(
+        (a) => typeof a.name === 'string' && a.name.endsWith('.bin') && typeof a.browser_download_url === 'string'
+      );
+      if (!binAsset) continue;
+      items.push({
+        source: 'GITHUB_RELEASE',
+        sourceUrl: apiUrl,
+        version: String(rec.tag_name ?? rec.name ?? '0.0.0').replace(/^v/i, ''),
+        binUrl: String(binAsset.browser_download_url),
+        sizeBytes: typeof binAsset.size === 'number' ? binAsset.size : undefined,
+        releaseNotes: typeof rec.body === 'string' ? rec.body : undefined,
+        publishedAt: typeof rec.published_at === 'string' ? rec.published_at : undefined,
+      });
+    }
+    return items;
+  }, []);
+
+  const loadGitHubReleases = useCallback(
+    async (repoSlug?: string) => {
+      const targetRepo = (repoSlug ?? repo).trim() || 'kishoreO4/MotorOps';
+      if (backendStatus === 'connected') {
+        try {
+          const res = await apiRequest<{ ok: boolean; releases: RemoteFirmwareSummary[] }>(
+            `/api/ota/github/releases?repo=${encodeURIComponent(targetRepo)}`
+          );
+          if (Array.isArray(res.releases) && res.releases.length > 0) {
+            setGithubReleases(res.releases);
+            return;
+          }
+        } catch {
+          // Fall back to public GitHub API below if backend cannot reach GitHub
+        }
+      }
+      try {
+        const fallbackList = await fetchPublicGitHubReleases(targetRepo);
+        if (fallbackList.length > 0) {
+          setGithubReleases(fallbackList);
+        }
+      } catch {
+        // Ignore offline/network error
+      }
+    },
+    [backendStatus, fetchPublicGitHubReleases, repo]
+  );
 
   const fetchOtaSnapshot = useCallback(async () => {
     const [cfgRes, relRes, jobRes] = await Promise.all([
@@ -191,19 +254,35 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
       }
       setReleases(relRes.releases ?? []);
       setJobs(jobRes.jobs ?? []);
+      await loadGitHubReleases(cfgRes?.config?.repo || repo);
     } catch {
       // ignore if offline or unauthenticated
     }
-  }, [backendStatus, fetchOtaSnapshot]);
+  }, [backendStatus, fetchOtaSnapshot, loadGitHubReleases, repo]);
 
   useEffect(() => {
-    if (backendStatus !== 'connected') return;
     let cancelled = false;
+    if (backendStatus !== 'connected') {
+      void fetchPublicGitHubReleases('kishoreO4/MotorOps')
+        .then((list) => {
+          if (!cancelled && list.length > 0) {
+            setGithubReleases(list);
+          }
+        })
+        .catch(() => {
+          // ignore if offline
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     void fetchOtaSnapshot()
-      .then(({ cfgRes, relRes, jobRes }) => {
+      .then(async ({ cfgRes, relRes, jobRes }) => {
         if (cancelled) return;
+        const activeRepo = cfgRes?.config?.repo || 'kishoreO4/MotorOps';
         if (cfgRes?.config) {
-          setRepo(cfgRes.config.repo || 'kishoreO4/MotorOps');
+          setRepo(activeRepo);
           setBranch(cfgRes.config.branch || 'main');
           setManifestPath(cfgRes.config.manifestPath || 'firmware/ota/stage7/version.json');
           setVcsManifestUrl(
@@ -221,6 +300,21 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
         }
         setReleases(relRes.releases ?? []);
         setJobs(jobRes.jobs ?? []);
+        try {
+          const ghRes = await apiRequest<{ ok: boolean; releases: RemoteFirmwareSummary[] }>(
+            `/api/ota/github/releases?repo=${encodeURIComponent(activeRepo)}`
+          );
+          if (!cancelled && Array.isArray(ghRes.releases) && ghRes.releases.length > 0) {
+            setGithubReleases(ghRes.releases);
+            return;
+          }
+        } catch {
+          // Fall back to direct GitHub public releases API
+        }
+        const fallbackList = await fetchPublicGitHubReleases(activeRepo);
+        if (!cancelled && fallbackList.length > 0) {
+          setGithubReleases(fallbackList);
+        }
       })
       .catch(() => {
         // ignore if offline or unauthenticated
@@ -228,7 +322,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [backendStatus, fetchOtaSnapshot]);
+  }, [backendStatus, fetchOtaSnapshot, fetchPublicGitHubReleases]);
 
   const handleCheckRemote = async (overrideUrl?: string) => {
     setBusyKey('check');
@@ -252,6 +346,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
         }
       );
       setLatestRelease(res.release);
+      await loadGitHubReleases(repo);
       onToast({
         title: `Online Firmware v${res.release.version}`,
         description: `Found via ${res.release.source}: ${res.release.binUrl}`,
@@ -310,13 +405,18 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
     }
   };
 
-  const handleDeployUrl = async (targetUrl?: string, targetVersion?: string) => {
+  const handleDeployUrl = async (
+    targetUrl?: string,
+    targetVersion?: string,
+    options?: { pauseAutoOta?: boolean; busyId?: string }
+  ) => {
     const devId = activeDevice?.id || selectedDeviceId;
     const url = (targetUrl || latestRelease?.binUrl || customManifestUrl).trim();
     if (!url) return;
-    setBusyKey('deploy-url');
+    setBusyKey(options?.busyId || 'deploy-url');
     try {
-      const res = await apiRequest<{ ok: boolean; job: OtaJobRecord }>(
+      const pauseAutoOta = Boolean(options?.pauseAutoOta);
+      const res = await apiRequest<{ ok: boolean; job: OtaJobRecord; autoOtaPaused?: boolean }>(
         `/api/ota/devices/${encodeURIComponent(devId)}/deploy-url`,
         {
           method: 'POST',
@@ -324,15 +424,23 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
             url,
             manifestUrl: customManifestUrl,
             version: targetVersion || latestRelease?.version || 'latest',
-            sha256: latestRelease?.sha256,
+            sha256: targetVersion ? undefined : latestRelease?.sha256,
             force: true,
+            pauseAutoOta,
             systemId: activeDevice?.systemId,
           }),
         }
       );
+      if (pauseAutoOta) {
+        setOtaAutoEnabled(false);
+      }
       onToast({
-        title: `OTA Job ${res.job.jobId} Queued`,
-        description: `ESP32 ${devId} will download and flash v${res.job.targetVersion} over Wi-Fi.`,
+        title: pauseAutoOta
+          ? `Rollback Job ${res.job.jobId} Queued (v${res.job.targetVersion})`
+          : `OTA Job ${res.job.jobId} Queued`,
+        description: pauseAutoOta
+          ? `ESP32 ${devId} will downgrade/flash v${res.job.targetVersion} over Wi-Fi and pause 3-min auto-updates so it stays on v${res.job.targetVersion}.`
+          : `ESP32 ${devId} will download and flash v${res.job.targetVersion} over Wi-Fi.`,
         variant: 'success',
       });
       await loadOtaData();
@@ -631,6 +739,98 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
             {latestRelease.releaseNotes && (
               <p className="mt-1 text-[11px] text-[#55625C]">{latestRelease.releaseNotes}</p>
             )}
+          </div>
+        )}
+      </section>
+
+      {/* GitHub Releases History (Version Rollback & Re-Flash) */}
+      <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <RotateCcw className="h-4 w-4 text-[#2D6E15]" />
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[#1E2B30]">
+              GitHub Releases History &amp; Version Rollback ({githubReleases.length})
+            </h3>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busyKey !== null}
+            onClick={() => void loadGitHubReleases()}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh Versions
+          </Button>
+        </div>
+
+        <p className="text-[11px] text-[#55625C]">
+          Every tagged firmware build on <span className="font-mono">{repo}</span> keeps its saved{' '}
+          <span className="font-mono">.bin</span> binary so you can fall back to an earlier release
+          like <span className="font-mono font-semibold">v7.1.1</span> over Wi-Fi. Rolling back
+          automatically pauses 3-minute auto-updates so the ESP stays on that version until you turn
+          auto-checks back on.
+        </p>
+
+        {githubReleases.length === 0 ? (
+          <div className="rounded border border-dashed border-[#DCE5DA] bg-[#FAFBF9] p-3 text-center text-xs text-[#74817B]">
+            No GitHub Releases loaded yet. Click &ldquo;Refresh Versions&rdquo; or &ldquo;Check
+            Latest Online Release&rdquo;.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#EEF2EE] rounded border border-[#E3E9E4] text-xs">
+            {githubReleases.map((rel, idx) => {
+              const isInstalled =
+                Boolean(activeDevice?.firmwareVersion) &&
+                activeDevice?.firmwareVersion?.replace(/^v/i, '') === rel.version.replace(/^v/i, '');
+              const isRollback = idx > 0;
+              const releaseBusyId = `deploy-gh-${rel.version}`;
+              return (
+                <div
+                  key={`${rel.version}-${rel.binUrl}`}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono font-bold text-[#1E2B30]">v{rel.version}</span>
+                      {idx === 0 && <Badge tone="green">Latest</Badge>}
+                      {idx > 0 && <Badge tone="neutral">Previous Release</Badge>}
+                      {isInstalled && <Badge tone="green">Installed on ESP</Badge>}
+                      {rel.sizeBytes && (
+                        <span className="font-mono text-[11px] text-[#74817B]">
+                          {Math.round(rel.sizeBytes / 1024)} KB
+                        </span>
+                      )}
+                      {rel.publishedAt && (
+                        <span className="text-[11px] text-[#74817B]">
+                          · {new Date(rel.publishedAt).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-[#2D6E15]">
+                      {rel.binUrl}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={isRollback ? 'secondary' : 'primary'}
+                    disabled={busyKey !== null || backendStatus !== 'connected'}
+                    onClick={() =>
+                      void handleDeployUrl(rel.binUrl, rel.version, {
+                        pauseAutoOta: isRollback,
+                        busyId: releaseBusyId,
+                      })
+                    }
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {busyKey === releaseBusyId
+                      ? 'Queuing…'
+                      : isRollback
+                        ? `Rollback to v${rel.version}`
+                        : `Flash v${rel.version}`}
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
