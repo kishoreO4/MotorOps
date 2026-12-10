@@ -1,11 +1,10 @@
 {
-    "version":  "7.1.2",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.2/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "7fc32319c365c928b2b3e9b41e71997cbd8743b3e92c449b26295f9f629a85d6",
-    "sizeBytes":  1170656,
-    "publishedAt":  "2026-12-10T10:46:25Z",
-    "notes":  "Stage 7 v7.1.2: Preserves tttttt Core-0 HTTP sync + non-blocking ADC/LCD with OTA, Forget Wi-Fi, deviceName, and HTTPS"
+  "version": "7.1.2",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.2/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "2fc204919998b2cdb39f7a7c301b86e68bc399e443915a4d734037953b439f2e",
+  "sizeBytes": 1244480,
+  "publishedAt": "2026-12-10T10:49:17Z",
+  "notes": "Automated GitHub OTA build"
 }
