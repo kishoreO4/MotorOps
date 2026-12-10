@@ -1,10 +1,11 @@
 {
-  "version": "7.1.2",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.2/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "2fc204919998b2cdb39f7a7c301b86e68bc399e443915a4d734037953b439f2e",
-  "sizeBytes": 1244480,
-  "publishedAt": "2026-12-10T10:49:17Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "7.1.3",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v7.1.3/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "ecc4c4f76e67fbc3b175aca7b11773c766ec1460fcc41650d1a6997d8e83dfd5",
+    "sizeBytes":  1170752,
+    "publishedAt":  "2026-12-10T11:06:14Z",
+    "notes":  "Stage 7 v7.1.3: merge kkkkkk non-blocking CT RMS, sliding voltage ring, LCD transition fix, and 10KB FreeRTOS stack with OTA \u0026 Forget Wi-Fi"
 }

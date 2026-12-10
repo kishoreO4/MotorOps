@@ -18,7 +18,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "7.1.2"
+#define STAGE7_FW_VERSION        "7.1.3"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 
 const char* WIFI_SSID   = "YOUR_WIFI_SSID";
@@ -173,10 +173,9 @@ const unsigned int RMS_SAMPLES = 1480;
 const double NOISE_FLOOR_A = 0.01;
 
 unsigned long lastUpdate = 0;
-const unsigned long updateInterval = 60;      // Fast 60ms pause between 20ms voltage bursts (~80ms refresh)
+const unsigned long updateInterval = 0;       // Continuous 20ms sliding window (no idle wait)
 unsigned long lastCurrentUpdate = 0;
 const unsigned long currentInterval = 400;    // Keep RMS current sampling cadence at 400ms
-bool vBurstActive = false;
 
 float  Voltage_V = 0.0;
 int    lcdShownVoltage = 0;
@@ -1435,7 +1434,7 @@ void handleModes() {
   if (!needUltraPoll) {
     tankFullUS1 = false;
     tankLowUS1  = false;
-  } else if (!vBurstActive && ((millis() - lastUs1PollMs >= 200UL) || ((semiActive || isStarterOp || isDualOp) && lastUs1PollMs == 0))) {
+  } else if ((millis() - lastUs1PollMs >= 200UL) || ((semiActive || isStarterOp || isDualOp) && lastUs1PollMs == 0)) {
     lastUs1PollMs = millis();
     float distIn = getUltrasonicDistance();
     lastUltraDistanceIn = distIn;
@@ -2619,37 +2618,84 @@ void handleAdjustment(bool increase) {
   }
 }
 
-// ================= UPDATE POWER SCREEN ==================
-void updatePowerScreen() {
-  if (menuState != IDLE_DISPLAY) {
-    vBurstActive = false;
-    return;
-  }
+// Non-blocking chunked CT RMS sampling (exact EmonLib calcIrms math, zero loop stall)
+void stepNonBlockingCurrent() {
+  static unsigned int ctSampleIdx = 0;
+  static double ctSumI = 0.0;
+  static double ctOffsetI = 0.0;
+  static bool ctOffsetInited = false;
+  static unsigned long ctNextCycleAtMs = 0;
 
   unsigned long nowMs = millis();
-  static int vSampleIdx = 0;
-  static long vSampleSum = 0;
-  static unsigned long lastVSampleUs = 0;
+  if (ctSampleIdx == 0 && (long)(nowMs - ctNextCycleAtMs) < 0) return;
 
-  if (!vBurstActive) {
-    if (nowMs - lastUpdate < updateInterval) return;
-    vBurstActive = true;
-    vSampleIdx = 0;
-    vSampleSum = 0;
-    lastVSampleUs = micros() - 400UL;
+  for (int k = 0; k < 12 && ctSampleIdx < RMS_SAMPLES; k++) {
+    int sampleI = analogRead(ctPin);
+    if (!ctOffsetInited) {
+      ctOffsetI = (double)sampleI;
+      ctOffsetInited = true;
+    }
+    ctOffsetI = ctOffsetI + ((sampleI - ctOffsetI) / 1024.0);
+    double filteredI = (double)sampleI - ctOffsetI;
+    ctSumI += filteredI * filteredI;
+    ctSampleIdx++;
   }
+
+  if (ctSampleIdx >= RMS_SAMPLES) {
+    double I_RATIO = ICAL * (3300.0 / 1000.0 / 1024.0);
+    double Irms_A = I_RATIO * sqrt(ctSumI / (double)RMS_SAMPLES);
+    if (Irms_A < NOISE_FLOOR_A) Irms_A = 0.0;
+    double instant_mA = Irms_A * 1000.0;
+    smoothCurrent_mA = (EMA_ALPHA * instant_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+    Current_A        = smoothCurrent_mA / 1000.0;
+    Power_W          = Voltage_V * Current_A;
+    ctSampleIdx      = 0;
+    ctSumI           = 0.0;
+    ctNextCycleAtMs  = millis() + currentInterval;
+  }
+}
+
+// ================= UPDATE POWER SCREEN ==================
+void updatePowerScreen() {
+  if (menuState != IDLE_DISPLAY) return;
+
+  static uint16_t vRing[50] = {0};
+  static long vRingSum = 0;
+  static int vRingPos = 0;
+  static int vRingFilled = 0;
+  static int vNewSinceEval = 0;
+  static unsigned long lastVSampleUs = 0;
+  static bool vInited = false;
 
   unsigned long nowUs = micros();
+  if (!vInited) {
+    vInited = true;
+    lastVSampleUs = nowUs - 400UL;
+  }
+
   if ((unsigned long)(nowUs - lastVSampleUs) >= 400UL) {
     lastVSampleUs = nowUs;
-    vSampleSum += analogRead(analogPin);
-    vSampleIdx++;
+    uint16_t raw = (uint16_t)analogRead(analogPin);
+    if (vRingFilled < 50) {
+      vRing[vRingPos] = raw;
+      vRingSum += raw;
+      vRingFilled++;
+    } else {
+      vRingSum -= vRing[vRingPos];
+      vRing[vRingPos] = raw;
+      vRingSum += raw;
+    }
+    vRingPos = (vRingPos + 1) % 50;
+    vNewSinceEval++;
   }
-  if (vSampleIdx < 50) return;
 
-  vBurstActive = false;
-  lastUpdate = nowMs;
-  float adcValue = vSampleSum / 50.0f;
+  stepNonBlockingCurrent();
+
+  if (vRingFilled < 50 || vNewSinceEval < 5) return;
+  vNewSinceEval = 0;
+  lastUpdate = millis();
+
+  float adcValue = vRingSum / 50.0f;
 
   // Calibrated ESP32 ADC quadratic fit across 100V-300V trial data (RMSE 2.11V)
   if (adcValue < 50.0f) {
@@ -2668,12 +2714,6 @@ void updatePowerScreen() {
     lcdShownVoltage = (int)(Voltage_V + 0.5f);
   }
 
-  if (nowMs - lastCurrentUpdate >= currentInterval) {
-    lastCurrentUpdate = nowMs;
-    double instant_mA = readCurrent_mA();
-    smoothCurrent_mA = (EMA_ALPHA * instant_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
-    Current_A        = smoothCurrent_mA / 1000.0;
-  }
   Power_W = Voltage_V * Current_A;
 
   // -------- Determine state (NO INPUT / TRIP / NORMAL) with 2V hysteresis --------
@@ -2789,12 +2829,15 @@ void renderIdleDisplay() {
                  (currentSettings.operationMode == 2 && screenPage == 1) ? (0x20 | (lastDualProbeWet ? 1 : 0)) :
                  (0x50 | screenPage);
 
-  if (forceIdleLcdSync || dispKey != lastDispKey || (millis() - lastLcdSyncMs >= 30000UL)) {
-    lcd.begin(16, 2); // Auto-recover 4-bit nibble sync on screen transitions / every 30s
+  if (forceIdleLcdSync || (millis() - lastLcdSyncMs >= 30000UL)) {
+    lcd.begin(16, 2); // Auto-recover 4-bit nibble sync on forced sync / every 30s
     lcd.clear();
     forceIdleLcdSync = false;
     lastDispKey = dispKey;
     lastLcdSyncMs = millis();
+    dirtyKey = 255;
+  } else if (dispKey != lastDispKey) {
+    lastDispKey = dispKey;
     dirtyKey = 255;
   }
 
@@ -2825,7 +2868,7 @@ void renderIdleDisplay() {
       lcdPrintAt(0, 0, F("NO INPUT VOLTAGE"));
       lcdPrintAt(0, 1, F("    "));
       printTimeFull(4, 1);
-      lcd.print(F("   "));
+      lcd.print(F("    "));
       dirtyKey = dispKey;
       prevSecKey = secKey;
     } else if (secKey != prevSecKey) {
@@ -3750,7 +3793,7 @@ void setup() {
 
   httpSyncSem = xSemaphoreCreateBinary();
   if (httpSyncSem != NULL) {
-    xTaskCreatePinnedToCore(httpSyncWorkerTask, "httpSync", 6144, NULL, 1, NULL, 0);
+    xTaskCreatePinnedToCore(httpSyncWorkerTask, "httpSync", 10240, NULL, 1, NULL, 0);
   }
 
   lastInteraction = millis();
@@ -3948,9 +3991,9 @@ void queueMotorOpsBackendSync() {
   escJson(lcd.getLine(0), l0, sizeof(l0));
   escJson(lcd.getLine(1), l1, sizeof(l1));
 
-  // Reuse recent ultrasonic reading; only sample if stale (>2s) and not in voltage burst
+  // Reuse recent ultrasonic reading; only sample if stale (>2s)
   float curUltraIn = lastUltraDistanceIn;
-  if ((millis() - lastUltraPollAtMs >= 2000UL) && !vBurstActive) {
+  if (millis() - lastUltraPollAtMs >= 2000UL) {
     curUltraIn = getUltrasonicDistance();
     lastUltraDistanceIn = curUltraIn;
     lastUltraPollAtMs = millis();
@@ -4273,9 +4316,9 @@ void loop() {
   // Update fast non-blocking voltage acquisition first so LCD reflects changes immediately
   updatePowerScreen();
 
-  // Periodic idle screen refresh (500ms) for clock/timers/alternate page (skipped mid-burst)
+  // Periodic idle screen refresh (500ms) for clock/timers/alternate page
   static uint16_t lastIdleRefresh = 0;
-  if (!vBurstActive && menuState == IDLE_DISPLAY && (uint16_t)(now16 - lastIdleRefresh) >= 500U) {
+  if (menuState == IDLE_DISPLAY && (uint16_t)(now16 - lastIdleRefresh) >= 500U) {
     lastIdleRefresh = now16;
     renderIdleDisplay();
   }
@@ -4283,10 +4326,10 @@ void loop() {
   handleModes();
   maintainStage7WifiPolicy();
   processPendingHttpSyncResponse();
-  if (!vBurstActive && !httpSyncBusy) {
+  if (!httpSyncBusy) {
     maintainStage7OtaPolicy();
   }
-  if (!vBurstActive && (millis() - lastMotorOpsSyncMs >= motorOpsSyncIntervalMs)) {
+  if (millis() - lastMotorOpsSyncMs >= motorOpsSyncIntervalMs) {
     queueMotorOpsBackendSync();
   }
 }
