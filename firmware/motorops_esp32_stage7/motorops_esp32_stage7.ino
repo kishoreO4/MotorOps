@@ -18,7 +18,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "7.1.1"
+#define STAGE7_FW_VERSION        "7.1.2"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 
 const char* WIFI_SSID   = "YOUR_WIFI_SSID";
@@ -173,11 +173,19 @@ const unsigned int RMS_SAMPLES = 1480;
 const double NOISE_FLOOR_A = 0.01;
 
 unsigned long lastUpdate = 0;
-const unsigned long updateInterval = 400;
+const unsigned long updateInterval = 60;      // Fast 60ms pause between 20ms voltage bursts (~80ms refresh)
+unsigned long lastCurrentUpdate = 0;
+const unsigned long currentInterval = 400;    // Keep RMS current sampling cadence at 400ms
+bool vBurstActive = false;
 
 float  Voltage_V = 0.0;
+int    lcdShownVoltage = 0;
 double Current_A = 0.0;
 double Power_W   = 0.0;
+
+float lastUltraDistanceIn = -1.0f;
+unsigned long lastUltraPollAtMs = 0;
+unsigned long remoteBannerUntilMs = 0;
 
 // ======================= EEPROM / SETTINGS ==============
 #define EEPROM_SIZE 4096
@@ -1419,13 +1427,19 @@ void handleModes() {
     lastMode = currentMode;
   }
 
-  // Poll US1 every 100ms for Tank FULL / LOW checks (used by WLC, CYCLIC full cutoff, SEMI, TIMER FULLY, SEMI TIMER)
+  // Poll US1 only when not in an active 20ms voltage sample burst and when ultrasonic mode needs it
   static unsigned long lastUs1PollMs = 0;
   static bool tankFullUS1 = false;
   static bool tankLowUS1  = false;
-  if ((millis() - lastUs1PollMs >= 100UL) || ((semiActive || isStarterOp || isDualOp) && lastUs1PollMs == 0)) {
+  bool needUltraPoll = isDualOp || (currentSettings.wlcActiveSubMode == 1 || currentSettings.wlcActiveSubMode == 2) || (currentMode == MODE_CYCLIC);
+  if (!needUltraPoll) {
+    tankFullUS1 = false;
+    tankLowUS1  = false;
+  } else if (!vBurstActive && ((millis() - lastUs1PollMs >= 200UL) || ((semiActive || isStarterOp || isDualOp) && lastUs1PollMs == 0))) {
     lastUs1PollMs = millis();
     float distIn = getUltrasonicDistance();
+    lastUltraDistanceIn = distIn;
+    lastUltraPollAtMs = lastUs1PollMs;
     if (distIn > 0.0f) {
       if (currentSettings.wlcActiveSubMode == 2 && currentSettings.ultraTankDepthIn > 0.1f) {
         int pct = calculateWaterLevelPercent(distIn, currentSettings.ultraTankDepthIn, 0.0f);
@@ -1818,9 +1832,9 @@ void loadNetConfig() {
   strlcpy(activeOtaManifestUrl, DEFAULT_OTA_MANIFEST_URL, sizeof(activeOtaManifestUrl));
   otaAutoEnabled = true;
   if (netPrefs.begin("motorops-net", true)) {
-    String s = netPrefs.getString("ssid", "");
-    String p = netPrefs.getString("pass", "");
-    String u = netPrefs.getString("url", "");
+    String s   = netPrefs.getString("ssid", "");
+    String p   = netPrefs.getString("pass", "");
+    String u   = netPrefs.getString("url", "");
     String sys = netPrefs.getString("sys", "");
     String ota = netPrefs.getString("ota_url", "");
     otaAutoEnabled = netPrefs.getBool("ota_auto", true);
@@ -1860,7 +1874,6 @@ void forgetRouterWifiOnly(bool rebootAfter = true) {
   }
   activeWifiSsid[0] = '\0';
   activeWifiPass[0] = '\0';
-  // Turn off motor relays safely before dropping Wi-Fi / restarting into AP setup mode
   semiActive = false;
   wlcPumpState = false;
   starterStage = 0;
@@ -2608,71 +2621,60 @@ void handleAdjustment(bool increase) {
 
 // ================= UPDATE POWER SCREEN ==================
 void updatePowerScreen() {
-  if (menuState != IDLE_DISPLAY) return;
-  unsigned long nowMs = millis();
-
-  // Non-blocking 50-sample AC voltage acquisition (same 2ms spacing, zero loop blocking)
-  static long vSum = 0;
-  static int vCount = 0;
-  static unsigned long lastVSampleMs = 0;
-  if (vCount < 50 && (nowMs - lastVSampleMs >= 2UL)) {
-    lastVSampleMs = nowMs;
-    vSum += analogRead(analogPin);
-    vCount++;
+  if (menuState != IDLE_DISPLAY) {
+    vBurstActive = false;
+    return;
   }
 
-  if ((nowMs - lastUpdate < updateInterval) || (vCount < 50)) return;
+  unsigned long nowMs = millis();
+  static int vSampleIdx = 0;
+  static long vSampleSum = 0;
+  static unsigned long lastVSampleUs = 0;
+
+  if (!vBurstActive) {
+    if (nowMs - lastUpdate < updateInterval) return;
+    vBurstActive = true;
+    vSampleIdx = 0;
+    vSampleSum = 0;
+    lastVSampleUs = micros() - 400UL;
+  }
+
+  unsigned long nowUs = micros();
+  if ((unsigned long)(nowUs - lastVSampleUs) >= 400UL) {
+    lastVSampleUs = nowUs;
+    vSampleSum += analogRead(analogPin);
+    vSampleIdx++;
+  }
+  if (vSampleIdx < 50) return;
+
+  vBurstActive = false;
   lastUpdate = nowMs;
+  float adcValue = vSampleSum / 50.0f;
 
-  float adcValue = vSum / (float)vCount;
-  vSum = 0;
-  vCount = 0;
-
-  float Vpin_mV_first = adcValue * (Vref_LOW / 4095.0) * 1000.0;
-  float Vin_mV_first  = Vpin_mV_first * ((R1+R2)/R2);
-  float Vout_first    = A_CAL * Vin_mV_first + B_CAL;
-  float Vref_used     = (Vout_first > 100.0) ? Vref_HIGH : Vref_LOW;
-
-  float Vpin_mV = adcValue * (Vref_used / 4095.0) * 1000.0;
-  float Vin_mV  = Vpin_mV * ((R1+R2)/R2);
-  Voltage_V     = A_CAL * Vin_mV + B_CAL;
-
-  // Set voltage to 0 when raw reading is below 40V (no-input floor near B_CAL=38.10),
-  // otherwise apply full-range linear calibration fitted across 100V-300V trials
-  // (replaces the legacy >=200V piecewise block; RMSE = 1.56V across all 21 points).
-  if (Voltage_V < 40.0f) {
+  // Calibrated ESP32 ADC quadratic fit across 100V-300V trial data (RMSE 2.11V)
+  if (adcValue < 50.0f) {
     Voltage_V = 0.0f;
   } else {
-    Voltage_V = 1.272955f * Voltage_V - 8.567045f;
+    Voltage_V = -0.00000552726f * adcValue * adcValue + 0.09001053f * adcValue + 22.230134f;
     if (Voltage_V < 40.0f) {
       Voltage_V = 0.0f;
     }
   }
 
-  double instant_mA = readCurrent_mA();
-  smoothCurrent_mA = (EMA_ALPHA * instant_mA) + ((1.0-EMA_ALPHA)*smoothCurrent_mA);
-  Current_A        = smoothCurrent_mA / 1000.0;
-  Power_W          = Voltage_V * Current_A;
+  // +/-0.85V display hysteresis keeps integer LCD digits stable without delaying real changes
+  if (Voltage_V < 1.0f) {
+    lcdShownVoltage = 0;
+  } else if (lcdShownVoltage == 0 || fabsf(Voltage_V - (float)lcdShownVoltage) >= 0.85f) {
+    lcdShownVoltage = (int)(Voltage_V + 0.5f);
+  }
 
-  // ------------------- SERIAL DEBUG -------------------
-  // Serial.print(F("V=")); Serial.print(Voltage_V);
-  // Serial.print(F("  I=")); Serial.print(Current_A);
-  // Serial.print(F("  P=")); Serial.print(Power_W);
-  int hh, mm;
-  getSoftwareTime(hh, mm);
-  // Serial.print(F("  Time="));
-  // if (hh < 10) Serial.print('0');
-  // Serial.print(hh);
-  // Serial.print(':');
-  // if (mm < 10) Serial.print('0');
-  // Serial.print(mm);
-  // Serial.print(F("  State="));
-  // if (Voltage_V < 41.0) Serial.print(F("NO_INPUT"));
-  // else if (systemState == SYS_TRIP) Serial.print(F("TRIP"));
-  // else Serial.print(F("NORMAL"));
-  // Serial.print(F("  M1=")); Serial.print(motor1On ? "ON" : "OFF");
-  // Serial.print(F("  M2=")); Serial.print(motor2On ? "ON" : "OFF");
-  // Serial.print(F("  M3=")); Serial.println(motor3On ? "ON" : "OFF");
+  if (nowMs - lastCurrentUpdate >= currentInterval) {
+    lastCurrentUpdate = nowMs;
+    double instant_mA = readCurrent_mA();
+    smoothCurrent_mA = (EMA_ALPHA * instant_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+    Current_A        = smoothCurrent_mA / 1000.0;
+  }
+  Power_W = Voltage_V * Current_A;
 
   // -------- Determine state (NO INPUT / TRIP / NORMAL) with 2V hysteresis --------
   SystemState newState;
@@ -2703,7 +2705,25 @@ void updatePowerScreen() {
     lastILow  = iLow;
   }
 
+  SystemState prevState = systemState;
   systemState = newState;
+
+  static int lastTrigVolt = -1;
+  static int lastTrigCurr10 = -1;
+  static SystemState lastTrigState = (SystemState)255;
+  int curr10 = (int)(Current_A * 10.0 + 0.5);
+  bool stateChanged = (systemState != prevState) || (systemState != lastTrigState);
+  bool readingsChanged = (lcdShownVoltage != lastTrigVolt) || (curr10 != lastTrigCurr10);
+  bool voltageOnScreen = (systemState == SYS_NO_INPUT) ||
+                         (systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) ||
+                         (currentSettings.operationMode != 2 && screenPage == 0);
+
+  if (stateChanged || (readingsChanged && voltageOnScreen)) {
+    lastTrigVolt = lcdShownVoltage;
+    lastTrigCurr10 = curr10;
+    lastTrigState = systemState;
+    renderIdleDisplay();
+  }
 }
 
 void printModeBadge() {
@@ -2723,7 +2743,7 @@ void printModeBadge() {
 
 void printVoltCurrRow() {
   lcd.print(F("V:"));
-  printPaddedInt((int)Voltage_V, 3);
+  printPaddedInt(lcdShownVoltage, 3);
   lcd.print(F(" A:"));
   if (Current_A < 10.0) lcd.print(' ');
   lcd.print(Current_A, 1);
@@ -2732,6 +2752,8 @@ void printVoltCurrRow() {
 
 int readCurrentUltraPercent() {
   float curD = getUltrasonicDistance();
+  lastUltraDistanceIn = curD;
+  lastUltraPollAtMs = millis();
   if (curD <= 0.0f) return 0;
   if (currentSettings.wlcActiveSubMode == 2) {
     return calculateWaterLevelPercent(curD, currentSettings.ultraTankDepthIn, 0.0f);
@@ -2741,6 +2763,11 @@ int readCurrentUltraPercent() {
 
 void renderIdleDisplay() {
   if (menuState != IDLE_DISPLAY) return;
+  if (remoteBannerUntilMs != 0) {
+    if ((long)(remoteBannerUntilMs - millis()) > 0) return;
+    remoteBannerUntilMs = 0;
+    forceIdleLcdSync = true;
+  }
 
   if (modeScreenHolding && (millis() - modeScreenHoldStart >= 10000UL)) {
     modeScreenHolding = false;
@@ -2749,20 +2776,30 @@ void renderIdleDisplay() {
 
   static byte lastDispKey = 255;
   static unsigned long lastLcdSyncMs = 0;
+  static byte dirtyKey = 255;
+  static int prevV = -1;
+  static int prevCurr10 = -1;
+  static int prevPow = -1;
+  static int prevMinKey = -1;
+  static int prevSecKey = -1;
+  static byte prevTripReason = 255;
+
   byte dispKey = (!showHoldNormal && systemState == SYS_NO_INPUT) ? 0x30 :
                  (!showHoldNormal && systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) ? 0x40 :
                  (currentSettings.operationMode == 2 && screenPage == 1) ? (0x20 | (lastDualProbeWet ? 1 : 0)) :
                  (0x50 | screenPage);
 
-  if (forceIdleLcdSync || dispKey != lastDispKey || (millis() - lastLcdSyncMs >= 5000UL)) {
-    lcd.begin(16, 2); // Auto-recover 4-bit nibble sync on screen transitions / every 5s
+  if (forceIdleLcdSync || dispKey != lastDispKey || (millis() - lastLcdSyncMs >= 30000UL)) {
+    lcd.begin(16, 2); // Auto-recover 4-bit nibble sync on screen transitions / every 30s
     lcd.clear();
     forceIdleLcdSync = false;
     lastDispKey = dispKey;
     lastLcdSyncMs = millis();
+    dirtyKey = 255;
   }
 
   if (currentSettings.operationMode == 2 && screenPage == 1) { // DUAL
+    dirtyKey = 255;
     lcdPrintAt(0, 0, F("DUAL STG:"));
     lcd.print(lastDualProbeWet ? F("OK ") : F("LOW"));
     printPaddedInt(readCurrentUltraPercent(), 3);
@@ -2781,47 +2818,108 @@ void renderIdleDisplay() {
 
   // Case 1: SYS_NO_INPUT (bypassed during 10s post-selection mode screen hold)
   if (!showHoldNormal && systemState == SYS_NO_INPUT) {
-    lcdPrintAt(0, 0, F("NO INPUT VOLTAGE"));
-    lcdPrintAt(0, 1, F("    "));
-    printTimeFull(4,1);
-    lcd.print(F("   "));
+    int hh, mm, ss;
+    getSoftwareTimeWithSeconds(hh, mm, ss);
+    int secKey = hh * 3600 + mm * 60 + ss;
+    if (dirtyKey != dispKey) {
+      lcdPrintAt(0, 0, F("NO INPUT VOLTAGE"));
+      lcdPrintAt(0, 1, F("    "));
+      printTimeFull(4, 1);
+      lcd.print(F("   "));
+      dirtyKey = dispKey;
+      prevSecKey = secKey;
+    } else if (secKey != prevSecKey) {
+      printTimeFull(4, 1);
+      prevSecKey = secKey;
+    }
     return;
   }
 
   // Case 2: SYS_TRIP (show trip reason)
   if (!showHoldNormal && systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) {
-    lcd.setCursor(0,0);
-    if (lastVHigh)      lcd.print(F("HIGH VOLTAGE    "));
-    else if (lastVLow)  lcd.print(F("LOW VOLTAGE     "));
-    else if (lastIHigh) lcd.print(F("HIGH CURRENT    "));
-    else if (lastILow)  lcd.print(F("LOW CURRENT     "));
-    else                lcd.print(F("SYSTEM TRIP     "));
-
-    lcd.setCursor(0,1);
-    printVoltCurrRow();
-    lcd.print(F("TRP"));
+    byte reason = lastVHigh ? 1 : (lastVLow ? 2 : (lastIHigh ? 3 : (lastILow ? 4 : 5)));
+    int curr10 = (int)(Current_A * 10.0 + 0.5);
+    if (dirtyKey != dispKey || reason != prevTripReason) {
+      lcd.setCursor(0,0);
+      if (lastVHigh)      lcd.print(F("HIGH VOLTAGE    "));
+      else if (lastVLow)  lcd.print(F("LOW VOLTAGE     "));
+      else if (lastIHigh) lcd.print(F("HIGH CURRENT    "));
+      else if (lastILow)  lcd.print(F("LOW CURRENT     "));
+      else                lcd.print(F("SYSTEM TRIP     "));
+      lcd.setCursor(0,1);
+      printVoltCurrRow();
+      lcd.print(F("TRP"));
+      dirtyKey = dispKey;
+      prevTripReason = reason;
+      prevV = lcdShownVoltage;
+      prevCurr10 = curr10;
+    } else if (lcdShownVoltage != prevV || curr10 != prevCurr10) {
+      if (curr10 == prevCurr10) {
+        lcd.setCursor(2, 1);
+        printPaddedInt(lcdShownVoltage, 3);
+      } else {
+        lcd.setCursor(0, 1);
+        printVoltCurrRow();
+        lcd.print(F("TRP"));
+      }
+      prevV = lcdShownVoltage;
+      prevCurr10 = curr10;
+    }
     return;
   }
 
   // Case 3: SYS_NORMAL - 2 Alternating Display Pages (4s delay)
   if (screenPage == 0) {
     // Page 0: Main Electrical Readings (Voltage, Current, Mode, Power, Time HH:MM)
-    lcd.setCursor(0,0);
-    printVoltCurrRow();
-    if (currentSettings.operationMode == 1) {
-      lcd.setCursor(13, 0);
-      lcd.print(F("STR"));
+    int curr10 = (int)(Current_A * 10.0 + 0.5);
+    int powInt = (int)Power_W;
+    int hh, mm;
+    getSoftwareTime(hh, mm);
+    int minKey = hh * 60 + mm;
+
+    if (dirtyKey != dispKey) {
+      lcd.setCursor(0,0);
+      printVoltCurrRow();
+      if (currentSettings.operationMode == 1) {
+        lcd.setCursor(13, 0);
+        lcd.print(F("STR"));
+      } else {
+        printModeBadge();
+      }
+      lcd.setCursor(0,1);
+      lcd.print(F("P:"));
+      printPaddedInt(powInt, 4);
+      lcd.print(F("     "));
+      printTime24(11, 1);
+      dirtyKey = dispKey;
+      prevV = lcdShownVoltage;
+      prevCurr10 = curr10;
+      prevPow = powInt;
+      prevMinKey = minKey;
     } else {
-      printModeBadge();
+      if (lcdShownVoltage != prevV || curr10 != prevCurr10) {
+        if (curr10 == prevCurr10) {
+          lcd.setCursor(2, 0);
+          printPaddedInt(lcdShownVoltage, 3);
+        } else {
+          lcd.setCursor(0, 0);
+          printVoltCurrRow();
+        }
+        prevV = lcdShownVoltage;
+        prevCurr10 = curr10;
+      }
+      if (powInt != prevPow) {
+        lcd.setCursor(2, 1);
+        printPaddedInt(powInt, 4);
+        prevPow = powInt;
+      }
+      if (minKey != prevMinKey) {
+        printTime24(11, 1);
+        prevMinKey = minKey;
+      }
     }
-
-    lcd.setCursor(0,1);
-    lcd.print(F("P:"));
-    printPaddedInt((int)Power_W, 4);
-
-    lcd.print(F("     "));
-    printTime24(11, 1);
   } else {
+    dirtyKey = 255;
     // Page 1: Motor Statuses & Mode Name
     byte activeMotors[3], inactiveMotors[3];
     byte activeCount = 0, inactiveCount = 0;
@@ -2946,7 +3044,7 @@ float readUltrasonic1WireIn(int trigPin, int echoPin) {
   digitalWrite(trigPin, LOW);
 
   pinMode(echoPin, INPUT);
-  long duration = pulseIn(echoPin, HIGH, 30000); // 30ms timeout
+  long duration = pulseIn(echoPin, HIGH, 15000); // 15ms timeout (>2.5m range)
   if (duration < 100 || duration == 0) return -1.0; // Timeout / <100us glitch guard
   float distCm = (duration * 0.0343f) / 2.0f;
   return distCm / 2.54f; // distance in inches
@@ -3106,32 +3204,24 @@ void reportOtaJobProgress(const String& jobId, const char* status, int pct, cons
   String endpoint = origin + "/api/ota/devices/" + String(activeDeviceId) + "/progress";
   HTTPClient http;
   http.setTimeout(2500);
+  JsonDocument doc;
+  doc["jobId"] = jobId;
+  doc["status"] = status;
+  doc["progressPct"] = pct;
+  if (errMsg.length() > 0) doc["errorMessage"] = errMsg;
+  if (fwVer.length() > 0) doc["firmwareVersion"] = fwVer;
+  String body;
+  serializeJson(doc, body);
   if (endpoint.startsWith("https://")) {
     WiFiClientSecure client;
     client.setInsecure();
     http.begin(client, endpoint);
     http.addHeader("Content-Type", "application/json");
-    JsonDocument doc;
-    doc["jobId"] = jobId;
-    doc["status"] = status;
-    doc["progressPct"] = pct;
-    if (errMsg.length() > 0) doc["errorMessage"] = errMsg;
-    if (fwVer.length() > 0) doc["firmwareVersion"] = fwVer;
-    String body;
-    serializeJson(doc, body);
     http.POST(body);
     http.end();
   } else {
     http.begin(endpoint);
     http.addHeader("Content-Type", "application/json");
-    JsonDocument doc;
-    doc["jobId"] = jobId;
-    doc["status"] = status;
-    doc["progressPct"] = pct;
-    if (errMsg.length() > 0) doc["errorMessage"] = errMsg;
-    if (fwVer.length() > 0) doc["firmwareVersion"] = fwVer;
-    String body;
-    serializeJson(doc, body);
     http.POST(body);
     http.end();
   }
@@ -3144,7 +3234,6 @@ bool performOtaBinaryUpdate(const String& binUrl, const String& targetVersion, c
                 binUrl.c_str());
 
   snprintf(lastOtaStatus, sizeof(lastOtaStatus), "DOWNLOADING %s", targetVersion.c_str());
-  // Safety: turn off all motor relays before flashing & rebooting
   semiActive = false;
   wlcPumpState = false;
   starterStage = 0;
@@ -3201,12 +3290,10 @@ bool checkAndApplyOta(const String& overrideUrl = "", bool force = false, const 
   srcUrl.trim();
   if (srcUrl.length() == 0) return false;
 
-  // Resolve backend-relative path like /api/ota/download/OTA-XXXX
   if (srcUrl.startsWith("/")) {
     srcUrl = getBackendOriginUrl() + srcUrl;
   }
 
-  // Direct .bin download URL?
   if (srcUrl.endsWith(".bin") || srcUrl.indexOf(".bin?") > 0 || srcUrl.indexOf("/api/ota/download/") > 0) {
     return performOtaBinaryUpdate(srcUrl, "", jobId);
   }
@@ -3275,7 +3362,6 @@ bool checkAndApplyOta(const String& overrideUrl = "", bool force = false, const 
   else if (doc["downloadUrl"].is<const char*>()) binUrl = doc["downloadUrl"].as<const char*>();
   else if (doc["url"].is<const char*>()) binUrl = doc["url"].as<const char*>();
   else if (doc["assets"].is<JsonArray>()) {
-    // GitHub Releases API (/repos/<owner>/<repo>/releases/latest)
     for (JsonObject asset : doc["assets"].as<JsonArray>()) {
       String aName = asset["name"] | "";
       String dlUrl = asset["browser_download_url"] | "";
@@ -3549,6 +3635,15 @@ void maintainStage7WifiPolicy() {
   }
 }
 
+SemaphoreHandle_t httpSyncSem = NULL;
+volatile bool httpSyncBusy = false;
+volatile bool httpRespReady = false;
+volatile int httpRespCode = 0;
+char httpReqUrl[160] = "";
+char httpReqPayload[1280] = "";
+char httpRespBody[4096] = "";
+void httpSyncWorkerTask(void* param);
+
 void setup() {
 #if defined(ESP8266) || defined(ESP32)
   EEPROM.begin(EEPROM_SIZE);
@@ -3653,6 +3748,11 @@ void setup() {
   loadCycleState();
   lastCycleSaveMillis = millis();
 
+  httpSyncSem = xSemaphoreCreateBinary();
+  if (httpSyncSem != NULL) {
+    xTaskCreatePinnedToCore(httpSyncWorkerTask, "httpSync", 6144, NULL, 1, NULL, 0);
+  }
+
   lastInteraction = millis();
   displayIdle();
 }
@@ -3660,6 +3760,7 @@ void setup() {
 // ========================= LOOP ========================
 
 unsigned long lastMotorOpsSyncMs = 0;
+unsigned long motorOpsSyncIntervalMs = 1000UL;
 uint32_t lastRemoteConfigVer = 0;
 bool remoteFlowSelected = false;
 
@@ -3790,21 +3891,51 @@ void sampleFlowTelemetry() {
   totalFlowLiters += (liveFlowLpm * (elMs / 60000.0f));
 }
 
-void syncMotorOpsBackend() {
-  if (WiFi.status() != WL_CONNECTED || strlen(activeBackendUrl) == 0) return;
-  HTTPClient http;
-  http.setTimeout(2200);
-  WiFiClientSecure secClient;
-  WiFiClient plainClient;
-  bool begun = false;
-  if (strncmp(activeBackendUrl, "https://", 8) == 0) {
-    secClient.setInsecure();
-    begun = http.begin(secClient, activeBackendUrl);
-  } else {
-    begun = http.begin(plainClient, activeBackendUrl);
+void httpSyncWorkerTask(void* param) {
+  (void)param;
+  for (;;) {
+    if (xSemaphoreTake(httpSyncSem, portMAX_DELAY) == pdTRUE) {
+      HTTPClient http;
+      http.setConnectTimeout(600);
+      http.setTimeout(1500);
+      WiFiClientSecure secClient;
+      WiFiClient plainClient;
+      bool begun = false;
+      if (strncmp(httpReqUrl, "https://", 8) == 0) {
+        secClient.setInsecure();
+        begun = http.begin(secClient, httpReqUrl);
+      } else {
+        begun = http.begin(plainClient, httpReqUrl);
+      }
+      if (begun) {
+        http.addHeader("Content-Type", "application/json");
+        int code = http.POST(String(httpReqPayload));
+        httpRespCode = code;
+        if (code == 200) {
+          String resp = http.getString();
+          size_t copyLen = (resp.length() < sizeof(httpRespBody) - 1) ? resp.length() : (sizeof(httpRespBody) - 1);
+          memcpy(httpRespBody, resp.c_str(), copyLen);
+          httpRespBody[copyLen] = '\0';
+        } else {
+          httpRespBody[0] = '\0';
+        }
+        http.end();
+      } else {
+        httpRespCode = -1;
+        httpRespBody[0] = '\0';
+      }
+      httpRespReady = true;
+    }
   }
-  if (!begun) return;
-  http.addHeader("Content-Type", "application/json");
+}
+
+void queueMotorOpsBackendSync() {
+  if (httpSyncBusy || httpRespReady || httpSyncSem == NULL) return;
+  if (WiFi.status() != WL_CONNECTED || strlen(activeBackendUrl) == 0) {
+    lastMotorOpsSyncMs = millis();
+    return;
+  }
+
   char l0[40], l1[40];
   auto escJson = [](const char* s, char* dst, size_t cap) {
     size_t j = 0;
@@ -3817,7 +3948,13 @@ void syncMotorOpsBackend() {
   escJson(lcd.getLine(0), l0, sizeof(l0));
   escJson(lcd.getLine(1), l1, sizeof(l1));
 
-  float curUltraIn = getUltrasonicDistance();
+  // Reuse recent ultrasonic reading; only sample if stale (>2s) and not in voltage burst
+  float curUltraIn = lastUltraDistanceIn;
+  if ((millis() - lastUltraPollAtMs >= 2000UL) && !vBurstActive) {
+    curUltraIn = getUltrasonicDistance();
+    lastUltraDistanceIn = curUltraIn;
+    lastUltraPollAtMs = millis();
+  }
   float curUltraCm = (curUltraIn > 0.0f) ? (curUltraIn * 2.54f) : 0.0f;
   int curUltraPct  = (curUltraIn <= 0.0f)
                          ? 0
@@ -3825,7 +3962,7 @@ void syncMotorOpsBackend() {
                                 ? calculateWaterLevelPercent(curUltraIn, currentSettings.ultraTankDepthIn, 0.0f)
                                 : calculateWaterLevelPercent(curUltraIn, currentSettings.ultraStartLevelIn, currentSettings.ultraEndLevelIn));
 
-  char payload[1280];
+  strlcpy(httpReqUrl, activeBackendUrl, sizeof(httpReqUrl));
   char otaUrlEsc[220];
   char otaStatusEsc[80];
   char wifiSsidEsc[80];
@@ -3836,8 +3973,8 @@ void syncMotorOpsBackend() {
   escJson(stage7ApSsid, apSsidEsc, sizeof(apSsidEsc));
 
   snprintf(
-    payload,
-    sizeof(payload),
+    httpReqPayload,
+    sizeof(httpReqPayload),
     "{\"systemId\":\"%s\",\"deviceId\":\"%s\",\"deviceName\":\"KVIP ESP32 (%s)\",\"apSsid\":\"%s\",\"boardType\":\"ESP32\","
     "\"firmwareVersion\":\"%s\",\"ipAddress\":\"%s\",\"wifiSsid\":\"%s\","
     "\"otaManifestUrl\":\"%s\",\"otaAutoEnabled\":%s,\"otaStatus\":\"%s\","
@@ -3878,7 +4015,18 @@ void syncMotorOpsBackend() {
     l0,
     l1
   );
-  int code = http.POST(String(payload));
+
+  lastMotorOpsSyncMs = millis();
+  httpSyncBusy = true;
+  xSemaphoreGive(httpSyncSem);
+}
+
+void processPendingHttpSyncResponse() {
+  if (!httpRespReady) return;
+  int code = httpRespCode;
+  motorOpsSyncIntervalMs = (code < 0) ? 5000UL : 1000UL;
+  lastMotorOpsSyncMs = millis();
+
   static int lastSyncCode = 0;
   if (code != lastSyncCode) {
     lastSyncCode = code;
@@ -3890,11 +4038,11 @@ void syncMotorOpsBackend() {
   String pendingOtaUrl = "";
   String pendingOtaJobId = "";
   if (code == 200) {
-    String resp = http.getString();
     JsonDocument respDoc;
-    if (deserializeJson(respDoc, resp) == DeserializationError::Ok) {
+    if (deserializeJson(respDoc, (const char*)httpRespBody) == DeserializationError::Ok) {
       bool updatedFromWeb = false;
       bool keepCurrentPage = false;
+      bool hasBanner = false;
       JsonObject bundle = respDoc["configBundle"];
       uint32_t remoteVer = bundle["configVersion"] | 0;
       JsonArray cmds = respDoc["pendingCommands"];
@@ -3914,7 +4062,8 @@ void syncMotorOpsBackend() {
           saveSettings();
           printLcdLine16(0, "EMERGENCY STOP!");
           printLcdLine16(1, "ALL MOTORS OFF");
-          delay(1200);
+          remoteBannerUntilMs = millis() + 1200UL;
+          hasBanner = true;
           updatedFromWeb = true;
         } else if (strcmp(kind, "OTA_CONFIG") == 0) {
           const char* mUrl = pl["otaManifestUrl"].is<const char*>() ? pl["otaManifestUrl"].as<const char*>() : nullptr;
@@ -3929,7 +4078,8 @@ void syncMotorOpsBackend() {
           }
           printLcdLine16(0, "OTA CONFIG SAVED");
           printLcdLine16(1, otaAutoEnabled ? "Auto GitHub: ON" : "Auto GitHub: OFF");
-          delay(900);
+          remoteBannerUntilMs = millis() + 900UL;
+          hasBanner = true;
           updatedFromWeb = true;
         } else if (strcmp(kind, "FORGET_WIFI") == 0) {
           pendingForgetWifi = true;
@@ -4003,7 +4153,8 @@ void syncMotorOpsBackend() {
             lastFlowHz = 0;
             printLcdLine16(0, "FLOW RESET OK");
             printLcdLine16(1, "0.00 L/m  0.0 L");
-            delay(800);
+            remoteBannerUntilMs = millis() + 800UL;
+            hasBanner = true;
             updatedFromWeb = true;
           } else if (strcmp(sAct, "syncRtc") == 0) {
             JsonObject subPl = pl["payload"];
@@ -4036,12 +4187,13 @@ void syncMotorOpsBackend() {
       if (remoteVer > 0) {
         lastRemoteConfigVer = remoteVer;
       }
-      if (updatedFromWeb) {
+      if (updatedFromWeb && !hasBanner) {
         triggerRemoteLcdFeedback(!keepCurrentPage);
       }
     }
   }
-  http.end();
+  httpRespReady = false;
+  httpSyncBusy = false;
   if (pendingForgetWifi) {
     forgetRouterWifiOnly(true);
     return;
@@ -4118,16 +4270,23 @@ void loop() {
     renderFactoryConfirmPrompt();
   }
 
-  // Real-time live screen refresh for IDLE_DISPLAY (every 500ms)
+  // Update fast non-blocking voltage acquisition first so LCD reflects changes immediately
+  updatePowerScreen();
+
+  // Periodic idle screen refresh (500ms) for clock/timers/alternate page (skipped mid-burst)
   static uint16_t lastIdleRefresh = 0;
-  if (menuState == IDLE_DISPLAY && (uint16_t)(now16 - lastIdleRefresh) >= 500U) {
+  if (!vBurstActive && menuState == IDLE_DISPLAY && (uint16_t)(now16 - lastIdleRefresh) >= 500U) {
     lastIdleRefresh = now16;
     renderIdleDisplay();
   }
 
-  updatePowerScreen();
   handleModes();
   maintainStage7WifiPolicy();
-  maintainStage7OtaPolicy();
-  if (millis() - lastMotorOpsSyncMs >= 1000UL) { lastMotorOpsSyncMs = millis(); syncMotorOpsBackend(); }
+  processPendingHttpSyncResponse();
+  if (!vBurstActive && !httpSyncBusy) {
+    maintainStage7OtaPolicy();
+  }
+  if (!vBurstActive && (millis() - lastMotorOpsSyncMs >= motorOpsSyncIntervalMs)) {
+    queueMotorOpsBackendSync();
+  }
 }
