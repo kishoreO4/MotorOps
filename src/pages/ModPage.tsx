@@ -209,8 +209,8 @@ export const ModPage: React.FC = () => {
       <div className="space-y-4">
         <PageHeader
           eyebrow="Admin Restricted"
-          title="Technician Settings"
-          subtitle="Protected mode switching, flow diagnostics, 16×2 LCD display, service monitor, ESP modules, and pin mapping."
+          title="Developer Options"
+          subtitle="ESP modules, GPIO pin mapping, firmware OTA, and server integration settings."
           right={
             <Badge tone="orange" dot>
               Locked
@@ -283,7 +283,7 @@ export const ModPage: React.FC = () => {
 
             <Button type="submit" variant="primary" className="w-full" disabled={unlocking}>
               <Unlock className="h-3.5 w-3.5" />
-              {unlocking ? 'Verifying Admin…' : 'Unlock Service Personnel'}
+              {unlocking ? 'Verifying Admin…' : 'Unlock Developer Options'}
             </Button>
           </form>
         </div>
@@ -297,7 +297,7 @@ export const ModPage: React.FC = () => {
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
         eyebrow="Admin Console"
-        title="Technician Settings"
+        title="Developer Options"
         subtitle="ESP modules, GPIO pin mapping, firmware OTA, and server integration settings."
         right={
           <div className="flex flex-wrap items-center gap-2">

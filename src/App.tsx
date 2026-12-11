@@ -33,10 +33,10 @@ const SectionGuard: React.FC<{
       <div className="mx-auto max-w-lg rounded-xl border border-[#F3C4C1] bg-white p-6 text-center shadow-xs">
         <Lock className="mx-auto h-8 w-8 text-[#C82820]" />
         <h2 className="mt-3 text-sm font-bold text-[#1E2B30]">
-          {title} Disabled by Service Personnel
+          {title} Disabled by Developer Options
         </h2>
         <p className="mt-1 text-xs text-[#66756F]">
-          This workspace section has been disabled in Service Personnel. Re-enable it there to restore access.
+          This workspace section has been disabled in Developer Options. Re-enable it there to restore access.
         </p>
       </div>
     );
@@ -77,11 +77,13 @@ const AppRoutes: React.FC = () => {
   const { currentUser, modUnlocked, lockMod } = useApp();
   const location = useLocation();
 
-  // Immediately lock Service Personnel synchronously before paint whenever navigating to any other route
+  // Immediately lock Developer Options synchronously before paint whenever navigating to any other route
   React.useLayoutEffect(() => {
-    const onServicePersonnelRoute =
-      location.pathname === '/mod' || location.pathname === '/service-personnel';
-    if (!onServicePersonnelRoute && modUnlocked) {
+    const onDeveloperRoute =
+      location.pathname === '/mod' ||
+      location.pathname === '/service-personnel' ||
+      location.pathname === '/developer-options';
+    if (!onDeveloperRoute && modUnlocked) {
       lockMod(true);
     }
   }, [location.pathname, modUnlocked, lockMod]);
@@ -197,7 +199,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/mod"
           element={
-            <AdminGuard title="Service Personnel">
+            <AdminGuard title="Developer Options">
               <ModPage />
             </AdminGuard>
           }
@@ -205,7 +207,15 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/service-personnel"
           element={
-            <AdminGuard title="Service Personnel">
+            <AdminGuard title="Developer Options">
+              <ModPage />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/developer-options"
+          element={
+            <AdminGuard title="Developer Options">
               <ModPage />
             </AdminGuard>
           }

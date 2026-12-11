@@ -3720,7 +3720,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateModDevicePins = useCallback(
     async (pairingCode: string, pinAssignments: PinAssignment[]) => {
-      if (!modToken) throw new Error('Unlock Service Personnel first.');
+      if (!modToken) throw new Error('Unlock Developer Options first.');
       try {
         const res = await apiRequest<{
           device: DiscoveredEspDevice;
@@ -3793,7 +3793,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pin?: string;
       }
     ) => {
-      if (!modToken && userTier !== 'Admin') throw new Error('Admin access or Service Personnel unlock required.');
+      if (!modToken && userTier !== 'Admin') throw new Error('Admin access or Developer Options unlock required.');
       try {
         const res = await apiRequest<{ ok: boolean; system: ScadaSystemSnapshot; item: CustomTankFlowItem }>(
           `/api/mod/systems/${encodeURIComponent(systemId)}/valves`,
@@ -3819,7 +3819,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const removeModTankValve = useCallback(
     async (systemId: string, valveId: string) => {
-      if (!modToken && userTier !== 'Admin') throw new Error('Admin access or Service Personnel unlock required.');
+      if (!modToken && userTier !== 'Admin') throw new Error('Admin access or Developer Options unlock required.');
       try {
         const res = await apiRequest<{ ok: boolean; system: ScadaSystemSnapshot }>(
           `/api/mod/systems/${encodeURIComponent(systemId)}/valves/${encodeURIComponent(valveId)}`,
@@ -3868,7 +3868,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     ) => {
       if (!modToken && userTier !== 'Admin') {
-        throw new Error('Admin access or Service Personnel unlock required.');
+        throw new Error('Admin access or Developer Options unlock required.');
       }
       if (modToken === 'offline-mod-token' || backendStatus !== 'connected') {
         let msg = `Applied ${input.action}`;

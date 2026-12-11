@@ -128,16 +128,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           icon: Settings,
           children: [
             { to: '/settings?tab=Profile', label: 'Profile', icon: User },
-            { to: '/settings?tab=General', label: 'General', icon: Sliders },
             { to: '/settings?tab=Appearance', label: 'Appearance', icon: Palette },
             { to: '/settings?tab=Equipment', label: 'Devices', icon: Wrench, adminOnly: true },
             { to: '/settings?tab=Sections', label: 'Disable Sections', icon: LayoutGrid, adminOnly: true },
             { to: '/settings?tab=Options', label: 'Hide Options', icon: Sliders, adminOnly: true },
             { to: '/settings?tab=Valves', label: 'Valves & Flow', icon: Droplets, adminOnly: true },
-            { to: '/settings?tab=Notifications', label: 'Notifications', icon: Bell },
+            { to: '/settings?tab=Notifications', label: 'Notification Settings', icon: Bell },
             {
               to: '/mod',
-              label: 'Service Personnel',
+              label: 'Developer Options',
               icon: ShieldAlert,
               iconClassName: 'text-[#D1602D]',
               adminOnly: true,

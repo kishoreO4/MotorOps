@@ -16,12 +16,10 @@ import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
-import { Select } from '../components/ui/Select';
 import { SettingsAdminPanels } from '../components/workspace/SettingsAdminPanels';
 
 type SettingsSection =
   | 'Profile'
-  | 'General'
   | 'Appearance'
   | 'Equipment'
   | 'Sections'
@@ -63,7 +61,6 @@ export const SettingsPage: React.FC = () => {
     updateUserProfile,
     settings,
     updateSettings,
-    facilities,
     backendStatus,
   } = useApp();
 
@@ -75,13 +72,12 @@ export const SettingsPage: React.FC = () => {
     adminOnly?: boolean;
   }> = [
     { id: 'Profile', label: 'Profile', icon: User },
-    { id: 'General', label: 'General', icon: Sliders },
     { id: 'Appearance', label: 'Appearance', icon: Palette },
     { id: 'Equipment', label: 'Devices', icon: Wrench, adminOnly: true },
     { id: 'Sections', label: 'Disable Sections', icon: LayoutGrid, adminOnly: true },
     { id: 'Options', label: 'Hide Options', icon: Sliders, adminOnly: true },
     { id: 'Valves', label: 'Valves & Flow', icon: Droplets, adminOnly: true },
-    { id: 'Notifications', label: 'Notifications', icon: Bell },
+    { id: 'Notifications', label: 'Notification Settings', icon: Bell },
   ];
   const visibleTabs = tabMeta.filter((t) => !t.adminOnly || userTier === 'Admin');
   const sections = visibleTabs.map((t) => t.id);
@@ -105,13 +101,11 @@ export const SettingsPage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [draftOverride, setDraftOverride] = useState<Partial<typeof settings> | null>(null);
-  const [telemetryOverride, setTelemetryOverride] = useState<string | null>(null);
   const [tankLowOverride, setTankLowOverride] = useState<string | null>(null);
   const [tankHighOverride, setTankHighOverride] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState('');
 
   const draft = draftOverride ? { ...settings, ...draftOverride } : settings;
-  const telemetryInput = telemetryOverride ?? String(settings.telemetryIntervalSec);
   const tankLowInput = tankLowOverride ?? String(settings.tankLowWarningPct);
   const tankHighInput = tankHighOverride ?? String(settings.tankHighWarningPct);
   const setDraft = (updater: (prev: typeof settings) => typeof settings) => {
@@ -161,7 +155,6 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     setSettingsError('');
-    const intervalSec = Math.min(60, Math.max(1, Math.round(Number(telemetryInput) || 2)));
     const lowPct = Math.round(Number(tankLowInput));
     const highPct = Math.round(Number(tankHighInput));
     if (!Number.isFinite(lowPct) || !Number.isFinite(highPct) || lowPct < 5 || highPct > 98 || lowPct >= highPct) {
@@ -170,24 +163,24 @@ export const SettingsPage: React.FC = () => {
     }
     updateSettings({
       ...draft,
-      telemetryIntervalSec: intervalSec,
       tankLowWarningPct: lowPct,
       tankHighWarningPct: highPct,
     });
     setDraftOverride(null);
-    setTelemetryOverride(null);
     setTankLowOverride(null);
     setTankHighOverride(null);
   };
 
+  const activeTabLabel = visibleTabs.find((t) => t.id === activeTab)?.label ?? activeTab;
+
   return (
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
-        eyebrow={`Preferences · ${activeTab}`}
+        eyebrow={`Preferences · ${activeTabLabel}`}
         title="Settings"
-        subtitle="Profile, workspace defaults, guardrails, and backend endpoint."
+        subtitle="Profile, appearance, device guardrails, and notification settings."
         infoTitle="Account & Persistence"
-        infoText="Expand Settings in the left navigation bar to switch between Profile, General, Appearance, Equipment, Notifications, and Integrations."
+        infoText="Expand Settings in the left navigation bar to switch between Profile, Appearance, Devices, and Notification Settings."
         right={
           <Badge tone={backendStatus === 'connected' ? 'green' : 'neutral'} dot>
             {backendStatus === 'connected' ? 'Synced' : 'Local'}
@@ -337,68 +330,6 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          {activeTab === 'General' && (
-            <div className="space-y-3.5">
-              <div className="gsv-section-head -mx-3.5 -mt-3.5 mb-3 rounded-t-[7px] px-4 py-2.5 sm:-mx-4 sm:-mt-4">
-                <h2 className="gsv-heading">General Workspace</h2>
-              </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-medium text-[#26343A]">
-                    Organization Name
-                  </label>
-                  <input
-                    type="text"
-                    value={draft.organizationName}
-                    onChange={(e) => {
-                      setDraft((d) => ({ ...d, organizationName: e.target.value }));
-                    }}
-                    className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#26343A]">
-                    Default Facility
-                  </label>
-                  <Select
-                    size="md"
-                    wrapperClassName="mt-1 w-full"
-                    value={draft.defaultFacilityId}
-                    onChange={(e) => {
-                      setDraft((d) => ({ ...d, defaultFacilityId: e.target.value }));
-                    }}
-                    className="font-normal"
-                  >
-                    {facilities.length === 0 ? (
-                      <option value="">No blocks configured yet</option>
-                    ) : (
-                      facilities.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))
-                    )}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#26343A]">
-                    Telemetry Refresh Interval (seconds)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={telemetryInput}
-                    onChange={(e) => {
-                      setTelemetryOverride(e.target.value);
-                    }}
-                    className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
           {activeTab === 'Appearance' && (
             <div className="space-y-3.5">
               <div className="gsv-section-head -mx-3.5 -mt-3.5 mb-3 rounded-t-[7px] px-4 py-2.5 sm:-mx-4 sm:-mt-4">
@@ -511,7 +442,7 @@ export const SettingsPage: React.FC = () => {
           {activeTab === 'Notifications' && (
             <div className="space-y-3">
               <div className="gsv-section-head -mx-3.5 -mt-3.5 mb-3 rounded-t-[7px] px-4 py-2.5 sm:-mx-4 sm:-mt-4">
-                <h2 className="gsv-heading">Notification Preferences</h2>
+                <h2 className="gsv-heading">Notification Settings</h2>
               </div>
               {[
                 {

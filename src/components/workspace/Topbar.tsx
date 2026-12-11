@@ -16,8 +16,9 @@ const ROUTE_TITLES: Record<string, string> = {
   '/alerts': 'Alerts & Warnings',
   '/reports': 'Reports',
   '/settings': 'Settings',
-  '/mod': 'Service Personnel',
-  '/service-personnel': 'Service Personnel',
+  '/mod': 'Developer Options',
+  '/service-personnel': 'Developer Options',
+  '/developer-options': 'Developer Options',
 };
 
 interface TopbarProps {

@@ -17,7 +17,7 @@ const PAGE_ENTRIES: Array<{ label: string; to: string; sectionKey?: AppSectionKe
   { label: 'Analytics — Water & Energy Efficiency', to: '/analytics', sectionKey: 'analytics', adminOnly: true },
   { label: 'Reports & Violation Notices', to: '/reports', sectionKey: 'reports' },
   { label: 'Settings', to: '/settings' },
-  { label: 'Service Personnel — Admin Control & Hardware Policy', to: '/mod', adminOnly: true },
+  { label: 'Developer Options — Admin Control & Hardware Policy', to: '/mod', adminOnly: true },
 ];
 
 export const CommandPalette: React.FC = () => {
