@@ -50,7 +50,8 @@ export type VcsRemoteCommandKind =
   | 'UPDATE_PROTECTION'
   | 'ALARM_ACTION'
   | 'OTA_CONFIG'
-  | 'OTA_UPDATE';
+  | 'OTA_UPDATE'
+  | 'REGISTER_USER';
 
 export interface VcsRemoteCommandPayload {
   id: string;
@@ -68,6 +69,8 @@ const DEFAULT_VCS_SITE_SLUG = 'motorops';
 const DEFAULT_VCS_COLLECTION_SLUG = 'motorops-data';
 const DEFAULT_VCS_RELAY_SLUG = 'esp-relay';
 const SNAPSHOT_KEY = 'workspace_snapshot';
+const AUTH_DIRECTORY_KEY = 'auth_directory';
+const ACCT_PREFIX = 'acct_';
 const COMMAND_PREFIX = 'cmd_';
 const HW_TEL_PREFIX = 'hw_tel_';
 const HW_CMD_PREFIX = 'hw_cmd_';
@@ -414,6 +417,27 @@ export class VcsCloudSyncService {
         await this.upsertCollectionRecord(records, key, JSON.stringify(userSnap));
       }
 
+      // Publish sanitized account directory (salted PBKDF2/scrypt verifiers only; never plaintext passwords)
+      const authAccounts = this.store
+        .listUsers()
+        .filter((u) => !u.passwordHash.startsWith('vcs-pending$'))
+        .map((u) => ({
+          id: u.id,
+          username: u.username,
+          operatorId: u.operatorId,
+          userTier: u.userTier,
+          role: u.role,
+          passwordHash: u.passwordHash,
+          facilityAccess: u.facilityAccess,
+          assignedSystemId: u.assignedSystemId,
+          assignedHouseId: u.assignedHouseId,
+        }));
+      await this.upsertCollectionRecord(
+        records,
+        AUTH_DIRECTORY_KEY,
+        JSON.stringify({ updatedAt: new Date().toISOString(), accounts: authAccounts })
+      );
+
       this.lastSyncedAtIso = new Date().toISOString();
       this.lastSyncAtMs = Date.now();
       this.lastSyncError = null;
@@ -683,6 +707,20 @@ export class VcsCloudSyncService {
         this.onHardwareCommand(targetSysId, cmdQueued);
         return true;
       }
+      case 'REGISTER_USER': {
+        const username = String(pl.username ?? cmd.ownerUsername ?? '').trim();
+        const passwordHash = String(pl.passwordHash ?? '').trim();
+        const displayName = typeof pl.displayName === 'string' ? pl.displayName.trim() : undefined;
+        const regTier: 'Admin' | 'User' =
+          pl.userTier === 'Admin' || cmd.userTier === 'Admin' ? 'Admin' : 'User';
+        const res = this.store.registerVcsSyncedUser({
+          username,
+          displayName,
+          userTier: regTier,
+          passwordHash,
+        });
+        return Boolean(res?.changed);
+      }
       case 'FORGET_WIFI': {
         const pairingCode = String(pl.pairingCode ?? '').trim();
         if (!pairingCode) return false;
@@ -770,6 +808,51 @@ export class VcsCloudSyncService {
       if (existingSnap && !this.snapshotRecordId) {
         this.snapshotRecordId = existingSnap.id;
         this.snapshotRecordIds[SNAPSHOT_KEY] = existingSnap.id;
+      }
+
+      // Ingest standalone browser-created accounts (`acct_*`) before remote commands
+      const acctRecords = records.filter((r) => r.recordKey?.startsWith(ACCT_PREFIX));
+      const existingAuthRec = records.find((r) => r.recordKey === AUTH_DIRECTORY_KEY);
+      let authDirHasAccount = new Set<string>();
+      if (existingAuthRec) {
+        try {
+          const parsedDir = JSON.parse(existingAuthRec.payloadJson) as {
+            accounts?: Array<{ username?: string; userTier?: string }>;
+          };
+          for (const a of parsedDir.accounts ?? []) {
+            if (a.username) {
+              authDirHasAccount.add(`${a.username.toLowerCase()}::${a.userTier ?? 'User'}`);
+            }
+          }
+        } catch {
+          // ignore malformed auth directory
+        }
+      }
+      for (const rec of acctRecords) {
+        try {
+          const acc = JSON.parse(rec.payloadJson) as {
+            username?: string;
+            displayName?: string;
+            operatorId?: string;
+            userTier?: 'Admin' | 'User';
+            passwordHash?: string;
+          };
+          if (acc.username && acc.passwordHash) {
+            const regRes = this.store.registerVcsSyncedUser({
+              username: acc.username,
+              displayName: acc.displayName ?? acc.operatorId,
+              userTier: acc.userTier,
+              passwordHash: acc.passwordHash,
+            });
+            if (regRes?.changed) processed += 1;
+            const keyTuple = `${acc.username.trim().toLowerCase()}::${acc.userTier === 'Admin' ? 'Admin' : 'User'}`;
+            if (authDirHasAccount.has(keyTuple)) {
+              await this.authFetch(`/api/v1/records/${rec.id}`, { method: 'DELETE' }).catch(() => null);
+            }
+          }
+        } catch {
+          // ignore malformed account record
+        }
       }
 
       const cmdRecords = records.filter((r) => r.recordKey?.startsWith(COMMAND_PREFIX));

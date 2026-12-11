@@ -178,7 +178,7 @@ export async function apiRequest<T>(
     const primaryBase = getApiBaseUrl();
     let res = await runFetch(primaryBase);
     if (
-      res.status === 404 &&
+      (res.status === 404 || res.status === 405) &&
       !hasSavedOrEnvApiBase() &&
       primaryBase !== LOCAL_BACKEND_CANDIDATE
     ) {

@@ -335,6 +335,7 @@ export function createMotorOpsServer(
   app.post('/api/auth/register', (req, res) => {
     const body = req.body as {
       username?: string;
+      displayName?: string;
       password?: string;
       userTier?: 'Admin' | 'User';
       assignedSystemId?: string;
@@ -346,6 +347,7 @@ export function createMotorOpsServer(
     }
     const result = store.registerUser({
       username: body.username,
+      displayName: body.displayName,
       password: body.password,
       userTier: body.userTier,
       assignedSystemId: body.assignedSystemId,

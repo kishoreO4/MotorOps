@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
 import { createMotorOpsServer } from './server.js';
+import { hashPassword, isValidPasswordHash, verifyPassword } from './services/authService.js';
 import { VcsCloudSyncService } from './services/vcsSyncService.js';
 import { parseNetshNetworks, WindowsWifiDriver, type WifiDriver } from './services/wifiService.js';
 import { calculateWaterLevelPercent, StateStore } from './store/stateStore.js';
@@ -2409,6 +2410,45 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       await vcsSync.pollRemoteCommands();
       assert.equal(relayRecords.some((r) => r.recordKey === `hw_cmd_${queuedCmd.id}`), false);
       assert.equal(relayRecords.some((r) => r.recordKey === `hw_ack_${queuedCmd.id}`), false);
+
+      // 3. Test VCS REGISTER_USER + auth_directory sync with salted PBKDF2 password hashes
+      const saltedHash = hashPassword('secret99');
+      assert.ok(saltedHash.startsWith('pbkdf2$v1$'));
+      assert.equal(isValidPasswordHash(saltedHash), true);
+      assert.equal(verifyPassword('secret99', saltedHash), true);
+      assert.equal(verifyPassword('wrongpass', saltedHash), false);
+
+      dataRecords.push({
+        id: 'rel-acct-cloud',
+        recordKey: 'acct_cloud_user_admin',
+        createdAt: new Date().toISOString(),
+        payloadJson: JSON.stringify({
+          username: 'cloud_user',
+          displayName: 'Cloud Teacher',
+          userTier: 'Admin',
+          passwordHash: saltedHash,
+        }),
+      });
+      await vcsSync.pollRemoteCommands();
+      await vcsSync.syncWorkspaceNow();
+
+      const authDirRec = dataRecords.find((r) => r.recordKey === 'auth_directory');
+      assert.ok(authDirRec);
+      const authDir = JSON.parse(authDirRec.payloadJson) as {
+        accounts: Array<{ username: string; operatorId: string; userTier: string; passwordHash: string }>;
+      };
+      const syncedCloudAcc = authDir.accounts.find((a) => a.username === 'cloud_user');
+      assert.ok(syncedCloudAcc);
+      assert.equal(syncedCloudAcc.operatorId, 'Cloud Teacher');
+      assert.equal(syncedCloudAcc.userTier, 'Admin');
+      assert.equal(syncedCloudAcc.passwordHash, saltedHash);
+
+      const cloudLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'cloud_user', password: 'secret99', userTier: 'Admin' }),
+      });
+      assert.equal(cloudLoginRes.status, 200);
     } finally {
       fs.rmSync(cfgPath, { force: true });
       await new Promise<void>((resolve, reject) => mockVcs.close((e) => (e ? reject(e) : resolve())));

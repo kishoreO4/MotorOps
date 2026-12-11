@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { hashPassword, verifyPassword } from '../services/authService.js';
+import { hashPassword, isValidPasswordHash, verifyPassword } from '../services/authService.js';
 import {
   inferAssignmentDirection,
   normalizeBoardPins,
@@ -538,7 +538,7 @@ export class StateStore {
       id: nextId('USR'),
       username: cleanUsername,
       operatorId: params.operatorId?.trim() || cleanUsername,
-      passwordHash: hashPassword(crypto.randomUUID()),
+      passwordHash: `vcs-pending$${crypto.randomUUID()}`,
       role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
       userTier: tier,
       facilityAccess: 'MotorOps Workspace',
@@ -550,9 +550,47 @@ export class StateStore {
     return record;
   }
 
+  public registerVcsSyncedUser(params: {
+    username: string;
+    displayName?: string;
+    userTier?: 'Admin' | 'User';
+    passwordHash: string;
+  }): { user: StoredUserRecord; changed: boolean } | null {
+    const cleanUsername = params.username.trim();
+    if (cleanUsername.length < 2 || !isValidPasswordHash(params.passwordHash)) {
+      return null;
+    }
+    const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
+    const existing = this.db.users.find(
+      (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userTier === tier
+    );
+    if (existing) {
+      if (existing.passwordHash.startsWith('vcs-pending$')) {
+        existing.passwordHash = params.passwordHash;
+        if (params.displayName?.trim()) {
+          existing.operatorId = params.displayName.trim().slice(0, 48);
+        }
+        this.persist();
+        return { user: existing, changed: true };
+      }
+      return { user: existing, changed: false };
+    }
+    const res = this.registerUser({
+      username: cleanUsername,
+      displayName: params.displayName,
+      password: '',
+      passwordHash: params.passwordHash,
+      userTier: tier,
+    });
+    if ('error' in res) return null;
+    return { user: res.user, changed: true };
+  }
+
   public registerUser(params: {
     username: string;
+    displayName?: string;
     password: string;
+    passwordHash?: string;
     userTier?: 'Admin' | 'User';
     assignedSystemId?: string;
     assignedHouseId?: string;
@@ -561,7 +599,8 @@ export class StateStore {
     if (cleanUsername.length < 2) {
       return { error: 'Name / username must be at least 2 characters.', status: 400 };
     }
-    if (params.password.length < 4) {
+    const hasPreHash = Boolean(params.passwordHash && isValidPasswordHash(params.passwordHash));
+    if (!hasPreHash && params.password.length < 4) {
       return { error: 'Password must be at least 4 characters.', status: 400 };
     }
     const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
@@ -576,12 +615,13 @@ export class StateStore {
       sys && params.assignedHouseId
         ? sys.destinationTank.floorUsers.find((h) => h.id === params.assignedHouseId)
         : undefined;
+    const cleanDisplay = params.displayName?.trim().slice(0, 48) || cleanUsername;
     const nowIso = new Date().toISOString();
     const record: StoredUserRecord = {
       id: nextId('USR'),
       username: cleanUsername,
-      operatorId: cleanUsername,
-      passwordHash: hashPassword(params.password),
+      operatorId: cleanDisplay,
+      passwordHash: hasPreHash ? params.passwordHash! : hashPassword(params.password),
       role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
       userTier: tier,
       facilityAccess: sys ? `${sys.blockCode} Block${house ? ` · ${house.userName}` : ''}` : 'MotorOps Workspace',

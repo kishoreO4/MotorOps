@@ -12,23 +12,40 @@ export interface JwtPayload {
   exp: number;
 }
 
+const PBKDF2_ITERATIONS = 100_000;
+
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `scrypt$v1$${salt}$${derived}`;
+  const derived = crypto.pbkdf2Sync(password, salt, PBKDF2_ITERATIONS, 32, 'sha256').toString('hex');
+  return `pbkdf2$v1$${salt}$${derived}`;
+}
+
+export function isValidPasswordHash(storedHash: string): boolean {
+  const parts = storedHash.split('$');
+  if (parts.length !== 4 || parts[1] !== 'v1') return false;
+  const [alg, , salt, hashHex] = parts;
+  if (!salt || !/^[a-f0-9]{16,64}$/i.test(salt) || !hashHex) return false;
+  if (alg === 'pbkdf2') return /^[a-f0-9]{64}$/i.test(hashHex);
+  if (alg === 'scrypt') return /^[a-f0-9]{128}$/i.test(hashHex);
+  return false;
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split('$');
-  if (parts.length !== 4 || parts[0] !== 'scrypt' || parts[1] !== 'v1') {
+  if (parts.length !== 4 || parts[1] !== 'v1') {
     return false;
   }
-  const [, , salt, expectedHex] = parts;
+  const [alg, , salt, expectedHex] = parts;
   if (!salt || !expectedHex) return false;
 
-  const actualBuf = crypto.scryptSync(password, salt, 64);
   const expectedBuf = Buffer.from(expectedHex, 'hex');
-  if (actualBuf.length !== expectedBuf.length) return false;
+  const actualBuf =
+    alg === 'pbkdf2'
+      ? crypto.pbkdf2Sync(password, salt, PBKDF2_ITERATIONS, 32, 'sha256')
+      : alg === 'scrypt'
+        ? crypto.scryptSync(password, salt, 64)
+        : null;
+  if (!actualBuf || actualBuf.length !== expectedBuf.length) return false;
   return crypto.timingSafeEqual(actualBuf, expectedBuf);
 }
 

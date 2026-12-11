@@ -12,6 +12,7 @@ import {
   INITIAL_VALVE_LOGS,
 } from '../data/demoData';
 import { ApiError, apiRequest, getWsUrl, setAuthToken } from '../services/apiClient';
+import { hashPasswordBrowser, verifyPasswordBrowser } from '../utils/passwordCrypto';
 import {
   nextSeqId,
   stepSimulatedSystemDetailed,
@@ -160,6 +161,140 @@ function loadStoredUser(): AuthUser | null {
   }
 }
 
+interface CachedAuthAccount {
+  id?: string;
+  username: string;
+  operatorId: string;
+  userTier: 'Admin' | 'User';
+  role: AuthUser['role'];
+  passwordHash: string;
+  facilityAccess?: string;
+  assignedSystemId?: string;
+  assignedHouseId?: string;
+}
+
+const OFFLINE_ACCOUNTS_V2_KEY = 'motorops_offline_accounts_v2';
+const LEGACY_OFFLINE_ACCOUNTS_KEY = 'motorops_offline_accounts';
+
+function toVcsAccountKey(username: string, userTier: 'Admin' | 'User'): string {
+  const clean =
+    username
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32) || 'user';
+  return `acct_${clean}_${userTier.toLowerCase()}`;
+}
+
+async function loadLocalCachedAccounts(): Promise<CachedAuthAccount[]> {
+  const list: CachedAuthAccount[] = [];
+  try {
+    const rawV2 = window.localStorage.getItem(OFFLINE_ACCOUNTS_V2_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item.username === 'string' && typeof item.passwordHash === 'string') {
+            list.push(item as CachedAuthAccount);
+          }
+        }
+      }
+    }
+    const rawLegacy = window.localStorage.getItem(LEGACY_OFFLINE_ACCOUNTS_KEY);
+    if (rawLegacy) {
+      const legacy = JSON.parse(rawLegacy) as Array<{
+        username?: string;
+        password?: string;
+        userTier?: 'Admin' | 'User';
+      }>;
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        for (const item of legacy) {
+          if (!item?.username || !item?.password) continue;
+          const tier: 'Admin' | 'User' = item.userTier === 'Admin' ? 'Admin' : 'User';
+          const exists = list.some(
+            (a) => a.username.toLowerCase() === item.username!.trim().toLowerCase() && a.userTier === tier
+          );
+          if (!exists) {
+            list.push({
+              username: item.username.trim(),
+              operatorId: item.username.trim(),
+              userTier: tier,
+              role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
+              passwordHash: await hashPasswordBrowser(item.password),
+            });
+          }
+        }
+        window.localStorage.setItem(OFFLINE_ACCOUNTS_V2_KEY, JSON.stringify(list));
+      }
+      window.localStorage.removeItem(LEGACY_OFFLINE_ACCOUNTS_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return list;
+}
+
+function saveLocalCachedAccount(account: CachedAuthAccount): void {
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_ACCOUNTS_V2_KEY);
+    const existing = raw ? (JSON.parse(raw) as CachedAuthAccount[]) : [];
+    const list = Array.isArray(existing) ? existing : [];
+    const idx = list.findIndex(
+      (a) =>
+        a.username.toLowerCase() === account.username.toLowerCase() &&
+        a.userTier === account.userTier
+    );
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...account };
+    } else {
+      list.push(account);
+    }
+    window.localStorage.setItem(OFFLINE_ACCOUNTS_V2_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function fetchVcsAccounts(vcsUrl: string): Promise<CachedAuthAccount[]> {
+  try {
+    const res = await fetch(vcsUrl, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      data?: Array<{ recordKey?: string | null; payloadJson?: string }>;
+    };
+    const records = Array.isArray(json.data) ? json.data : [];
+    const byKey = new Map<string, CachedAuthAccount>();
+
+    const dirRec = records.find((r) => r.recordKey === 'auth_directory');
+    if (dirRec?.payloadJson) {
+      const parsed = JSON.parse(dirRec.payloadJson) as { accounts?: CachedAuthAccount[] };
+      for (const acc of parsed.accounts ?? []) {
+        if (acc?.username && acc?.passwordHash) {
+          byKey.set(`${acc.username.toLowerCase()}::${acc.userTier}`, acc);
+        }
+      }
+    }
+
+    for (const rec of records) {
+      if (!rec.recordKey?.startsWith('acct_') || !rec.payloadJson) continue;
+      try {
+        const acc = JSON.parse(rec.payloadJson) as CachedAuthAccount;
+        if (acc?.username && acc?.passwordHash) {
+          const k = `${acc.username.toLowerCase()}::${acc.userTier === 'Admin' ? 'Admin' : 'User'}`;
+          if (!byKey.has(k)) byKey.set(k, acc);
+        }
+      } catch {
+        // ignore malformed account record
+      }
+    }
+
+    return Array.from(byKey.values());
+  } catch {
+    return [];
+  }
+}
+
 function buildInitialBlockTrends(): Record<string, TelemetryTrendPoint[]> {
   return {};
 }
@@ -219,13 +354,19 @@ export type VcsRemoteCommandKind =
   | 'UPDATE_PROTECTION'
   | 'ALARM_ACTION'
   | 'OTA_CONFIG'
-  | 'OTA_UPDATE';
+  | 'OTA_UPDATE'
+  | 'REGISTER_USER';
 
 interface AppContextValue {
   currentUser: AuthUser | null;
   userTier: 'Admin' | 'User';
   signInWithCredentials: (username: string, password: string, userTier?: 'Admin' | 'User') => Promise<void>;
-  registerAccount: (username: string, password: string, userTier: 'Admin' | 'User') => Promise<void>;
+  registerAccount: (
+    username: string,
+    password: string,
+    userTier: 'Admin' | 'User',
+    displayName?: string
+  ) => Promise<void>;
   updateUserProfile: (patch: { displayName?: string; username?: string; avatarUrl?: string | null }) => Promise<AuthUser>;
   logout: () => void;
 
@@ -996,6 +1137,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...res.user,
           userTier: resolveUserTier(res.user),
         };
+        const passHash = await hashPasswordBrowser(password);
+        saveLocalCachedAccount({
+          id: normalized.id,
+          username: normalized.username,
+          operatorId: normalized.operatorId,
+          userTier: normalized.userTier === 'Admin' ? 'Admin' : 'User',
+          role: normalized.role,
+          passwordHash: passHash,
+          facilityAccess: normalized.facilityAccess,
+          assignedSystemId: normalized.assignedSystemId,
+          assignedHouseId: normalized.assignedHouseId,
+        });
         setCurrentUser(normalized);
         saveLastUser(normalized);
         try {
@@ -1009,67 +1162,145 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           variant: 'success',
         });
       } catch (err) {
-        if (err instanceof ApiError && err.status !== 404) throw err;
+        if (err instanceof ApiError && [400, 401, 403, 409].includes(err.status)) {
+          throw err;
+        }
         const clean = username.trim();
         const lower = clean.toLowerCase();
-        let offlineTier: 'Admin' | 'User' | null = null;
-        let displayOp = clean;
-        if (clean === '12345678' && password === '87654321') {
-          offlineTier = userTier === 'Admin' ? 'Admin' : 'User';
-          displayOp = offlineTier === 'Admin' ? 'Complex Manager' : 'Resident User';
-        } else {
-          try {
-            const rawLocal = window.localStorage.getItem('motorops_offline_accounts');
-            const parsed = rawLocal
-              ? (JSON.parse(rawLocal) as Array<{ username: string; password: string; userTier: 'Admin' | 'User' }>)
-              : [];
-            const found = parsed.find(
-              (a) =>
-                a.username.toLowerCase() === lower &&
-                a.password === password &&
-                (!userTier || a.userTier === userTier)
-            );
-            if (found) offlineTier = found.userTier;
-          } catch {
-            // ignore
+        const requestedTier: 'Admin' | 'User' | undefined =
+          userTier === 'Admin' || userTier === 'User' ? userTier : undefined;
+
+        const [vcsAccounts, localAccounts] = await Promise.all([
+          fetchVcsAccounts(vcsDataUrl),
+          loadLocalCachedAccounts(),
+        ]);
+
+        const mergedPool = [...vcsAccounts];
+        for (const loc of localAccounts) {
+          if (
+            !mergedPool.some(
+              (a) => a.username.toLowerCase() === loc.username.toLowerCase() && a.userTier === loc.userTier
+            )
+          ) {
+            mergedPool.push(loc);
           }
         }
-        if (!offlineTier) {
-          throw new Error('Backend offline: use 12345678 / 87654321 (or create a local account).');
+
+        const tierMatches = mergedPool.filter((a) => {
+          const nameOk =
+            a.username.toLowerCase() === lower || a.operatorId.toLowerCase() === lower;
+          if (!nameOk) return false;
+          return requestedTier ? a.userTier === requestedTier : true;
+        });
+
+        let matchedAcc: CachedAuthAccount | null = null;
+        for (const candidate of tierMatches) {
+          if (
+            candidate.passwordHash.startsWith('pbkdf2$v1$') &&
+            (await verifyPasswordBrowser(password, candidate.passwordHash))
+          ) {
+            matchedAcc = candidate;
+            break;
+          }
         }
-        const offlineUser: AuthUser = {
-          username: clean,
-          operatorId: displayOp,
-          role: offlineTier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
-          userTier: offlineTier,
-          facilityAccess: 'Apartment Complex · Offline Mode',
+
+        if (!matchedAcc && clean === '12345678' && password === '87654321') {
+          const fallbackTier = requestedTier === 'Admin' ? 'Admin' : 'User';
+          matchedAcc = {
+            id: fallbackTier === 'Admin' ? 'USR-2' : 'USR-1',
+            username: '12345678',
+            operatorId: fallbackTier === 'Admin' ? 'Complex Manager' : 'Resident User',
+            userTier: fallbackTier,
+            role: fallbackTier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
+            passwordHash: '',
+            facilityAccess: 'GSV Electrical Enterprises',
+          };
+        }
+
+        if (!matchedAcc) {
+          if (requestedTier) {
+            const otherTier: 'Admin' | 'User' = requestedTier === 'Admin' ? 'User' : 'Admin';
+            const otherMatches = mergedPool.filter(
+              (a) =>
+                (a.username.toLowerCase() === lower || a.operatorId.toLowerCase() === lower) &&
+                a.userTier === otherTier
+            );
+            for (const cand of otherMatches) {
+              if (
+                cand.passwordHash.startsWith('pbkdf2$v1$') &&
+                (await verifyPasswordBrowser(password, cand.passwordHash))
+              ) {
+                throw new Error(
+                  `This account is registered as "${otherTier === 'Admin' ? 'Admin / Manager' : 'Normal User'}". Switch Account Role above and sign in again.`
+                );
+              }
+            }
+          }
+          if (tierMatches.length > 0) {
+            throw new Error('Invalid User ID or password.');
+          }
+          throw new Error('Account not found. Check your User ID or switch to Create Account.');
+        }
+
+        if (matchedAcc.passwordHash) {
+          saveLocalCachedAccount(matchedAcc);
+        }
+
+        const cloudUser: AuthUser = {
+          id: matchedAcc.id,
+          username: matchedAcc.username,
+          operatorId: matchedAcc.operatorId,
+          role: matchedAcc.role,
+          userTier: matchedAcc.userTier,
+          facilityAccess: matchedAcc.facilityAccess ?? 'MotorOps Cloud Workspace',
+          assignedSystemId: matchedAcc.assignedSystemId,
+          assignedHouseId: matchedAcc.assignedHouseId,
         };
         setBackendStatus('offline');
-        setScadaSystems(loadUserLocalScadaCache(offlineUser));
+        setScadaSystems(loadUserLocalScadaCache(cloudUser));
         setDiscoveredEsps([]);
-        setCurrentUser(offlineUser);
-        saveLastUser(offlineUser);
+        setCurrentUser(cloudUser);
+        saveLastUser(cloudUser);
         try {
-          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(offlineUser));
+          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(cloudUser));
         } catch {
-          // ignore
+          // ignore storage errors
         }
         pushToast({
-          title: `Signed in Offline (${offlineUser.operatorId})`,
-          description: 'Backend unreachable; running offline with local state (no live hardware).',
-          variant: 'warning',
+          title: `Signed in (${cloudUser.operatorId})`,
+          description: `${cloudUser.userTier} Access · Cloud Workspace Synced`,
+          variant: 'success',
         });
       }
     },
-    [pushToast]
+    [pushToast, vcsDataUrl]
   );
 
   const registerAccount = useCallback(
-    async (username: string, password: string, tier: 'Admin' | 'User') => {
+    async (
+      username: string,
+      password: string,
+      tier: 'Admin' | 'User',
+      displayName?: string
+    ) => {
+      const clean = username.trim();
+      const cleanDisplay = displayName?.trim() || clean;
+      if (clean.length < 2) {
+        throw new Error('User ID must be at least 2 characters.');
+      }
+      if (password.length < 4) {
+        throw new Error('Password must be at least 4 characters.');
+      }
+
       try {
         const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/register', {
           method: 'POST',
-          body: JSON.stringify({ username, password, userTier: tier }),
+          body: JSON.stringify({
+            username: clean,
+            displayName: cleanDisplay,
+            password,
+            userTier: tier,
+          }),
         });
         setAuthToken(res.token);
         setModToken(null);
@@ -1077,6 +1308,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...res.user,
           userTier: resolveUserTier(res.user),
         };
+        const passHash = await hashPasswordBrowser(password);
+        saveLocalCachedAccount({
+          id: normalized.id,
+          username: normalized.username,
+          operatorId: normalized.operatorId,
+          userTier: tier,
+          role: normalized.role,
+          passwordHash: passHash,
+          facilityAccess: normalized.facilityAccess,
+        });
         setCurrentUser(normalized);
         saveLastUser(normalized);
         try {
@@ -1086,32 +1327,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         pushToast({
           title: `Account Created (${normalized.operatorId})`,
-          description: `${normalized.userTier} Access · Saved to Backend`,
+          description: `${normalized.userTier} Access · Saved to Server & Cloud`,
           variant: 'success',
         });
       } catch (err) {
-        if (err instanceof ApiError && err.status !== 404) throw err;
+        if (err instanceof ApiError && [400, 401, 403, 409].includes(err.status)) {
+          throw err;
+        }
 
-        const clean = username.trim();
-        if (clean.length < 2 || password.length < 4) {
-          throw new Error('Name (min 2 chars) and password (min 4 chars) are required.');
+        const [vcsAccounts, localAccounts] = await Promise.all([
+          fetchVcsAccounts(vcsDataUrl),
+          loadLocalCachedAccounts(),
+        ]);
+        const duplicateInVcs = vcsAccounts.some(
+          (a) => a.username.toLowerCase() === clean.toLowerCase() && a.userTier === tier
+        );
+        const duplicateLocal = localAccounts.some(
+          (a) => a.username.toLowerCase() === clean.toLowerCase() && a.userTier === tier
+        );
+        if (duplicateInVcs || duplicateLocal) {
+          throw new Error(`Account "${clean}" already exists. Sign in instead.`);
         }
-        try {
-          const rawLocal = window.localStorage.getItem('motorops_offline_accounts');
-          const list = rawLocal
-            ? (JSON.parse(rawLocal) as Array<{ username: string; password: string; userTier: 'Admin' | 'User' }>)
-            : [];
-          list.push({ username: clean, password, userTier: tier });
-          window.localStorage.setItem('motorops_offline_accounts', JSON.stringify(list));
-        } catch {
-          // ignore
-        }
-        const offlineUser: AuthUser = {
+
+        const passHash = await hashPasswordBrowser(password);
+        const newAcct: CachedAuthAccount = {
           username: clean,
-          operatorId: clean,
-          role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
+          operatorId: cleanDisplay,
           userTier: tier,
-          facilityAccess: 'Apartment Complex · Offline Mode',
+          role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
+          passwordHash: passHash,
+          facilityAccess: 'MotorOps Cloud Workspace',
+        };
+        saveLocalCachedAccount(newAcct);
+
+        let cloudSaved = false;
+        try {
+          const acctKey = toVcsAccountKey(clean, tier);
+          const acctRes = await fetch(vcsDataUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ recordKey: acctKey, payloadJson: JSON.stringify(newAcct) }),
+          });
+          const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const cmdBody = {
+            id: cmdId,
+            kind: 'REGISTER_USER' as VcsRemoteCommandKind,
+            payload: {
+              username: clean,
+              displayName: cleanDisplay,
+              userTier: tier,
+              passwordHash: passHash,
+            },
+            ownerUsername: clean,
+            operatorId: cleanDisplay,
+            userTier: tier,
+            createdAt: new Date().toISOString(),
+          };
+          const cmdRes = await fetch(vcsDataUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ recordKey: cmdId, payloadJson: JSON.stringify(cmdBody) }),
+          });
+          cloudSaved = acctRes.ok || cmdRes.ok;
+        } catch {
+          cloudSaved = false;
+        }
+
+        const cloudUser: AuthUser = {
+          username: clean,
+          operatorId: cleanDisplay,
+          role: newAcct.role,
+          userTier: tier,
+          facilityAccess: 'MotorOps Cloud Workspace',
         };
         setBackendStatus('offline');
         setScadaSystems({});
@@ -1121,21 +1408,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setValveLogs([]);
         setReports([]);
         setActivities([]);
-        setCurrentUser(offlineUser);
-        saveLastUser(offlineUser);
+        setCurrentUser(cloudUser);
+        saveLastUser(cloudUser);
         try {
-          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(offlineUser));
+          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(cloudUser));
         } catch {
-          // ignore
+          // ignore storage errors
         }
         pushToast({
-          title: `Offline Account Created (${offlineUser.operatorId})`,
-          description: 'Backend unreachable; running standalone mode.',
-          variant: 'warning',
+          title: `Account Created (${cloudUser.operatorId})`,
+          description: cloudSaved
+            ? `${tier} account & password saved to VCS Cloud.`
+            : `${tier} account saved locally in this browser.`,
+          variant: cloudSaved ? 'success' : 'warning',
         });
       }
     },
-    [pushToast]
+    [pushToast, vcsDataUrl]
   );
 
   const setValveState = useCallback(
