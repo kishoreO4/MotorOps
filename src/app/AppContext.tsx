@@ -3608,7 +3608,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const loadModState = useCallback(async () => {
-    if (!modToken) throw new Error('Mod is locked.');
+    if (!modToken) throw new Error('Developer Options is locked.');
+    if (modToken === 'offline-mod-token') {
+      return { modConfig, discoveredEsps };
+    }
     try {
       const res = await apiRequest<{ modConfig: ModConfig; discoveredEsps: DiscoveredEspDevice[] }>(
         '/api/mod/state',
@@ -3620,7 +3623,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       return handleModApiError(err);
     }
-  }, [handleModApiError, modToken]);
+  }, [discoveredEsps, handleModApiError, modConfig, modToken]);
 
   const updateModConfig = useCallback(
     async (patch: {

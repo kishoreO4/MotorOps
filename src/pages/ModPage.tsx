@@ -24,9 +24,121 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
 import { EspPlcIoAssignmentPanel } from '../components/workspace/EspPlcIoAssignmentPanel';
 import { OtaFirmwarePanel } from '../components/workspace/OtaFirmwarePanel';
-import type { ModEspModuleSettings } from '../types/domain';
+import type { DiscoveredEspDevice, ModEspModuleSettings } from '../types/domain';
 
 type ModTab = 'esp' | 'pins' | 'ota' | 'integrations';
+
+function formatDeviceTimestamp(iso?: string): string {
+  if (!iso) return 'Not reported yet';
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return iso;
+  return new Date(parsed).toLocaleString();
+}
+
+const EspAdminDetailsGrid: React.FC<{
+  serialId?: string;
+  pairingCode?: string;
+  macAddress?: string;
+  firmwareVersion?: string;
+  boardType?: string;
+  ipAddress?: string;
+  device?: DiscoveredEspDevice;
+  eepromVersion?: number;
+}> = ({
+  serialId,
+  pairingCode,
+  macAddress,
+  firmwareVersion,
+  boardType,
+  ipAddress,
+  device,
+  eepromVersion,
+}) => {
+  const effectiveMac = macAddress || device?.macAddress || 'Pending LAN /info read';
+  const effectiveVer = firmwareVersion || device?.firmwareVersion || 'Unknown';
+  const effectiveSerial = serialId || device?.deviceId || pairingCode || '—';
+  const effectivePairing = pairingCode || device?.pairingCode || '—';
+  const effectiveIp = ipAddress || device?.ipAddress || '—';
+
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: 'MAC Address', value: effectiveMac, mono: true },
+    { label: 'Serial / Device ID', value: effectiveSerial, mono: true },
+    { label: 'Pairing Code', value: effectivePairing, mono: true },
+    {
+      label: 'Firmware Version',
+      value: effectiveVer.startsWith('v') ? effectiveVer : `v${effectiveVer}`,
+      mono: true,
+    },
+    {
+      label: 'Board & Host',
+      value: [boardType || device?.boardType || 'ESP32', device?.mdnsHost].filter(Boolean).join(' · '),
+      mono: true,
+    },
+    {
+      label: 'IP & Mode',
+      value: [effectiveIp, device?.connectionMode ? `${device.connectionMode} Mode` : undefined]
+        .filter(Boolean)
+        .join(' · '),
+      mono: true,
+    },
+    {
+      label: 'Wi-Fi / AP SSID',
+      value:
+        [device?.wifiSsid ? `Router: ${device.wifiSsid}` : undefined, device?.apSsid ? `AP: ${device.apSsid}` : undefined]
+          .filter(Boolean)
+          .join(' · ') || '—',
+    },
+    {
+      label: 'Signal & GPIO',
+      value: [
+        typeof device?.rssiDbm === 'number' ? `${device.rssiDbm} dBm` : 'RSSI n/a',
+        device?.supportsGpioIo ? `GPIO v${device.gpioProtocolVersion ?? 1}` : 'Fixed Pin Profile',
+      ].join(' · '),
+      mono: true,
+    },
+    {
+      label: 'OTA & Update Channel',
+      value: [
+        device?.otaStatus || 'IDLE',
+        typeof device?.otaAutoEnabled === 'boolean'
+          ? device.otaAutoEnabled
+            ? 'Auto-OTA ON'
+            : 'Auto-OTA OFF'
+          : undefined,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    },
+    {
+      label: 'Remote & EEPROM Sync',
+      value: [
+        device?.remoteControllable ? 'Remote Ready' : 'Standby',
+        eepromVersion ? `EEPROM v${eepromVersion}` : undefined,
+        device?.lastTelemetryAt || device?.lastSeenAt
+          ? `Last: ${formatDeviceTimestamp(device.lastTelemetryAt ?? device.lastSeenAt)}`
+          : undefined,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    },
+  ];
+
+  return (
+    <dl className="mt-2.5 grid grid-cols-1 gap-x-4 gap-y-1.5 rounded-md border border-[#E5EDE2] bg-white px-3 py-2.5 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
+      {rows.map((row) => (
+        <div key={row.label} className="flex items-baseline justify-between gap-2 border-b border-[#F2F6F0] pb-1 last:border-b-0 sm:border-b-0 sm:pb-0">
+          <dt className="shrink-0 font-medium text-[#74817B]">{row.label}</dt>
+          <dd
+            title={row.value}
+            className={`truncate text-right text-[#1E2B30] ${row.mono ? 'font-mono' : ''}`}
+          >
+            {row.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+};
 
 export const ModPage: React.FC = () => {
   const {
@@ -501,6 +613,12 @@ export const ModPage: React.FC = () => {
               <div className="space-y-3">
                 {espModulesList.map((mod) => {
                   const linkedBlock = mod.systemId ? scadaSystems[mod.systemId] : undefined;
+                  const linkedDiscovered = discoveredEsps.find(
+                    (d) =>
+                      d.pairingCode.toUpperCase() === mod.moduleId.toUpperCase() ||
+                      d.deviceId.toUpperCase() === mod.moduleId.toUpperCase() ||
+                      (mod.systemId && d.pairedSystemId === mod.systemId)
+                  );
                   return (
                     <div
                       key={mod.moduleId}
@@ -523,9 +641,9 @@ export const ModPage: React.FC = () => {
                           {linkedBlock && (
                             <Badge tone="green">Block: {linkedBlock.blockCode}</Badge>
                           )}
-                          {mod.ipAddress && (
+                          {(mod.ipAddress || linkedDiscovered?.ipAddress) && (
                             <span className="font-mono text-[11px] text-[#55625C]">
-                              {mod.ipAddress}
+                              {mod.ipAddress ?? linkedDiscovered?.ipAddress}
                             </span>
                           )}
                         </div>
@@ -612,6 +730,17 @@ export const ModPage: React.FC = () => {
                         </div>
                       </div>
 
+                      <EspAdminDetailsGrid
+                        serialId={linkedDiscovered?.deviceId ?? mod.moduleId}
+                        pairingCode={linkedDiscovered?.pairingCode ?? mod.moduleId}
+                        macAddress={mod.macAddress ?? linkedDiscovered?.macAddress}
+                        firmwareVersion={linkedDiscovered?.firmwareVersion}
+                        boardType={mod.boardType}
+                        ipAddress={mod.ipAddress ?? linkedDiscovered?.ipAddress}
+                        device={linkedDiscovered}
+                        eepromVersion={linkedBlock?.eepromSync?.configVersion}
+                      />
+
                       {/* Sub-module Hardware Feature Flags */}
                       <div className="mt-3 flex flex-wrap gap-2 border-t border-[#E6ECE5] pt-2.5">
                         {(
@@ -651,41 +780,60 @@ export const ModPage: React.FC = () => {
                   .map((dev) => (
                     <div
                       key={dev.pairingCode}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DCE5DA] bg-white p-3 text-xs"
+                      className="rounded-lg border border-[#DCE5DA] bg-white p-3 text-xs"
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-bold text-[#1E2B30]">
-                          {dev.pairingCode}
-                        </span>
-                        <span className="text-[#55625C]">{dev.deviceId}</span>
-                        {dev.ipAddress && (
-                          <span className="font-mono text-[11px] text-[#74817B]">
-                            {dev.ipAddress}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[#1E2B30]">
+                            {dev.pairingCode}
                           </span>
-                        )}
+                          <span className="font-semibold text-[#1E2B30]">
+                            {dev.deviceName || dev.deviceId}
+                          </span>
+                          <Badge tone={dev.remoteControllable ? 'green' : 'neutral'} dot>
+                            {dev.remoteControllable ? 'Remote Ready' : 'Discovered'}
+                          </Badge>
+                          {dev.firmwareVersion && (
+                            <Badge tone="neutral">v{dev.firmwareVersion.replace(/^v/i, '')}</Badge>
+                          )}
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={busyKey === `add:${dev.pairingCode}`}
+                          onClick={() =>
+                            void runModAction(`add:${dev.pairingCode}`, () =>
+                              upsertModEspModule({
+                                moduleId: dev.pairingCode,
+                                name: dev.deviceName || dev.deviceId,
+                                boardType: 'ESP32',
+                                enabled: true,
+                                systemId: dev.pairedSystemId ?? blocks[0]?.systemId,
+                                ipAddress: dev.ipAddress,
+                                macAddress: dev.macAddress,
+                                pinAssignments: dev.pinAssignments,
+                              })
+                            )
+                          }
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Register in Developer Options
+                        </Button>
                       </div>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={busyKey === `add:${dev.pairingCode}`}
-                        onClick={() =>
-                          void runModAction(`add:${dev.pairingCode}`, () =>
-                            upsertModEspModule({
-                              moduleId: dev.pairingCode,
-                              name: dev.deviceId,
-                              boardType: 'ESP32',
-                              enabled: true,
-                              systemId: dev.pairedSystemId ?? blocks[0]?.systemId,
-                              ipAddress: dev.ipAddress,
-                              macAddress: dev.macAddress,
-                              pinAssignments: dev.pinAssignments,
-                            })
-                          )
+                      <EspAdminDetailsGrid
+                        serialId={dev.deviceId}
+                        pairingCode={dev.pairingCode}
+                        macAddress={dev.macAddress}
+                        firmwareVersion={dev.firmwareVersion}
+                        boardType={dev.boardType}
+                        ipAddress={dev.ipAddress}
+                        device={dev}
+                        eepromVersion={
+                          dev.pairedSystemId
+                            ? scadaSystems[dev.pairedSystemId]?.eepromSync?.configVersion
+                            : undefined
                         }
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Manage in Mod
-                      </Button>
+                      />
                     </div>
                   ))}
               </div>

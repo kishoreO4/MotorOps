@@ -2934,6 +2934,9 @@ export class StateStore {
         deviceId: pkt.deviceId,
         deviceName: pkt.deviceName,
         apSsid: pkt.apSsid,
+        macAddress: pkt.macAddress,
+        mdnsHost: pkt.mdnsHost,
+        rssiDbm: pkt.rssiDbm,
         boardType: pkt.boardType,
         firmwareVersion: pkt.firmwareVersion,
         ipAddress: pkt.ipAddress,
@@ -2971,6 +2974,9 @@ export class StateStore {
       linkedDevice.lastTelemetryAt = nowIso;
       if (pkt.deviceName) linkedDevice.deviceName = pkt.deviceName;
       if (pkt.apSsid) linkedDevice.apSsid = pkt.apSsid;
+      if (pkt.macAddress) linkedDevice.macAddress = pkt.macAddress;
+      if (pkt.mdnsHost) linkedDevice.mdnsHost = pkt.mdnsHost;
+      if (typeof pkt.rssiDbm === 'number') linkedDevice.rssiDbm = pkt.rssiDbm;
       if (pkt.boardType) linkedDevice.boardType = pkt.boardType;
       if (pkt.firmwareVersion) linkedDevice.firmwareVersion = pkt.firmwareVersion;
       if (pkt.ipAddress) linkedDevice.ipAddress = pkt.ipAddress;

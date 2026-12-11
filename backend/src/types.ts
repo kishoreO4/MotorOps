@@ -545,6 +545,9 @@ export interface HardwareTelemetryPacket {
   deviceId: string;
   deviceName?: string;
   apSsid?: string;
+  macAddress?: string;
+  mdnsHost?: string;
+  rssiDbm?: number;
   boardType?: string;
   firmwareVersion?: string;
   ipAddress?: string;
