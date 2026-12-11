@@ -53,13 +53,10 @@ export const SettingsPage: React.FC = () => {
   } = useApp();
 
   const [searchParams] = useSearchParams();
-  const sections: SettingsSection[] = [
-    'Profile',
-    'General',
-    'Appearance',
-    'Equipment',
-    'Notifications',
-  ];
+  const sections: SettingsSection[] =
+    userTier === 'Admin'
+      ? ['Profile', 'General', 'Appearance', 'Equipment', 'Notifications']
+      : ['Profile', 'General', 'Appearance', 'Notifications'];
   const rawTab = searchParams.get('tab');
   const activeTab: SettingsSection = sections.includes(rawTab as SettingsSection)
     ? (rawTab as SettingsSection)
@@ -275,7 +272,9 @@ export const SettingsPage: React.FC = () => {
                     <span className="truncate text-[#55625C]">
                       {currentUser?.facilityAccess ?? 'MotorOps Workspace'}
                     </span>
-                    <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>{userTier}</Badge>
+                    <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>
+                      {userTier === 'Admin' ? 'Admin / Manager' : 'Resident User'}
+                    </Badge>
                   </div>
                 </div>
               </div>

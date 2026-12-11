@@ -10,6 +10,7 @@ import {
   Clock,
   Cpu,
   Droplets,
+  FileText,
   Home,
   LogOut,
   Palette,
@@ -37,6 +38,7 @@ interface NavItem {
   iconClassName?: string;
   badgeCount?: number;
   sectionKey?: AppSectionKey;
+  adminOnly?: boolean;
   children?: Omit<NavItem, 'children'>[];
 }
 
@@ -87,6 +89,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     return location.pathname === toHref || location.pathname.startsWith(`${toHref}/`);
   };
 
+  const isAdmin = userTier === 'Admin';
+
   const rawNavGroups: { title: string; items: NavItem[] }[] = [
     {
       title: 'Workspace',
@@ -97,20 +101,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           icon: Home,
           children: [
             { to: '/water-usage', label: 'Water Usage & Limits', icon: Droplets, sectionKey: 'waterUsage' },
-            { to: '/schedules', label: 'Schedules & Timers', icon: Clock, sectionKey: 'schedules' },
-            { to: '/equipment', label: 'Pumps & Devices', icon: Cpu, sectionKey: 'equipment' },
+            { to: '/schedules', label: 'Schedules & Timers', icon: Clock, sectionKey: 'schedules', adminOnly: true },
+            { to: '/equipment', label: 'Pumps & Devices', icon: Cpu, sectionKey: 'equipment', adminOnly: true },
           ],
         },
-        { to: '/pair-device', label: 'Add / Pair Device', icon: Wifi, sectionKey: 'pairDevice' },
+        { to: '/pair-device', label: 'Add / Pair Device', icon: Wifi, sectionKey: 'pairDevice', adminOnly: true },
       ],
     },
     {
-      title: 'Monitoring & Control',
+      title: isAdmin ? 'Monitoring & Control' : 'Water & Alerts',
       items: [
-        { to: '/operations', label: 'Live Operations', icon: Activity },
-        { to: '/energy', label: 'Energy Monitor', icon: Zap, sectionKey: 'energy' },
-        { to: '/analytics', label: 'Analytics', icon: BarChart3, sectionKey: 'analytics' },
+        { to: '/operations', label: 'Live Operations', icon: Activity, adminOnly: true },
+        { to: '/energy', label: 'Energy Monitor', icon: Zap, sectionKey: 'energy', adminOnly: true },
+        { to: '/analytics', label: 'Analytics', icon: BarChart3, sectionKey: 'analytics', adminOnly: true },
         { to: '/alerts', label: 'Alerts', icon: Bell, badgeCount: activeAlarmCount, sectionKey: 'alerts' },
+        { to: '/reports', label: 'Reports', icon: FileText, sectionKey: 'reports' },
       ],
     },
     {
@@ -124,13 +129,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             { to: '/settings?tab=Profile', label: 'Profile', icon: User },
             { to: '/settings?tab=General', label: 'General', icon: Sliders },
             { to: '/settings?tab=Appearance', label: 'Appearance', icon: Palette },
-            { to: '/settings?tab=Equipment', label: 'Devices', icon: Wrench },
+            { to: '/settings?tab=Equipment', label: 'Devices', icon: Wrench, adminOnly: true },
             { to: '/settings?tab=Notifications', label: 'Notifications', icon: Bell },
             {
               to: '/mod',
               label: 'Service Personnel',
               icon: ShieldAlert,
               iconClassName: 'text-[#D1602D]',
+              adminOnly: true,
             },
           ],
         },
@@ -142,11 +148,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     .map((group) => ({
       ...group,
       items: group.items
-        .filter((item) => !item.sectionKey || !disabledSections[item.sectionKey])
+        .filter((item) => (!item.adminOnly || isAdmin) && (!item.sectionKey || !disabledSections[item.sectionKey]))
         .map((item) => ({
           ...item,
           children: item.children?.filter(
-            (child) => !child.sectionKey || !disabledSections[child.sectionKey]
+            (child) => (!child.adminOnly || isAdmin) && (!child.sectionKey || !disabledSections[child.sectionKey])
           ),
         })),
     }))
@@ -210,8 +216,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   </div>
                   <p className="truncate text-[10px] text-[#74817B]">
                     {facilities.length === 0
-                      ? '0 Blocks · Click to add'
-                      : `${facilities.length} ${facilities.length === 1 ? 'Block' : 'Blocks'} configured`}
+                      ? isAdmin
+                        ? '0 Blocks · Click to add'
+                        : '0 Blocks assigned'
+                      : `${facilities.length} ${facilities.length === 1 ? 'Block' : 'Blocks'} ${isAdmin ? 'configured' : 'available'}`}
                   </p>
                 </div>
               </div>
@@ -250,7 +258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                         onClick={() => {
                           setSelectedSystemId(fac.id);
                           setFacilityMenuOpen(false);
-                          navigate('/operations');
+                          navigate(isAdmin ? '/operations' : '/water-usage');
                           if (isMobile) onCloseMobile();
                         }}
                         className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
@@ -270,19 +278,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                     );
                   })
                 )}
-                <div className="border-t border-[#EEF2EE] pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFacilityMenuOpen(false);
-                      setAddBlockOpen(true);
-                    }}
-                    className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-semibold text-[#3C7B1F] hover:bg-[#EAF4E4]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Block
-                  </button>
-                </div>
+                {isAdmin && (
+                  <div className="border-t border-[#EEF2EE] pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFacilityMenuOpen(false);
+                        setAddBlockOpen(true);
+                      }}
+                      className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-semibold text-[#3C7B1F] hover:bg-[#EAF4E4]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Block
+                    </button>
+                  </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -519,7 +529,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                     {currentUser?.operatorId || currentUser?.username || 'Apartment User'}
                   </p>
                   <p className="truncate text-[10.5px] text-[#74817B]">
-                    {userTier === 'Admin' ? 'Admin / Manager' : 'Normal User'}
+                    {isAdmin ? 'Admin / Manager' : 'Resident User'}
                   </p>
                 </div>
               )}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { AppProvider, useApp } from './app/AppContext';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
@@ -44,6 +44,35 @@ const SectionGuard: React.FC<{
   return children;
 };
 
+const AdminGuard: React.FC<{
+  title: string;
+  children: React.ReactElement;
+}> = ({ title, children }) => {
+  const { userTier } = useApp();
+  if (userTier !== 'Admin') {
+    return (
+      <div className="mx-auto max-w-lg rounded-xl border border-[#D4E2CF] bg-white p-6 text-center shadow-xs">
+        <Lock className="mx-auto h-8 w-8 text-[#4E9B2A]" />
+        <h2 className="mt-3 text-sm font-bold text-[#1E2B30]">
+          Admin / Manager Access Required
+        </h2>
+        <p className="mt-1 text-xs text-[#66756F]">
+          {title} is reserved for Admin / Manager accounts. Resident accounts can view water usage, tank levels, valve toggles, alerts, and reports.
+        </p>
+        <div className="mt-4">
+          <Link
+            to="/"
+            className="inline-flex items-center rounded-md bg-[#4E9B2A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#3F8121]"
+          >
+            Back to Home Overview
+          </Link>
+        </div>
+      </div>
+    );
+  }
+  return children;
+};
+
 const AppRoutes: React.FC = () => {
   const { currentUser, modUnlocked, lockMod } = useApp();
   const location = useLocation();
@@ -81,43 +110,60 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/schedules"
           element={
-            <SectionGuard section="schedules" title="Scheduled Valves">
-              <ValveSchedulesPage />
-            </SectionGuard>
+            <AdminGuard title="Schedules & Timers">
+              <SectionGuard section="schedules" title="Scheduled Valves">
+                <ValveSchedulesPage />
+              </SectionGuard>
+            </AdminGuard>
           }
         />
         <Route path="/projects" element={<Navigate to="/water-usage" replace />} />
         <Route
           path="/equipment"
           element={
-            <SectionGuard section="equipment" title="Equipment & Nodes">
-              <EquipmentPage />
-            </SectionGuard>
+            <AdminGuard title="Pumps & Devices">
+              <SectionGuard section="equipment" title="Equipment & Nodes">
+                <EquipmentPage />
+              </SectionGuard>
+            </AdminGuard>
           }
         />
         <Route
           path="/equipment/:id"
           element={
-            <SectionGuard section="equipment" title="Equipment & Nodes">
-              <EquipmentDetailPage />
-            </SectionGuard>
+            <AdminGuard title="Pumps & Devices">
+              <SectionGuard section="equipment" title="Equipment & Nodes">
+                <EquipmentDetailPage />
+              </SectionGuard>
+            </AdminGuard>
           }
         />
-        <Route path="/operations" element={<LiveOperationsPage />} />
+        <Route
+          path="/operations"
+          element={
+            <AdminGuard title="Live Operations">
+              <LiveOperationsPage />
+            </AdminGuard>
+          }
+        />
         <Route
           path="/energy"
           element={
-            <SectionGuard section="energy" title="Energy Monitor">
-              <EnergyMonitoringPage />
-            </SectionGuard>
+            <AdminGuard title="Energy Monitor">
+              <SectionGuard section="energy" title="Energy Monitor">
+                <EnergyMonitoringPage />
+              </SectionGuard>
+            </AdminGuard>
           }
         />
         <Route
           path="/analytics"
           element={
-            <SectionGuard section="analytics" title="Analytics">
-              <AnalyticsPage />
-            </SectionGuard>
+            <AdminGuard title="Analytics">
+              <SectionGuard section="analytics" title="Analytics">
+                <AnalyticsPage />
+              </SectionGuard>
+            </AdminGuard>
           }
         />
         <Route
@@ -131,9 +177,11 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/pair-device"
           element={
-            <SectionGuard section="pairDevice" title="Add / Pair Device">
-              <PairDevicePage />
-            </SectionGuard>
+            <AdminGuard title="Add / Pair Device">
+              <SectionGuard section="pairDevice" title="Add / Pair Device">
+                <PairDevicePage />
+              </SectionGuard>
+            </AdminGuard>
           }
         />
         <Route
@@ -146,8 +194,22 @@ const AppRoutes: React.FC = () => {
         />
         <Route path="/documents" element={<Navigate to="/reports" replace />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/mod" element={<ModPage />} />
-        <Route path="/service-personnel" element={<ModPage />} />
+        <Route
+          path="/mod"
+          element={
+            <AdminGuard title="Service Personnel">
+              <ModPage />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/service-personnel"
+          element={
+            <AdminGuard title="Service Personnel">
+              <ModPage />
+            </AdminGuard>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

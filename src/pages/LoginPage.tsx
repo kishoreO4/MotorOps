@@ -85,11 +85,11 @@ export const LoginPage: React.FC = () => {
     if (authTab === 'register') {
       return accountType === 'Admin'
         ? 'Create an Admin / Manager workspace account'
-        : 'Create a Normal User workspace account';
+        : 'Create a Resident User workspace account';
     }
     return accountType === 'Admin'
-      ? 'Admin / Manager access · Apartment water & pump control'
-      : 'Normal User access · Apartment water & pump control';
+      ? 'Admin / Manager access · Blocks, hardware, pumps & limits'
+      : 'Resident User access · Water usage, tank level, valve & alerts';
   }, [accountType, authTab, otpRequested]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -285,7 +285,7 @@ export const LoginPage: React.FC = () => {
                     }`}
                   >
                     <User className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                    Normal User
+                    Resident User
                   </button>
                   <button
                     type="button"
@@ -300,6 +300,11 @@ export const LoginPage: React.FC = () => {
                     Admin / Manager
                   </button>
                 </div>
+                <p className="mt-1.5 rounded-md border border-[#E4EDE0] bg-[#F7FBF5] px-2.5 py-1.5 text-[11px] leading-snug text-[#4E6155]">
+                  {accountType === 'Admin'
+                    ? 'Manage apartment blocks, ESP32 hardware pairing, pumps, limits, schedules & firmware updates.'
+                    : 'View your house water usage, tank level, valve ON/OFF toggle, alerts & reports.'}
+                </p>
               </div>
 
               {authTab !== 'forgot' && (

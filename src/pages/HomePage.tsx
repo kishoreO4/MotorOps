@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Cpu,
   Droplets,
+  FileText,
   Plus,
   ShieldAlert,
   Trash2,
@@ -70,10 +71,14 @@ export const HomePage: React.FC = () => {
   return (
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
-        eyebrow={`${selectedFacility ? selectedFacility.name : 'Complex Workspace'} · ${userTier}`}
+        eyebrow={`${selectedFacility ? selectedFacility.name : 'Complex Workspace'} · ${userTier === 'Admin' ? 'Admin / Manager' : 'Resident User'}`}
         title={`${greeting}, ${currentUser?.username ?? currentUser?.operatorId ?? 'User'}`}
         infoTitle="System Overview"
-        infoText="Tracks your blocks, water tanks, houses, and connected controller readings. Add a block or house to get started."
+        infoText={
+          userTier === 'Admin'
+            ? 'Tracks your blocks, water tanks, houses, and connected controller readings. Add a block or house to get started.'
+            : 'Tracks your assigned block tank levels, house water usage, valve supply status, alerts, and reports.'
+        }
         right={
           <>
             {userTier === 'Admin' && (
@@ -88,10 +93,10 @@ export const HomePage: React.FC = () => {
                 Add House
               </Button>
             )}
-            <Link to="/operations">
+            <Link to={userTier === 'Admin' ? '/operations' : '/water-usage'}>
               <Button variant="primary" size="sm">
                 <Activity className="h-3.5 w-3.5" />
-                Live Control
+                {userTier === 'Admin' ? 'Live Control' : 'Water Usage & Valve'}
               </Button>
             </Link>
           </>
@@ -160,27 +165,51 @@ export const HomePage: React.FC = () => {
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#D1602D] bg-white p-3 sm:p-4">
-          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
-            <span className="flex items-center gap-1 font-medium">
-              Energy ({blocks.length})
-              <InfoTip
-                title="Today's Pump Energy"
-                content="Total measured kWh consumed across all configured blocks today."
-              />
-            </span>
-            <Cpu className="h-4 w-4 shrink-0 text-[#D1602D]" />
+        {userTier === 'Admin' ? (
+          <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#D1602D] bg-white p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+              <span className="flex items-center gap-1 font-medium">
+                Energy ({blocks.length})
+                <InfoTip
+                  title="Today's Pump Energy"
+                  content="Total measured kWh consumed across all configured blocks today."
+                />
+              </span>
+              <Cpu className="h-4 w-4 shrink-0 text-[#D1602D]" />
+            </div>
+            <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
+              {totalDailyKwh.toFixed(1)}{' '}
+              <span className="text-xs font-normal text-[#74817B]">kWh</span>
+            </p>
+            <p className="mt-1 text-[11px]">
+              <Link to="/energy" className="font-medium text-[#4E9B2A] hover:underline">
+                Energy Monitor →
+              </Link>
+            </p>
           </div>
-          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
-            {totalDailyKwh.toFixed(1)}{' '}
-            <span className="text-xs font-normal text-[#74817B]">kWh</span>
-          </p>
-          <p className="mt-1 text-[11px]">
-            <Link to="/energy" className="font-medium text-[#4E9B2A] hover:underline">
-              Energy Monitor →
-            </Link>
-          </p>
-        </div>
+        ) : (
+          <div className="rounded-lg border border-[#E3E9E4] border-t-2 border-t-[#4E9B2A] bg-white p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#5E6D66]">
+              <span className="flex items-center gap-1 font-medium">
+                Roof Tank
+                <InfoTip
+                  title="Block Tank Level"
+                  content="Current fill percentage of the overhead water tank serving your block."
+                />
+              </span>
+              <FileText className="h-4 w-4 shrink-0 text-[#4E9B2A]" />
+            </div>
+            <p className="mt-1.5 font-mono text-xl sm:text-2xl font-semibold tabular-nums text-[#26343A]">
+              {activeScadaSystem ? `${activeScadaSystem.destinationTank.levelPercent.toFixed(0)}` : '0'}
+              <span className="text-xs font-normal text-[#74817B]">%</span>
+            </p>
+            <p className="mt-1 text-[11px]">
+              <Link to="/reports" className="font-medium text-[#4E9B2A] hover:underline">
+                Usage Reports →
+              </Link>
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Blocks Overview */}
@@ -196,16 +225,18 @@ export const HomePage: React.FC = () => {
             />
           </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setAddBlockOpen(true)}>
-              <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
-              Add Block
-            </Button>
+            {userTier === 'Admin' && (
+              <Button size="sm" variant="secondary" onClick={() => setAddBlockOpen(true)}>
+                <Plus className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                Add Block
+              </Button>
+            )}
             {blocks.length > 0 && (
               <Link
-                to="/operations"
+                to={userTier === 'Admin' ? '/operations' : '/water-usage'}
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#4E9B2A] hover:underline"
               >
-                Live SCADA <ArrowRight className="h-3.5 w-3.5" />
+                {userTier === 'Admin' ? 'Live SCADA' : 'Water Usage'} <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             )}
           </div>
@@ -214,13 +245,17 @@ export const HomePage: React.FC = () => {
         {blocks.length === 0 ? (
           <div className="mt-2.5 rounded-md border border-dashed border-[#C8DFBD] bg-[#FAFBF9] px-3 py-4 text-center">
             <Building2 className="mx-auto h-5 w-5 text-[#4E9B2A]" />
-            <p className="mt-1.5 text-xs font-semibold text-[#26343A]">No blocks added yet</p>
-            <div className="mt-2.5">
-              <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
-                <Plus className="h-3.5 w-3.5" />
-                Add First Block
-              </Button>
-            </div>
+            <p className="mt-1.5 text-xs font-semibold text-[#26343A]">
+              {userTier === 'Admin' ? 'No blocks added yet' : 'No block assigned yet'}
+            </p>
+            {userTier === 'Admin' && (
+              <div className="mt-2.5">
+                <Button size="sm" variant="primary" onClick={() => setAddBlockOpen(true)}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Add First Block
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
@@ -235,7 +270,7 @@ export const HomePage: React.FC = () => {
                   className="group relative rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-3 transition-colors hover:border-[#4E9B2A] hover:bg-white"
                 >
                   <Link
-                    to="/operations"
+                    to={userTier === 'Admin' ? '/operations' : '/water-usage'}
                     onClick={() => setSelectedSystemId(blk.systemId)}
                     className="block"
                   >
@@ -252,17 +287,20 @@ export const HomePage: React.FC = () => {
                       {blk.destinationTank.levelPercent.toFixed(0)}%
                     </p>
                     <p className="mt-1 font-mono text-[10.5px] text-[#74817B]">
-                      {blk.destinationTank.floorUsers.length} houses · {Math.round(blockTotalL).toLocaleString()} L · {blk.motorPowerKw.toFixed(2)} kW
+                      {blk.destinationTank.floorUsers.length} houses · {Math.round(blockTotalL).toLocaleString()} L
+                      {userTier === 'Admin' ? ` · ${blk.motorPowerKw.toFixed(2)} kW` : ''}
                     </p>
                   </Link>
-                  <button
-                    type="button"
-                    onClick={() => void deleteBlock(blk.systemId)}
-                    title={`Remove ${blk.blockCode}`}
-                    className="mt-2 inline-flex items-center gap-1 text-[10px] text-[#74817B] hover:text-[#C82820]"
-                  >
-                    <Trash2 className="h-3 w-3" /> Remove
-                  </button>
+                  {userTier === 'Admin' && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteBlock(blk.systemId)}
+                      title={`Remove ${blk.blockCode}`}
+                      className="mt-2 inline-flex items-center gap-1 text-[10px] text-[#74817B] hover:text-[#C82820]"
+                    >
+                      <Trash2 className="h-3 w-3" /> Remove
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -381,6 +419,7 @@ export const HomePage: React.FC = () => {
 
       {/* Main 2-column WLC Summary */}
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:gap-4">
+        {userTier === 'Admin' && (
         <div className="space-y-3.5 lg:col-span-7">
           <section className="rounded-lg border border-[#D4E2CF] bg-white">
             <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
@@ -501,9 +540,10 @@ export const HomePage: React.FC = () => {
             )}
           </section>
         </div>
+        )}
 
         {/* Right column: Alerts + Recent Activity */}
-        <div className="space-y-3.5 lg:col-span-5">
+        <div className={`space-y-3.5 ${userTier === 'Admin' ? 'lg:col-span-5' : 'lg:col-span-12'}`}>
           <section className="rounded-lg border border-[#D4E2CF] bg-white">
             <div className="gsv-section-head flex items-center justify-between rounded-t-[7px] px-4 py-3">
               <div className="flex items-center gap-2">

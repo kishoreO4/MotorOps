@@ -5,24 +5,25 @@ import { ArrowRight, Cpu, FolderKanban, LayoutGrid, Search, Activity } from 'luc
 import { useApp } from '../../app/AppContext';
 import type { AppSectionKey } from '../../types/domain';
 
-const PAGE_ENTRIES: Array<{ label: string; to: string; sectionKey?: AppSectionKey }> = [
+const PAGE_ENTRIES: Array<{ label: string; to: string; sectionKey?: AppSectionKey; adminOnly?: boolean }> = [
   { label: 'Home — Complex Overview & House Totals', to: '/' },
   { label: 'Water Usage & Limits', to: '/water-usage', sectionKey: 'waterUsage' },
-  { label: 'Scheduled Valves & WLC Control', to: '/schedules', sectionKey: 'schedules' },
-  { label: 'Live Operations — Dual-Tank SCADA', to: '/operations' },
-  { label: 'Energy Monitoring — Voltage, Power & kWh', to: '/energy', sectionKey: 'energy' },
-  { label: 'Equipment Inventory & Nodes', to: '/equipment', sectionKey: 'equipment' },
-  { label: 'Add / Pair Device', to: '/pair-device', sectionKey: 'pairDevice' },
+  { label: 'Scheduled Valves & WLC Control', to: '/schedules', sectionKey: 'schedules', adminOnly: true },
+  { label: 'Live Operations — Dual-Tank SCADA', to: '/operations', adminOnly: true },
+  { label: 'Energy Monitoring — Voltage, Power & kWh', to: '/energy', sectionKey: 'energy', adminOnly: true },
+  { label: 'Equipment Inventory & Nodes', to: '/equipment', sectionKey: 'equipment', adminOnly: true },
+  { label: 'Add / Pair Device', to: '/pair-device', sectionKey: 'pairDevice', adminOnly: true },
   { label: 'Alerts & Warnings', to: '/alerts', sectionKey: 'alerts' },
-  { label: 'Analytics — Water & Energy Efficiency', to: '/analytics', sectionKey: 'analytics' },
+  { label: 'Analytics — Water & Energy Efficiency', to: '/analytics', sectionKey: 'analytics', adminOnly: true },
   { label: 'Reports & Violation Notices', to: '/reports', sectionKey: 'reports' },
   { label: 'Settings', to: '/settings' },
-  { label: 'Service Personnel — Admin Control & Hardware Policy', to: '/mod' },
+  { label: 'Service Personnel — Admin Control & Hardware Policy', to: '/mod', adminOnly: true },
 ];
 
 export const CommandPalette: React.FC = () => {
   const navigate = useNavigate();
-  const { commandPaletteOpen, setCommandPaletteOpen, equipment, projects, modConfig } = useApp();
+  const { commandPaletteOpen, setCommandPaletteOpen, equipment, projects, modConfig, userTier } = useApp();
+  const isAdmin = userTier === 'Admin';
   const [query, setQuery] = useState('');
 
   const closePalette = () => {
@@ -46,6 +47,7 @@ export const CommandPalette: React.FC = () => {
     const q = query.trim().toLowerCase();
     const pages = PAGE_ENTRIES.filter(
       (p) =>
+        (!p.adminOnly || isAdmin) &&
         (!p.sectionKey || !modConfig.disabledSections[p.sectionKey]) &&
         p.label.toLowerCase().includes(q)
     ).map((p) => ({
@@ -56,7 +58,7 @@ export const CommandPalette: React.FC = () => {
       kind: 'page' as const,
     }));
 
-    const eq = equipment
+    const eq = (isAdmin ? equipment : [])
       .filter(
         (e) =>
           e.name.toLowerCase().includes(q) ||
@@ -83,12 +85,12 @@ export const CommandPalette: React.FC = () => {
         id: p.id,
         title: `${p.id} — ${p.name}`,
         subtitle: `Project · ${p.location}`,
-        to: '/projects',
+        to: '/water-usage',
         kind: 'project' as const,
       }));
 
     return [...pages.slice(0, 5), ...eq.slice(0, 5), ...prj.slice(0, 3)];
-  }, [equipment, modConfig.disabledSections, projects, query]);
+  }, [equipment, isAdmin, modConfig.disabledSections, projects, query]);
 
   const handleSelect = (to: string) => {
     closePalette();

@@ -29,6 +29,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
   const navigate = useNavigate();
   const {
     currentUser,
+    userTier,
     logout,
     selectedFacility,
     notifications,
@@ -110,8 +111,9 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
         </nav>
       </div>
 
-      {/* Right: emergency mushroom stop (top-view station), global search trigger, notifications, profile */}
+      {/* Right: emergency mushroom stop (Admin only), global search trigger, notifications, profile */}
       <div className="flex shrink-0 items-center gap-2.5">
+        {userTier === 'Admin' && (
         <button
           type="button"
           onClick={() => void handleEmergencyShutdown()}
@@ -314,6 +316,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
             </g>
           </svg>
         </button>
+        )}
 
         <button
           type="button"
@@ -462,11 +465,11 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                   type="button"
                   onClick={() => {
                     setProfileOpen(false);
-                    navigate('/operations');
+                    navigate(userTier === 'Admin' ? '/operations' : '/water-usage');
                   }}
                   className="flex w-full items-center rounded px-2.5 py-1.5 text-left text-xs text-[#26343A] hover:bg-[#F6F8F6]"
                 >
-                  Open Live Operations
+                  {userTier === 'Admin' ? 'Open Live Operations' : 'Water Usage & Valve'}
                 </button>
                 <div className="my-1 border-t border-[#EEF2EE]" />
                 <button

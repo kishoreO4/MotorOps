@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Activity, Bell, Cpu, Home, Router, Settings, ShieldAlert, X } from 'lucide-react';
+import { Activity, Bell, Cpu, Droplets, FileText, Home, Router, Settings, ShieldAlert, X } from 'lucide-react';
 import { Sidebar } from '../components/workspace/Sidebar';
 import { Topbar } from '../components/workspace/Topbar';
 import { CommandPalette } from '../components/workspace/CommandPalette';
@@ -11,7 +11,7 @@ import type { AppSectionKey } from '../types/domain';
 
 const ROUTER_HINT_STORAGE_KEY = 'motorops_router_guide_seen_v1';
 
-const MOBILE_TABS: Array<{
+const ADMIN_MOBILE_TABS: Array<{
   to: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -25,6 +25,19 @@ const MOBILE_TABS: Array<{
   { to: '/mod', label: 'Mod', icon: ShieldAlert },
 ];
 
+const RESIDENT_MOBILE_TABS: Array<{
+  to: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  sectionKey?: AppSectionKey;
+}> = [
+  { to: '/', label: 'Home', icon: Home },
+  { to: '/water-usage', label: 'Water', icon: Droplets, sectionKey: 'waterUsage' },
+  { to: '/alerts', label: 'Alerts', icon: Bell, sectionKey: 'alerts' },
+  { to: '/reports', label: 'Reports', icon: FileText, sectionKey: 'reports' },
+  { to: '/settings', label: 'Settings', icon: Settings },
+];
+
 export const AppShell: React.FC = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showRouterHint, setShowRouterHint] = useState(() => {
@@ -36,9 +49,10 @@ export const AppShell: React.FC = () => {
   });
   const location = useLocation();
   const navigate = useNavigate();
-  const { settings, alarms, modConfig } = useApp();
+  const { settings, alarms, modConfig, userTier } = useApp();
   const activeAlarmCount = alarms.filter((a) => a.status === 'Active').length;
-  const visibleMobileTabs = MOBILE_TABS.filter(
+  const roleTabs = userTier === 'Admin' ? ADMIN_MOBILE_TABS : RESIDENT_MOBILE_TABS;
+  const visibleMobileTabs = roleTabs.filter(
     (tab) => !tab.sectionKey || !modConfig.disabledSections[tab.sectionKey]
   ).slice(0, 5);
 
@@ -66,7 +80,7 @@ export const AppShell: React.FC = () => {
 
         <main className="motorops-main-area flex min-w-0 flex-1 flex-col overflow-x-clip px-2 pt-2 pb-14 sm:px-3 sm:pt-3 md:pb-3 lg:px-4">
           <div className="flex w-full flex-1 flex-col space-y-2.5 sm:space-y-3">
-            {showRouterHint && !modConfig.hiddenOptions.routerSetupBanner && (
+            {userTier === 'Admin' && showRouterHint && !modConfig.hiddenOptions.routerSetupBanner && (
               <div
                 role="status"
                 className="flex items-start justify-between gap-2.5 rounded-lg border-2 border-[#5CA630] bg-gradient-to-r from-[#F4FBEF] via-white to-[#FFF9EE] px-3 py-2.5 text-xs shadow-sm sm:items-center sm:py-2"
