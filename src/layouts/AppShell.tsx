@@ -69,16 +69,16 @@ export const AppShell: React.FC = () => {
             {showRouterHint && !modConfig.hiddenOptions.routerSetupBanner && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-[#5CA630] bg-gradient-to-r from-[#F4FBEF] via-white to-[#FFF9EE] px-3 py-2 text-xs shadow-sm"
+                className="flex items-start justify-between gap-2.5 rounded-lg border-2 border-[#5CA630] bg-gradient-to-r from-[#F4FBEF] via-white to-[#FFF9EE] px-3 py-2.5 text-xs shadow-sm sm:items-center sm:py-2"
               >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="relative flex h-3 w-3 shrink-0 items-center justify-center">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
+                  <span className="relative mt-0.5 flex h-3 w-3 shrink-0 items-center justify-center sm:mt-0">
                     <span className="animate-guide-ping absolute inline-flex h-full w-full rounded-full bg-[#4E9B2A]" />
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-[#2D6E15]" />
                   </span>
-                  <Router className="h-4 w-4 shrink-0 text-[#2D6E15]" />
-                  <p className="text-[#1E2B30]">
-                    First time setting up? Start with the{' '}
+                  <Router className="mt-0.5 h-4 w-4 shrink-0 text-[#2D6E15] sm:mt-0" />
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 leading-snug text-[#1E2B30]">
+                    <span>First time setting up? Start with the</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -86,11 +86,11 @@ export const AppShell: React.FC = () => {
                         window.dispatchEvent(new Event('motorops:router-guide-opened'));
                         navigate('/pair-device?example=router');
                       }}
-                      className="animate-guide-highlight ml-1 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#4E9B2A] bg-[#EAF4E4] px-2.5 py-0.5 font-semibold text-[#21570E] shadow-xs transition hover:bg-[#D9EED0]"
+                      className="animate-guide-highlight inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#4E9B2A] bg-[#EAF4E4] px-2.5 py-0.5 font-semibold text-[#21570E] shadow-xs transition hover:bg-[#D9EED0]"
                     >
                       Router Setup Guide
                     </button>
-                  </p>
+                  </div>
                 </div>
                 <button
                   type="button"
