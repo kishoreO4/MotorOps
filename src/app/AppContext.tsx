@@ -3873,6 +3873,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!hasSession && res.authToken) {
           setAuthToken(res.authToken);
         }
+        if (res.admin) {
+          setCurrentUser({
+            ...res.admin,
+            userTier: resolveUserTier(res.admin),
+          });
+        }
+        setBackendStatus('connected');
         setModToken(res.modToken);
         pushToast({
           title: 'Admin Console Unlocked',

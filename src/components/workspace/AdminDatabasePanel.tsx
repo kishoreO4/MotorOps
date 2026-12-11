@@ -11,6 +11,7 @@ import {
   KeyRound,
   RefreshCw,
   Save,
+  Search,
   Trash2,
   Users,
   X,
@@ -93,6 +94,7 @@ export const AdminDatabasePanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [subView, setSubView] = useState<'users' | 'blocks' | 'logs'>('users');
+  const [userSearch, setUserSearch] = useState('');
 
   // Inline user edit state
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
@@ -422,12 +424,34 @@ export const AdminDatabasePanel: React.FC = () => {
 
         {/* Tab 1: Registered Accounts & Credentials */}
         {subView === 'users' && (
-          <div className="space-y-2.5">
-            <p className="text-[11px] text-[#66756F]">
-              Passwords are stored encrypted (<span className="font-mono">scrypt</span> / <span className="font-mono">pbkdf2</span>). You can inspect account details, edit usernames or mobile numbers, set a new password directly, or remove accounts.
-            </p>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-[#66756F]">
+                Passwords are stored encrypted (<span className="font-mono">scrypt</span> / <span className="font-mono">pbkdf2</span>). Inspect accounts, update user IDs or mobile numbers, set new passwords, or remove unused accounts.
+              </p>
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Filter by User ID, name, mobile…"
+                  className="h-8 w-full rounded-md border border-[#D4E2CE] bg-white pl-8 pr-2.5 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+            </div>
             <div className="space-y-2">
-              {(db?.users ?? []).map((u) => {
+              {(db?.users ?? [])
+                .filter((u) => {
+                  const q = userSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    u.username.toLowerCase().includes(q) ||
+                    u.operatorId.toLowerCase().includes(q) ||
+                    (u.phoneNumber || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((u) => {
                 const isEditing = editingUserId === u.id;
                 const isSelf = currentUser?.id === u.id;
                 return (

@@ -1,15 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   Check,
   CloudDownload,
   Copy,
   Cpu,
   Database,
   Globe,
+  HardDrive,
   LogOut,
+  Network,
+  Radio,
   RefreshCw,
   RotateCcw,
   Save,
+  Server,
   ShieldCheck,
   WifiOff,
 } from 'lucide-react';
@@ -99,14 +104,14 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
 
   return (
     <div
-      className={`rounded-lg border p-4 space-y-3 ${
-        enabled ? 'border-[#C8DFBD] bg-[#FAFBF9]' : 'border-[#F3C4C1] bg-[#FDECEA]/45'
+      className={`overflow-hidden rounded-lg border shadow-[0_1px_3px_rgba(38,52,58,0.05)] ${
+        enabled ? 'border-[#C8DFBD] bg-white' : 'border-[#F3C4C1] bg-[#FFF9F9]'
       }`}
     >
-      {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3ECE0] pb-2.5">
+      {/* Controller Card Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3ECE0] bg-[#F7FAF5] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded border border-[#DCE3DD] bg-white px-2 py-0.5 font-mono text-xs font-bold text-[#1E2B30]">
+          <span className="rounded-md border border-[#B7D6AA] bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-[#1E2B30] shadow-2xs">
             {device.pairingCode}
           </span>
           <span className="text-xs font-bold text-[#1E2B30]">
@@ -115,7 +120,7 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
           <Badge tone={device.remoteControllable ? 'green' : 'neutral'} dot>
             {device.remoteControllable ? 'Online / Remote Ready' : 'Standby'}
           </Badge>
-          <Badge tone={enabled ? 'green' : 'red'}>{enabled ? 'Enabled' : 'Held / Disabled'}</Badge>
+          <Badge tone={enabled ? 'green' : 'red'}>{enabled ? 'Active' : 'Suspended'}</Badge>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -126,7 +131,7 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
             onClick={() => void onCommand(device.pairingCode, 'REBOOT', ipAddress || undefined)}
           >
             <RefreshCw className="h-3.5 w-3.5 text-[#3C7B1F]" />
-            Reboot ESP
+            Reboot Controller
           </Button>
           <Button
             size="sm"
@@ -136,35 +141,41 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
             className="text-[#C82820]"
           >
             <WifiOff className="h-3.5 w-3.5" />
-            Forget Wi-Fi
+            Reset Wi-Fi
           </Button>
         </div>
       </div>
 
-      {/* Read-Only Hardware Identity & Telemetry Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#DCE5DA] bg-white px-3 py-2 text-[11px]">
+      {/* Immutable MAC Address & Live Telemetry Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF2EE] bg-[#FCFDFB] px-4 py-2.5 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-[#55625C]">MAC Address (Fixed Hardware ID):</span>
-          <span className="font-mono font-bold text-[#1E2B30]">{macLabel}</span>
+          <span className="font-semibold uppercase tracking-wide text-[#66756F]">
+            Hardware MAC Address
+          </span>
+          <span className="rounded border border-[#DCE5DA] bg-[#F4F8F2] px-2 py-0.5 font-mono text-xs font-bold text-[#1E2B30]">
+            {macLabel}
+          </span>
           <button
             type="button"
             onClick={handleCopyMac}
             title="Copy MAC address"
-            className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#DCE3DD] bg-[#FAFBF9] px-1.5 py-0.5 text-[10px] font-medium text-[#55625C] hover:text-[#1E2B30]"
+            className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#DCE3DD] bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#55625C] transition-colors hover:border-[#4E9B2A] hover:text-[#1E2B30]"
           >
             {copiedMac ? <Check className="h-3 w-3 text-[#4E9B2A]" /> : <Copy className="h-3 w-3" />}
             {copiedMac ? 'Copied' : 'Copy'}
           </button>
+          <span className="text-[10.5px] text-[#74817B]">(Read-only chip identifier)</span>
         </div>
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[10.5px] text-[#66756F]">
-          <span>RSSI: {typeof device.rssiDbm === 'number' ? `${device.rssiDbm} dBm` : 'n/a'}</span>
+
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[10.5px] text-[#55625C]">
+          <span>Signal: {typeof device.rssiDbm === 'number' ? `${device.rssiDbm} dBm` : 'N/A'}</span>
           <span>OTA: {device.otaStatus || 'IDLE'}</span>
           {eepromVersion ? <span>EEPROM v{eepromVersion}</span> : null}
-          <span>Last: {formatDeviceTimestamp(device.lastTelemetryAt ?? device.lastSeenAt)}</span>
+          <span>Last Seen: {formatDeviceTimestamp(device.lastTelemetryAt ?? device.lastSeenAt)}</span>
         </div>
       </div>
 
-      {/* All Editable Hardware Info Fields */}
+      {/* Structured Editable Hardware Form */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -183,150 +194,169 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
             enabled,
           });
         }}
-        className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
+        className="space-y-4 p-4"
       >
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Controller Name</label>
-          <input
-            type="text"
-            value={deviceName}
-            onChange={(e) => setDeviceName(e.target.value)}
-            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Serial / Device ID</label>
-          <input
-            type="text"
-            value={deviceId}
-            onChange={(e) => setDeviceId(e.target.value)}
-            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Serial Port / UART</label>
-          <input
-            type="text"
-            value={serialPort}
-            onChange={(e) => setSerialPort(e.target.value)}
-            placeholder="e.g. COM4 · 115200"
-            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Firmware Version</label>
-          <input
-            type="text"
-            value={firmwareVersion}
-            onChange={(e) => setFirmwareVersion(e.target.value)}
-            placeholder="e.g. 1.1.7"
-            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Board Type</label>
-          <Select
-            value={boardType}
-            onChange={(e) => setBoardType(e.target.value)}
-            className="mt-1 h-8 text-xs"
-          >
-            <option value="ESP32">ESP32</option>
-            <option value="ESP8266">ESP8266</option>
-            <option value="RP2040-W">RP2040-W</option>
-            <option value="Arduino UNO">Arduino UNO</option>
-            <option value="Arduino Mega">Arduino Mega</option>
-            <option value="Arduino Nano">Arduino Nano</option>
-          </Select>
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">mDNS Hostname</label>
-          <input
-            type="text"
-            value={mdnsHost}
-            onChange={(e) => setMdnsHost(e.target.value)}
-            placeholder="e.g. kvip-varman.local"
-            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">IP Address</label>
-          <input
-            type="text"
-            value={ipAddress}
-            onChange={(e) => setIpAddress(e.target.value)}
-            placeholder="192.168.0.x or 192.168.4.1"
-            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Network Mode</label>
-          <Select
-            value={connectionMode}
-            onChange={(e) => setConnectionMode(e.target.value === 'AP' ? 'AP' : 'STA')}
-            className="mt-1 h-8 text-xs"
-          >
-            <option value="STA">STA (Router Wi-Fi)</option>
-            <option value="AP">AP (Hotspot)</option>
-          </Select>
-        </div>
-
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Router Wi-Fi SSID</label>
-          <input
-            type="text"
-            value={wifiSsid}
-            onChange={(e) => setWifiSsid(e.target.value)}
-            placeholder="Connected Wi-Fi SSID"
-            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">ESP Hotspot AP SSID</label>
-          <input
-            type="text"
-            value={apSsid}
-            onChange={(e) => setApSsid(e.target.value)}
-            placeholder="KVIP-VARMAN-XXXX"
-            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Assigned Block</label>
-          <Select
-            value={pairedSystemId}
-            onChange={(e) => setPairedSystemId(e.target.value)}
-            className="mt-1 h-8 text-xs"
-          >
-            <option value="">Unlinked</option>
-            {blocks.map((b) => (
-              <option key={b.systemId} value={b.systemId}>
-                {b.blockCode} · {b.label}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="flex items-end">
-          <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-[#D4E2CE] bg-white px-2.5 text-xs text-[#1E2B30]">
-              <input
-                type="checkbox"
-                checked={enabled}
-                onChange={(e) => setEnabled(e.target.checked)}
-                className="accent-[#4E9B2A]"
-              />
-              Enabled
-            </label>
-            <Button
-              type="submit"
-              size="sm"
-              variant="primary"
-              disabled={busyKey === `save:${device.pairingCode}`}
-            >
-              <Save className="h-3.5 w-3.5" />
-              {busyKey === `save:${device.pairingCode}` ? 'Saving…' : 'Save ESP'}
-            </Button>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Group A: Controller Identity & Serial Interface */}
+          <div className="rounded-md border border-[#E3ECE0] bg-[#FAFBF9] p-3.5 space-y-3">
+            <div className="flex items-center gap-1.5 border-b border-[#E5EDE2] pb-2 text-[11px] font-bold uppercase tracking-wider text-[#2D6E15]">
+              <Cpu className="h-3.5 w-3.5" />
+              Controller Identity &amp; Serial Port
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Controller Name</label>
+                <input
+                  type="text"
+                  value={deviceName}
+                  onChange={(e) => setDeviceName(e.target.value)}
+                  className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Serial / Device ID</label>
+                <input
+                  type="text"
+                  value={deviceId}
+                  onChange={(e) => setDeviceId(e.target.value)}
+                  className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Serial Port / Baud</label>
+                <input
+                  type="text"
+                  value={serialPort}
+                  onChange={(e) => setSerialPort(e.target.value)}
+                  placeholder="COM4 · 115200"
+                  className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Firmware Version</label>
+                <input
+                  type="text"
+                  value={firmwareVersion}
+                  onChange={(e) => setFirmwareVersion(e.target.value)}
+                  placeholder="1.1.7"
+                  className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Hardware Architecture</label>
+                <Select
+                  value={boardType}
+                  onChange={(e) => setBoardType(e.target.value)}
+                  className="mt-1 h-8 text-xs"
+                >
+                  <option value="ESP32">ESP32 Dual-Core</option>
+                  <option value="ESP8266">ESP8266 NodeMCU</option>
+                  <option value="RP2040-W">Raspberry Pi Pico W (RP2040-W)</option>
+                  <option value="Arduino UNO">Arduino UNO</option>
+                  <option value="Arduino Mega">Arduino Mega 2560</option>
+                  <option value="Arduino Nano">Arduino Nano</option>
+                </Select>
+              </div>
+            </div>
           </div>
+
+          {/* Group B: Network Interfaces & Block Assignment */}
+          <div className="rounded-md border border-[#E3ECE0] bg-[#FAFBF9] p-3.5 space-y-3">
+            <div className="flex items-center gap-1.5 border-b border-[#E5EDE2] pb-2 text-[11px] font-bold uppercase tracking-wider text-[#2D6E15]">
+              <Network className="h-3.5 w-3.5" />
+              Network Interfaces &amp; Block Assignment
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">IPv4 Address</label>
+                <input
+                  type="text"
+                  value={ipAddress}
+                  onChange={(e) => setIpAddress(e.target.value)}
+                  placeholder="192.168.0.173"
+                  className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">mDNS Hostname</label>
+                <input
+                  type="text"
+                  value={mdnsHost}
+                  onChange={(e) => setMdnsHost(e.target.value)}
+                  placeholder="kvip-varman.local"
+                  className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Router Wi-Fi SSID</label>
+                <input
+                  type="text"
+                  value={wifiSsid}
+                  onChange={(e) => setWifiSsid(e.target.value)}
+                  placeholder="Station SSID"
+                  className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Hotspot AP SSID</label>
+                <input
+                  type="text"
+                  value={apSsid}
+                  onChange={(e) => setApSsid(e.target.value)}
+                  placeholder="KVIP-VARMAN-XXXX"
+                  className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Wi-Fi Mode</label>
+                <Select
+                  value={connectionMode}
+                  onChange={(e) => setConnectionMode(e.target.value === 'AP' ? 'AP' : 'STA')}
+                  className="mt-1 h-8 text-xs"
+                >
+                  <option value="STA">STA (Router Wi-Fi)</option>
+                  <option value="AP">AP (Direct Hotspot)</option>
+                </Select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C4B44]">Assigned Block</label>
+                <Select
+                  value={pairedSystemId}
+                  onChange={(e) => setPairedSystemId(e.target.value)}
+                  className="mt-1 h-8 text-xs"
+                >
+                  <option value="">Unlinked</option>
+                  {blocks.map((b) => (
+                    <option key={b.systemId} value={b.systemId}>
+                      {b.blockCode} · {b.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Save Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF2EE] pt-3">
+          <label className="flex cursor-pointer items-center gap-2 rounded-md border border-[#DCE5DA] bg-[#FAFBF9] px-3 py-1.5 text-xs font-medium text-[#1E2B30]">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="accent-[#4E9B2A]"
+            />
+            Controller Enabled (Allow live telemetry &amp; remote dispatch)
+          </label>
+          <Button
+            type="submit"
+            size="sm"
+            variant="primary"
+            disabled={busyKey === `save:${device.pairingCode}`}
+          >
+            <Save className="h-3.5 w-3.5" />
+            {busyKey === `save:${device.pairingCode}` ? 'Saving Changes…' : 'Save ESP Changes'}
+          </Button>
         </div>
       </form>
     </div>
@@ -351,6 +381,7 @@ export const ModPage: React.FC = () => {
   const blocks = Object.values(scadaSystems);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
+  const [pinging, setPinging] = useState(false);
 
   useEffect(() => {
     if (!modUnlocked) return;
@@ -363,7 +394,6 @@ export const ModPage: React.FC = () => {
     });
   }, [modUnlocked, loadModState, pushToast]);
 
-  // Merge discoveredEsps + any module-only entries so every controller shows cleanly
   const espCards: Array<{ device: DiscoveredEspDevice; moduleSettings?: ModEspModuleSettings }> = [];
   const seenCodes = new Set<string>();
   for (const dev of discoveredEsps) {
@@ -399,124 +429,163 @@ export const ModPage: React.FC = () => {
     document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const handleTestServerConnection = async () => {
+    const target = serverUrl.trim().replace(/\/+$/, '') || getApiBaseUrl();
+    setPinging(true);
+    try {
+      const res = await fetch(`${target}/api/health`, { signal: AbortSignal.timeout(4000) });
+      const data = (await res.json()) as { ok?: boolean; service?: string; schemaVersion?: number };
+      if (res.ok && data.ok) {
+        setApiBaseUrlOverride(target);
+        pushToast({
+          title: 'Server Reachable',
+          description: `Connected cleanly to ${target} (Schema v${data.schemaVersion ?? 6}).`,
+          variant: 'success',
+        });
+      } else {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    } catch (err) {
+      pushToast({
+        title: 'Server Unreachable',
+        description: `${target} did not respond (${err instanceof Error ? err.message : 'Connection blocked'}). Check local server or disable VPN on localhost.`,
+        variant: 'error',
+      });
+    } finally {
+      setPinging(false);
+    }
+  };
+
   return (
-    <div className="space-y-4 pb-8">
-      {/* Standalone Single-Window Admin Bar (No User Sidebar) */}
-      <div className="rounded-xl border border-[#2D501E]/40 bg-gradient-to-r from-[#193B0F] via-[#224C15] to-[#2E621C] px-4 py-3.5 text-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-white/10">
+    <div className="space-y-4 pb-10">
+      {/* Executive Single-Window Admin Bar */}
+      <header className="overflow-hidden rounded-xl border border-[#244A18] bg-gradient-to-r from-[#16330D] via-[#1F4513] to-[#2B5D1B] text-white shadow-[0_8px_24px_rgba(20,51,13,0.22)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 bg-white/10 shadow-inner">
               <ShieldCheck className="h-5 w-5 text-[#A3E635]" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight">
-                  MotorOps Hardware &amp; Database Admin
+                <h1 className="text-base font-bold tracking-tight sm:text-lg">
+                  MotorOps Control Administration
                 </h1>
                 <Badge tone="green" dot>
-                  Single-Window Admin
-                </Badge>
-                <Badge tone={backendStatus === 'connected' ? 'green' : 'red'}>
-                  API: {backendStatus === 'connected' ? 'Connected' : 'Offline'}
+                  Admin Session
                 </Badge>
               </div>
-              <p className="text-[11.5px] text-[#D8EBD0]">
-                ESP MAC, serial port, device ID, version, database &amp; accounts, firmware OTA, and server config in one view.
+              <p className="text-xs text-[#D5E9CD]">
+                Hardware MAC &amp; Serial Registry · Database &amp; Credentials · OTA Deployment · Gateway Diagnostics
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={logout}
-            >
-              <LogOut className="h-3.5 w-3.5 text-[#D1602D]" />
-              Sign Out Admin
-            </Button>
-          </div>
-        </div>
-
-        {/* Quick Section Jump Pills (Everything remains visible in one single window) */}
-        <div className="mt-3 flex flex-wrap gap-1.5 border-t border-white/15 pt-2.5 text-[11px] font-semibold">
-          {[
-            { id: 'admin-esp', label: `ESP Hardware (${espCards.length})`, icon: Cpu },
-            { id: 'admin-database', label: 'Database & Accounts', icon: Database },
-            { id: 'admin-ota', label: 'Firmware OTA', icon: CloudDownload },
-            { id: 'admin-server', label: 'Server & API', icon: Globe },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => jumpTo(item.id)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-white transition-colors hover:bg-white/20"
-              >
-                <Icon className="h-3.5 w-3.5 text-[#BEEB9F]" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Section 1: Editable ESP Hardware & Info */}
-      <section id="admin-esp" className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
-        <div className="gsv-section-head -mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Cpu className="h-4 w-4 text-[#2D6E15]" />
-            <h2 className="gsv-heading">ESP Hardware Identity, MAC &amp; Editable Info ({espCards.length})</h2>
-          </div>
-          <Button size="sm" variant="secondary" onClick={() => void loadModState()}>
-            <RefreshCw className="h-3.5 w-3.5 text-[#3C7B1F]" />
-            Refresh ESPs
+          <Button size="sm" variant="secondary" onClick={logout}>
+            <LogOut className="h-3.5 w-3.5 text-[#D1602D]" />
+            Sign Out Admin
           </Button>
         </div>
 
-        {espCards.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#74817B]">
-            No ESP32 controllers paired or online yet. Pair a controller from Add / Pair Device to inspect its MAC address and edit its hardware fields here.
+        {/* Status Summary Strip + Quick Section Navigation */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/15 bg-black/15 px-5 py-2.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+            {[
+              { id: 'admin-esp', label: `ESP Hardware (${espCards.length})`, icon: Cpu },
+              { id: 'admin-database', label: 'Database & Accounts', icon: Database },
+              { id: 'admin-ota', label: 'Firmware OTA', icon: CloudDownload },
+              { id: 'admin-server', label: 'Server & Gateway', icon: Server },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => jumpTo(item.id)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-white transition-colors hover:bg-white/20"
+                >
+                  <Icon className="h-3.5 w-3.5 text-[#BEEB9F]" />
+                  {item.label}
+                </button>
+              );
+            })}
           </div>
-        ) : (
-          <div className="space-y-3">
-            {espCards.map(({ device, moduleSettings }) => (
-              <EditableEspHardwareCard
-                key={device.pairingCode}
-                device={device}
-                moduleSettings={moduleSettings}
-                blocks={blocks.map((b) => ({
-                  systemId: b.systemId,
-                  blockCode: b.blockCode,
-                  label: b.facilityName || b.blockCode,
-                }))}
-                eepromVersion={
-                  device.pairedSystemId
-                    ? scadaSystems[device.pairedSystemId]?.eepromSync?.configVersion
-                    : undefined
-                }
-                busyKey={busyKey}
-                onSave={async (code, patch) => {
-                  setBusyKey(`save:${code}`);
-                  try {
-                    await updateModDeviceMetadata(code, patch);
-                  } finally {
-                    setBusyKey(null);
-                  }
-                }}
-                onCommand={async (code, action, ip) => {
-                  setBusyKey(`cmd:${code}:${action}`);
-                  try {
-                    await sendModDeviceCommand(code, action, ip);
-                  } finally {
-                    setBusyKey(null);
-                  }
-                }}
-              />
-            ))}
+
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
+            <Badge tone={backendStatus === 'connected' ? 'green' : 'red'} dot>
+              Gateway: {backendStatus === 'connected' ? 'Connected' : 'Offline'}
+            </Badge>
+            <Badge tone={hardwareConnected ? 'green' : 'neutral'} dot>
+              Hardware: {hardwareConnected ? 'Live' : 'Standby'}
+            </Badge>
           </div>
-        )}
+        </div>
+      </header>
+
+      {/* Section 1: Editable ESP Hardware Registry */}
+      <section
+        id="admin-esp"
+        className="overflow-hidden rounded-xl border border-[#D4E2CF] bg-white shadow-[0_2px_8px_rgba(38,52,58,0.04)]"
+      >
+        <div className="gsv-section-head flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+          <div className="flex items-center gap-2">
+            <Cpu className="h-4 w-4 text-[#2D6E15]" />
+            <div>
+              <h2 className="gsv-heading">ESP Hardware Registry &amp; Configuration ({espCards.length})</h2>
+              <p className="text-[11px] text-[#55625C]">
+                Fixed chip MAC addresses with editable Device ID, Serial Port, Firmware Version, and Wi-Fi / IP parameters.
+              </p>
+            </div>
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => void loadModState()}>
+            <RefreshCw className="h-3.5 w-3.5 text-[#3C7B1F]" />
+            Sync Hardware List
+          </Button>
+        </div>
+
+        <div className="p-4">
+          {espCards.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#66756F]">
+              No ESP32 controllers are currently registered. Pair a controller from a user workspace or power on your ESP32 to display its MAC address and editable configuration here.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {espCards.map(({ device, moduleSettings }) => (
+                <EditableEspHardwareCard
+                  key={device.pairingCode}
+                  device={device}
+                  moduleSettings={moduleSettings}
+                  blocks={blocks.map((b) => ({
+                    systemId: b.systemId,
+                    blockCode: b.blockCode,
+                    label: b.facilityName || b.blockCode,
+                  }))}
+                  eepromVersion={
+                    device.pairedSystemId
+                      ? scadaSystems[device.pairedSystemId]?.eepromSync?.configVersion
+                      : undefined
+                  }
+                  busyKey={busyKey}
+                  onSave={async (code, patch) => {
+                    setBusyKey(`save:${code}`);
+                    try {
+                      await updateModDeviceMetadata(code, patch);
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                  onCommand={async (code, action, ip) => {
+                    setBusyKey(`cmd:${code}:${action}`);
+                    try {
+                      await sendModDeviceCommand(code, action, ip);
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Section 2: Database & Accounts Console */}
@@ -534,89 +603,163 @@ export const ModPage: React.FC = () => {
         />
       </div>
 
-      {/* Section 4: Server & API Connection */}
-      <section id="admin-server" className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
-        <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex items-center justify-between rounded-t-[7px] px-4 py-3">
+      {/* Section 4: Server Gateway & Infrastructure Diagnostics */}
+      <section
+        id="admin-server"
+        className="overflow-hidden rounded-xl border border-[#D4E2CF] bg-white shadow-[0_2px_8px_rgba(38,52,58,0.04)]"
+      >
+        <div className="gsv-section-head flex flex-wrap items-center justify-between gap-2 px-5 py-3">
           <div className="flex items-center gap-2">
-            <Globe className="h-4 w-4 text-[#2D6E15]" />
-            <h2 className="gsv-heading">Backend Server URL &amp; Cloud Bridge</h2>
+            <Server className="h-4 w-4 text-[#2D6E15]" />
+            <div>
+              <h2 className="gsv-heading">Server Gateway &amp; Infrastructure Diagnostics</h2>
+              <p className="text-[11px] text-[#55625C]">
+                Configure which MotorOps server handles API requests, real-time WebSockets, hardware telemetry, and cloud backup.
+              </p>
+            </div>
           </div>
           <Badge tone={backendStatus === 'connected' ? 'green' : 'red'} dot>
-            {backendStatus === 'connected' ? 'Connected' : 'Offline'}
+            {backendStatus === 'connected' ? 'Gateway Online' : 'Gateway Unreachable'}
           </Badge>
         </div>
 
-        <div className="space-y-2.5 rounded-md border border-[#DCE5DA] bg-[#FAFBF9] p-3.5">
-          <label className="flex items-center gap-1.5 text-xs font-semibold text-[#26343A]">
-            <Globe className="h-3.5 w-3.5 text-[#4E9B2A]" />
-            Backend API &amp; WebSocket Server URL
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <input
-              type="url"
-              value={serverUrl}
-              onChange={(e) => setServerUrl(e.target.value)}
-              placeholder="http://localhost:4000 or https://api.motorops.in"
-              className="h-9 min-w-[240px] flex-1 rounded-md border border-[#DCE3DD] bg-white px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setApiBaseUrlOverride(serverUrl);
-                pushToast({
-                  title: 'Backend Endpoint Updated',
-                  description: `Reconnecting REST & WebSocket to ${getApiBaseUrl()}`,
-                  variant: 'info',
-                });
-              }}
+        <div className="space-y-4 p-4">
+          {/* 3 Structured Telemetry Status Cards */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div
+              className={`rounded-lg border border-l-4 bg-[#FAFBF9] p-3.5 ${
+                backendStatus === 'connected'
+                  ? 'border-[#DCE5DA] border-l-[#4E9B2A]'
+                  : 'border-[#F3C4C1] border-l-[#C82820]'
+              }`}
             >
-              Apply &amp; Reconnect
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setApiBaseUrlOverride(null);
-                setServerUrl(getApiBaseUrl());
-                pushToast({
-                  title: 'Endpoint Reset',
-                  description: 'Restored default backend endpoint.',
-                  variant: 'info',
-                });
-              }}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset
-            </Button>
-          </div>
-        </div>
-
-        <div className="divide-y divide-[#EEF2EE] rounded-md border border-[#E3E9E4]">
-          {[
-            {
-              name: 'MotorOps Backend API & WebSocket',
-              state: backendStatus === 'connected' ? 'Connected' : 'Offline',
-              tone: backendStatus === 'connected' ? ('green' as const) : ('red' as const),
-            },
-            {
-              name: 'Field Hardware Telemetry Link',
-              state: hardwareConnected ? 'Live Hardware' : 'Awaiting Hardware',
-              tone: hardwareConnected ? ('green' as const) : ('orange' as const),
-            },
-            {
-              name: 'Database Storage Engine',
-              state: 'JSON Repository + VCS Cloud Sync',
-              tone: 'neutral' as const,
-            },
-          ].map((intg) => (
-            <div key={intg.name} className="flex items-center justify-between px-4 py-3 text-xs">
-              <span className="font-medium text-[#26343A]">{intg.name}</span>
-              <Badge tone={intg.tone}>{intg.state}</Badge>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#55625C]">
+                  <Globe className="h-3.5 w-3.5 text-[#3C7B1F]" />
+                  API &amp; WebSocket Server
+                </span>
+                <Badge tone={backendStatus === 'connected' ? 'green' : 'red'}>
+                  {backendStatus === 'connected' ? 'Connected' : 'Unreachable'}
+                </Badge>
+              </div>
+              <p className="mt-2 truncate font-mono text-xs font-semibold text-[#1E2B30]">
+                {getApiBaseUrl()}
+              </p>
+              <p className="mt-1 text-[11px] leading-snug text-[#66756F]">
+                {backendStatus === 'connected'
+                  ? 'REST API & live WebSocket telemetry channel active.'
+                  : 'Ensure local backend is running on port 4000 or disable VPN for localhost access.'}
+              </p>
             </div>
-          ))}
+
+            <div
+              className={`rounded-lg border border-l-4 bg-[#FAFBF9] p-3.5 ${
+                hardwareConnected
+                  ? 'border-[#DCE5DA] border-l-[#4E9B2A]'
+                  : 'border-[#DCE5DA] border-l-[#D97706]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#55625C]">
+                  <Radio className="h-3.5 w-3.5 text-[#D97706]" />
+                  Hardware Telemetry Link
+                </span>
+                <Badge tone={hardwareConnected ? 'green' : 'orange'}>
+                  {hardwareConnected ? 'Streaming' : 'Standby'}
+                </Badge>
+              </div>
+              <p className="mt-2 font-mono text-xs font-semibold text-[#1E2B30]">
+                /api/hardware/telemetry
+              </p>
+              <p className="mt-1 text-[11px] leading-snug text-[#66756F]">
+                {hardwareConnected
+                  ? `${espCards.length} controller(s) exchanging real-time packets.`
+                  : 'Listening for ESP32 power-on heartbeat (LAN or VCS cloud relay).'}
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-[#DCE5DA] border-l-4 border-l-[#26343A] bg-[#FAFBF9] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#55625C]">
+                  <HardDrive className="h-3.5 w-3.5 text-[#26343A]" />
+                  Storage &amp; Cloud Sync
+                </span>
+                <Badge tone="neutral">Schema v6</Badge>
+              </div>
+              <p className="mt-2 font-mono text-xs font-semibold text-[#1E2B30]">
+                store.json + VCS Cloud
+              </p>
+              <p className="mt-1 text-[11px] leading-snug text-[#66756F]">
+                Primary persistence saved locally with encrypted VCS collection sync.
+              </p>
+            </div>
+          </div>
+
+          {/* Endpoint Configuration Box */}
+          <div className="rounded-lg border border-[#DCE5DA] bg-[#FAFBF9] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-bold text-[#1E2B30]">
+                  <Activity className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                  Active Server Endpoint URL
+                </label>
+                <p className="mt-0.5 text-[11px] text-[#66756F]">
+                  Point this browser to <span className="font-mono">http://localhost:4000</span> on the host PC, or your LAN/hosted API server URL.
+                </p>
+              </div>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <input
+                type="url"
+                value={serverUrl}
+                onChange={(e) => setServerUrl(e.target.value)}
+                placeholder="http://localhost:4000 or https://api.motorops.in"
+                className="h-9 min-w-[260px] flex-1 rounded-md border border-[#D4E2CE] bg-white px-3 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={pinging}
+                onClick={() => void handleTestServerConnection()}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-[#3C7B1F] ${pinging ? 'animate-spin' : ''}`} />
+                {pinging ? 'Testing…' : 'Test Connection'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  setApiBaseUrlOverride(serverUrl);
+                  pushToast({
+                    title: 'Server Endpoint Saved',
+                    description: `Reconnecting REST & WebSocket to ${getApiBaseUrl()}`,
+                    variant: 'info',
+                  });
+                }}
+              >
+                Apply &amp; Reconnect
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setApiBaseUrlOverride(null);
+                  setServerUrl(getApiBaseUrl());
+                  pushToast({
+                    title: 'Default Endpoint Restored',
+                    description: `Active endpoint reset to ${getApiBaseUrl()}`,
+                    variant: 'info',
+                  });
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            </div>
+          </div>
         </div>
       </section>
     </div>
