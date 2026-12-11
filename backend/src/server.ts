@@ -292,6 +292,20 @@ export function createMotorOpsServer(
     next();
   }
 
+  function requireAdminOrModUnlocked(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+    const rawModToken = req.headers['x-mod-token'];
+    if (typeof rawModToken === 'string' && rawModToken.trim()) {
+      requireModUnlocked(req, res, next);
+      return;
+    }
+    if (req.authUser?.userTier === 'Admin') {
+      req.modAdmin = req.authUser;
+      next();
+      return;
+    }
+    res.status(403).json({ error: 'Administrator privileges or Mod authentication required.' });
+  }
+
   function requireDeviceKey(req: Request, res: Response, next: NextFunction): void {
     if (!HARDWARE_DEVICE_KEY) {
       next();
@@ -1257,7 +1271,7 @@ export function createMotorOpsServer(
     });
   });
 
-  app.put('/api/mod/config', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+  app.put('/api/mod/config', requireAuth, requireAdminOrModUnlocked, (req: AuthenticatedRequest, res) => {
     const patch = req.body as Partial<ModConfig>;
     const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
     const result = store.updateModConfig(patch, actor);
@@ -1313,7 +1327,7 @@ export function createMotorOpsServer(
     res.json({ ok: true, modConfig: result.modConfig });
   });
 
-  app.post('/api/mod/systems/:systemId/valves', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+  app.post('/api/mod/systems/:systemId/valves', requireAuth, requireAdminOrModUnlocked, (req: AuthenticatedRequest, res) => {
     const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
     const body = req.body as {
       id?: string;
@@ -1352,7 +1366,7 @@ export function createMotorOpsServer(
     res.json({ ok: true, system: result.system, item: result.item });
   });
 
-  app.delete('/api/mod/systems/:systemId/valves/:valveId', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+  app.delete('/api/mod/systems/:systemId/valves/:valveId', requireAuth, requireAdminOrModUnlocked, (req: AuthenticatedRequest, res) => {
     const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
     const result = store.deleteCustomTankValve(req.params.systemId, req.params.valveId, actor);
     if ('error' in result) {

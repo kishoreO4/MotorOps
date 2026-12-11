@@ -3627,16 +3627,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hiddenOptions?: Partial<ModConfig['hiddenOptions']>;
       espModules?: Record<string, ModEspModuleSettings>;
     }) => {
-      if (!modToken) throw new Error('Unlock Mod first.');
+      if (!modToken && userTier !== 'Admin') throw new Error('Admin access or Mod unlock required.');
       try {
         const res = await apiRequest<{ modConfig: ModConfig }>('/api/mod/config', {
           method: 'PUT',
-          headers: { 'X-Mod-Token': modToken },
+          headers: modToken ? { 'X-Mod-Token': modToken } : undefined,
           body: JSON.stringify(patch),
         });
         setModConfig(res.modConfig);
         pushToast({
-          title: 'Mod Policy Saved',
+          title: 'Workspace Policy Saved',
           description: 'App sections, options, and device policy updated.',
           variant: 'success',
         });
@@ -3645,7 +3645,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return handleModApiError(err);
       }
     },
-    [handleModApiError, modToken, pushToast]
+    [handleModApiError, modToken, pushToast, userTier]
   );
 
   const upsertModEspModule = useCallback(
@@ -3792,13 +3792,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pin?: string;
       }
     ) => {
-      if (!modToken) throw new Error('Unlock Service Personnel first.');
+      if (!modToken && userTier !== 'Admin') throw new Error('Admin access or Service Personnel unlock required.');
       try {
         const res = await apiRequest<{ ok: boolean; system: ScadaSystemSnapshot; item: CustomTankFlowItem }>(
           `/api/mod/systems/${encodeURIComponent(systemId)}/valves`,
           {
             method: 'POST',
-            headers: { 'X-Mod-Token': modToken },
+            headers: modToken ? { 'X-Mod-Token': modToken } : undefined,
             body: JSON.stringify(input),
           }
         );
@@ -3813,18 +3813,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return handleModApiError(err);
       }
     },
-    [handleModApiError, modToken, pushToast]
+    [handleModApiError, modToken, pushToast, userTier]
   );
 
   const removeModTankValve = useCallback(
     async (systemId: string, valveId: string) => {
-      if (!modToken) throw new Error('Unlock Service Personnel first.');
+      if (!modToken && userTier !== 'Admin') throw new Error('Admin access or Service Personnel unlock required.');
       try {
         const res = await apiRequest<{ ok: boolean; system: ScadaSystemSnapshot }>(
           `/api/mod/systems/${encodeURIComponent(systemId)}/valves/${encodeURIComponent(valveId)}`,
           {
             method: 'DELETE',
-            headers: { 'X-Mod-Token': modToken },
+            headers: modToken ? { 'X-Mod-Token': modToken } : undefined,
           }
         );
         setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
@@ -3838,7 +3838,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return handleModApiError(err);
       }
     },
-    [handleModApiError, modToken, pushToast]
+    [handleModApiError, modToken, pushToast, userTier]
   );
 
   const runModServiceAction = useCallback(

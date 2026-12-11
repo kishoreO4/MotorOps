@@ -1,17 +1,32 @@
 import React, { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Camera, Save, Trash2, User } from 'lucide-react';
+import {
+  Bell,
+  Camera,
+  Droplets,
+  LayoutGrid,
+  Palette,
+  Save,
+  Sliders,
+  Trash2,
+  User,
+  Wrench,
+} from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
+import { SettingsAdminPanels } from '../components/workspace/SettingsAdminPanels';
 
 type SettingsSection =
   | 'Profile'
   | 'General'
   | 'Appearance'
   | 'Equipment'
+  | 'Sections'
+  | 'Options'
+  | 'Valves'
   | 'Notifications';
 
 /** Downscale & center-crop an image file into a compact square JPEG data URL for fast storage. */
@@ -52,15 +67,30 @@ export const SettingsPage: React.FC = () => {
     backendStatus,
   } = useApp();
 
-  const [searchParams] = useSearchParams();
-  const sections: SettingsSection[] =
-    userTier === 'Admin'
-      ? ['Profile', 'General', 'Appearance', 'Equipment', 'Notifications']
-      : ['Profile', 'General', 'Appearance', 'Notifications'];
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabMeta: Array<{
+    id: SettingsSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    adminOnly?: boolean;
+  }> = [
+    { id: 'Profile', label: 'Profile', icon: User },
+    { id: 'General', label: 'General', icon: Sliders },
+    { id: 'Appearance', label: 'Appearance', icon: Palette },
+    { id: 'Equipment', label: 'Devices', icon: Wrench, adminOnly: true },
+    { id: 'Sections', label: 'Disable Sections', icon: LayoutGrid, adminOnly: true },
+    { id: 'Options', label: 'Hide Options', icon: Sliders, adminOnly: true },
+    { id: 'Valves', label: 'Valves & Flow', icon: Droplets, adminOnly: true },
+    { id: 'Notifications', label: 'Notifications', icon: Bell },
+  ];
+  const visibleTabs = tabMeta.filter((t) => !t.adminOnly || userTier === 'Admin');
+  const sections = visibleTabs.map((t) => t.id);
   const rawTab = searchParams.get('tab');
   const activeTab: SettingsSection = sections.includes(rawTab as SettingsSection)
     ? (rawTab as SettingsSection)
     : 'Profile';
+  const isAdminPanelTab =
+    activeTab === 'Sections' || activeTab === 'Options' || activeTab === 'Valves';
   const [profileName, setProfileName] = useState(
     () => currentUser?.operatorId ?? currentUser?.username ?? ''
   );
@@ -165,7 +195,33 @@ export const SettingsPage: React.FC = () => {
         }
       />
 
-      {/* Active Settings Form */}
+      {/* Settings Tabs Strip */}
+      <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5">
+        {visibleTabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSearchParams({ tab: tab.id }, { replace: true })}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-[#4E9B2A] text-white shadow-xs'
+                  : 'text-[#55625C] hover:bg-[#F3FAF0] hover:text-[#1E2B30]'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {isAdminPanelTab ? (
+        <SettingsAdminPanels tab={activeTab} />
+      ) : (
+      /* Active Settings Form */
       <form
         onSubmit={handleSave}
         className="rounded-lg border border-[#D4E2CF] bg-white p-3.5 sm:p-4"
@@ -512,6 +568,7 @@ export const SettingsPage: React.FC = () => {
             </Button>
           </div>
       </form>
+      )}
     </div>
   );
 };
