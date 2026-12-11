@@ -21,6 +21,7 @@ import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 import { AddBlockModal, AddHouseModal } from '../components/workspace/BlockHouseModals';
 import { ResidentSetupCard } from '../components/workspace/EspPairingModal';
+import { ServiceControllerPanel } from '../components/workspace/ServiceControllerPanel';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -39,6 +40,7 @@ export const HomePage: React.FC = () => {
     scadaSystems,
     setSelectedSystemId,
     deleteBlock,
+    runModServiceAction,
     modConfig,
   } = useApp();
 
@@ -76,7 +78,7 @@ export const HomePage: React.FC = () => {
         infoTitle="System Overview"
         infoText={
           userTier === 'Admin'
-            ? 'Tracks your blocks, water tanks, houses, and connected controller readings. Add a block or house to get started.'
+            ? 'Start with the Controller Main Menu, 16×2 LCD display mirror, flow menu, and serial monitor at the top. Scroll down for tank levels, blocks, and house quotas.'
             : 'Tracks your assigned block tank levels, house water usage, valve supply status, alerts, and reports.'
         }
         right={
@@ -104,6 +106,17 @@ export const HomePage: React.FC = () => {
       />
 
       <ResidentSetupCard />
+
+      {userTier === 'Admin' && (
+        <ServiceControllerPanel
+          blocks={blocks}
+          selectedSystemId={activeScadaSystem?.systemId}
+          onSelectSystemId={setSelectedSystemId}
+          onRunAction={async (sysId, input) => {
+            await runModServiceAction(sysId, input);
+          }}
+        />
+      )}
 
       {/* 4 Compact Complex KPIs */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
