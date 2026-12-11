@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Droplets,
   Gauge,
@@ -108,6 +110,7 @@ export const ServiceControllerPanel: React.FC<ServiceControllerPanelProps> = ({
   const [mainSection, setMainSection] = useState<MainMenuSection>('OPERATION');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [serialInput, setSerialInput] = useState('');
+  const [showSerialMonitor, setShowSerialMonitor] = useState(false);
   const [factoryConfirmStep, setFactoryConfirmStep] = useState<0 | 1 | 2>(0);
   const [factoryResetScope, setFactoryResetScope] = useState<FactoryResetScope | null>(null);
 
@@ -137,6 +140,8 @@ export const ServiceControllerPanel: React.FC<ServiceControllerPanelProps> = ({
       setBusyKey={setBusyKey}
       serialInput={serialInput}
       setSerialInput={setSerialInput}
+      showSerialMonitor={showSerialMonitor}
+      setShowSerialMonitor={setShowSerialMonitor}
       factoryConfirmStep={factoryConfirmStep}
       setFactoryConfirmStep={setFactoryConfirmStep}
       factoryResetScope={factoryResetScope}
@@ -157,6 +162,8 @@ interface ServiceControllerPanelBodyProps {
   setBusyKey: (next: string | null) => void;
   serialInput: string;
   setSerialInput: (next: string) => void;
+  showSerialMonitor: boolean;
+  setShowSerialMonitor: React.Dispatch<React.SetStateAction<boolean>>;
   factoryConfirmStep: 0 | 1 | 2;
   setFactoryConfirmStep: (next: 0 | 1 | 2) => void;
   factoryResetScope: FactoryResetScope | null;
@@ -174,6 +181,8 @@ const ServiceControllerPanelBody: React.FC<ServiceControllerPanelBodyProps> = ({
   setBusyKey,
   serialInput,
   setSerialInput,
+  showSerialMonitor,
+  setShowSerialMonitor,
   factoryConfirmStep,
   setFactoryConfirmStep,
   factoryResetScope,
@@ -1804,73 +1813,106 @@ const ServiceControllerPanelBody: React.FC<ServiceControllerPanelBodyProps> = ({
         </section>
       </div>
 
-      {/* Service Monitor (Serial & Diagnostic Console) */}
-      <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3">
-        <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
+      {/* Service Monitor (Serial & Diagnostic Console — hidden by default) */}
+      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white">
+        <div
+          className={`gsv-section-head flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${
+            showSerialMonitor ? 'border-b border-[#D4E2CF]' : ''
+          }`}
+        >
           <div className="flex items-center gap-2">
             <Terminal className="h-4 w-4 text-[#2D6E15]" />
             <h2 className="gsv-heading">Service Monitor &amp; Diagnostics</h2>
+            {logs.length > 0 && (
+              <Badge tone="neutral">{logs.length} logs</Badge>
+            )}
           </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busyKey === 'serial:clear'}
-            onClick={() => void runAction('serial:clear', { action: 'serialCmd', cmd: 'clear' })}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear Log
-          </Button>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          {['status', 'i2c', 'ultra', 'flow', 'pins', 'eeprom', 'help'].map((cmdName) => (
-            <button
-              key={cmdName}
-              type="button"
-              disabled={busyKey === `cmd:${cmdName}`}
-              onClick={() => void runAction(`cmd:${cmdName}`, { action: 'serialCmd', cmd: cmdName })}
-              className="cursor-pointer rounded border border-[#C8DFBD] bg-[#EAF4E4] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#2D6E15] transition-colors hover:bg-[#DCEFD2]"
+          <div className="flex items-center gap-1.5">
+            {showSerialMonitor && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busyKey === 'serial:clear'}
+                onClick={() => void runAction('serial:clear', { action: 'serialCmd', cmd: 'clear' })}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear Log
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-expanded={showSerialMonitor}
+              onClick={() => setShowSerialMonitor((prev) => !prev)}
             >
-              {cmdName}
-            </button>
-          ))}
+              {showSerialMonitor ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  Hide Serial Monitor
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  Show Serial Monitor
+                </>
+              )}
+            </Button>
+          </div>
         </div>
 
-        <div className="h-44 overflow-y-auto rounded-md border border-[#26343A] bg-[#162024] p-3 font-mono text-[11px] leading-relaxed text-[#CDE8B5]">
-          {logs.length === 0 ? (
-            <p className="text-[#7E948A]">
-              Service Monitor ready. Click a diagnostic button above or type a command (`help`, `status`, `i2c`, `flow`, `pins`, `eeprom`).
-            </p>
-          ) : (
-            logs.map((line, i) => (
-              <div key={`${i}-${line.slice(0, 12)}`} className="whitespace-pre-wrap break-all">
-                {line}
-              </div>
-            ))
-          )}
-        </div>
+        {showSerialMonitor && (
+          <div className="space-y-3 p-4">
+            <div className="flex flex-wrap gap-1.5">
+              {['status', 'i2c', 'ultra', 'flow', 'pins', 'eeprom', 'help'].map((cmdName) => (
+                <button
+                  key={cmdName}
+                  type="button"
+                  disabled={busyKey === `cmd:${cmdName}`}
+                  onClick={() => void runAction(`cmd:${cmdName}`, { action: 'serialCmd', cmd: cmdName })}
+                  className="cursor-pointer rounded border border-[#C8DFBD] bg-[#EAF4E4] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#2D6E15] transition-colors hover:bg-[#DCEFD2]"
+                >
+                  {cmdName}
+                </button>
+              ))}
+            </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const trimmed = serialInput.trim();
-            if (!trimmed) return;
-            setSerialInput('');
-            void runAction('cmd:custom', { action: 'serialCmd', cmd: trimmed });
-          }}
-          className="flex gap-2"
-        >
-          <input
-            type="text"
-            value={serialInput}
-            onChange={(e) => setSerialInput(e.target.value)}
-            placeholder="Enter command (e.g. status, i2c, flow, ultra, pins, eeprom)..."
-            className="h-8 flex-1 rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-          />
-          <Button type="submit" size="sm" variant="primary" disabled={busyKey === 'cmd:custom'}>
-            Send
-          </Button>
-        </form>
+            <div className="h-44 overflow-y-auto rounded-md border border-[#26343A] bg-[#162024] p-3 font-mono text-[11px] leading-relaxed text-[#CDE8B5]">
+              {logs.length === 0 ? (
+                <p className="text-[#7E948A]">
+                  Service Monitor ready. Click a diagnostic button above or type a command (`help`, `status`, `i2c`, `flow`, `pins`, `eeprom`).
+                </p>
+              ) : (
+                logs.map((line, i) => (
+                  <div key={`${i}-${line.slice(0, 12)}`} className="whitespace-pre-wrap break-all">
+                    {line}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = serialInput.trim();
+                if (!trimmed) return;
+                setSerialInput('');
+                void runAction('cmd:custom', { action: 'serialCmd', cmd: trimmed });
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                value={serialInput}
+                onChange={(e) => setSerialInput(e.target.value)}
+                placeholder="Enter command (e.g. status, i2c, flow, ultra, pins, eeprom)..."
+                className="h-8 flex-1 rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+              />
+              <Button type="submit" size="sm" variant="primary" disabled={busyKey === 'cmd:custom'}>
+                Send
+              </Button>
+            </form>
+          </div>
+        )}
       </section>
     </div>
   );
