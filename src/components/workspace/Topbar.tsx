@@ -554,10 +554,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
 
                 {/* Inner crimson body matching the red mushroom cap */}
                 <div className="m-2 overflow-hidden rounded-xl border-2 border-[#7F1D1D] bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] shadow-inner">
-                  <div className="space-y-2.5 px-5 py-4 text-center text-white">
-                    <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-[#FCA5A5]/50 bg-[#7F1D1D]/70 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#FEF08A]">
-                      E-Stop Warning
-                    </div>
+                  <div className="space-y-2 px-5 py-4 text-center text-white">
                     <p className="text-[13px] font-semibold leading-snug text-white">
                       Clicking Emergency Stop immediately halts all ESP functions (motors, pumps, valves, relays, and timers) except live voltage readings.
                     </p>
