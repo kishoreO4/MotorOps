@@ -701,6 +701,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [hardwareConnected, setHardwareConnected] = useState(false);
   const [blockDirectory, setBlockDirectory] = useState<BlockDirectoryEntry[]>([]);
   const [discoveredEsps, setDiscoveredEsps] = useState<DiscoveredEspDevice[]>([]);
+  const discoveredEspsRef = useRef(discoveredEsps);
+  useEffect(() => {
+    discoveredEspsRef.current = discoveredEsps;
+  }, [discoveredEsps]);
   const [scannedAps, setScannedAps] = useState<ScannedApDevice[]>([]);
   const [wifiStatus, setWifiStatus] = useState<WifiInterfaceStatus | null>(null);
 
@@ -763,6 +767,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [settings]);
   const [modConfig, setModConfig] = useState<ModConfig>(DEFAULT_MOD_CONFIG);
+  const modConfigRef = useRef(modConfig);
+  useEffect(() => {
+    modConfigRef.current = modConfig;
+  }, [modConfig]);
   const [modToken, setModToken] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -3898,7 +3906,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const loadModState = useCallback(async () => {
     if (!modToken) throw new Error('Developer Options is locked.');
     if (modToken === 'offline-mod-token') {
-      return { modConfig, discoveredEsps };
+      return { modConfig: modConfigRef.current, discoveredEsps: discoveredEspsRef.current };
     }
     try {
       const res = await apiRequest<{ modConfig: ModConfig; discoveredEsps: DiscoveredEspDevice[] }>(
@@ -3911,7 +3919,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       return handleModApiError(err);
     }
-  }, [discoveredEsps, handleModApiError, modConfig, modToken]);
+  }, [handleModApiError, modToken]);
 
   const updateModConfig = useCallback(
     async (patch: {

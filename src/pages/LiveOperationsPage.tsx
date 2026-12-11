@@ -389,6 +389,16 @@ export const LiveOperationsPage: React.FC = () => {
         }
       />
 
+      {/* Controller Main Menu, 16x2 LCD, Flow Menu & Service Monitor — always first view before scrolling to the tank schematic */}
+      <ServiceControllerPanel
+        blocks={systemList}
+        selectedSystemId={activeScadaSystem.systemId}
+        onSelectSystemId={setSelectedSystemId}
+        onRunAction={async (sysId, input) => {
+          await runModServiceAction(sysId, input);
+        }}
+      />
+
       {showConfigure && !hidden.configureToolbar && (
         <>
           {/* Block Selector Strip with Add / Remove Controls */}
@@ -495,16 +505,6 @@ export const LiveOperationsPage: React.FC = () => {
           })}
         </div>
       </div>
-
-      {/* Controller Main Menu, 16x2 LCD, Flow Menu & Service Monitor — first view before scrolling to the tank schematic */}
-      <ServiceControllerPanel
-        blocks={systemList}
-        selectedSystemId={activeScadaSystem.systemId}
-        onSelectSystemId={setSelectedSystemId}
-        onRunAction={async (sysId, input) => {
-          await runModServiceAction(sysId, input);
-        }}
-      />
 
       {/* Unified Operations Control Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#DCE5DA] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">

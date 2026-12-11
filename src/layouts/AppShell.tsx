@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Activity, Bell, Cpu, Droplets, FileText, Home, Router, Settings, ShieldAlert, X } from 'lucide-react';
 import { Sidebar } from '../components/workspace/Sidebar';
 import { Topbar } from '../components/workspace/Topbar';
@@ -117,18 +117,15 @@ export const AppShell: React.FC = () => {
               </div>
             )}
 
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={location.pathname}
-                className="flex flex-1 flex-col"
-                initial={settings.reducedMotionOverride ? false : { opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={settings.reducedMotionOverride ? undefined : { opacity: 0 }}
-                transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-              >
-                <Outlet />
-              </motion.div>
-            </AnimatePresence>
+            <motion.div
+              key={location.pathname}
+              className="flex flex-1 flex-col"
+              initial={settings.reducedMotionOverride ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+            >
+              <Outlet />
+            </motion.div>
           </div>
         </main>
       </div>
