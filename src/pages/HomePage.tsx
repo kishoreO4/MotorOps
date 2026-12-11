@@ -73,7 +73,7 @@ export const HomePage: React.FC = () => {
   return (
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
-        eyebrow={`${selectedFacility ? selectedFacility.name : 'Complex Workspace'} · ${userTier === 'Admin' ? 'Admin / Manager' : 'Resident User'}`}
+        eyebrow={`${selectedFacility ? selectedFacility.name : 'Complex Workspace'}`}
         title={`${greeting}, ${currentUser?.username ?? currentUser?.operatorId ?? 'User'}`}
         infoTitle="System Overview"
         infoText={

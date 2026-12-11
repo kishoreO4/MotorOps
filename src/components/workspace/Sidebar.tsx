@@ -532,7 +532,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                     {currentUser?.operatorId || currentUser?.username || 'Apartment User'}
                   </p>
                   <p className="truncate text-[10.5px] text-[#74817B]">
-                    {isAdmin ? 'Admin / Manager' : 'Resident User'}
+                    {currentUser?.facilityAccess || 'MotorOps Workspace'}
                   </p>
                 </div>
               )}

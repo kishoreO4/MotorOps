@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Phone, Shield, User, UserPlus } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Phone, User, UserPlus } from 'lucide-react';
 import { useApp, type PasswordOtpRequestResult } from '../app/AppContext';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
@@ -57,9 +57,6 @@ export const LoginPage: React.FC = () => {
   const [error, setError] = useState('');
 
   const lastUser = useMemo(() => readLastUser(), []);
-  const [accountType, setAccountType] = useState<'User' | 'Admin'>(
-    () => lastUser?.userTier ?? 'User'
-  );
   const typedName = name.trim();
   const activeGreetingName = typedName || lastUser?.username || '';
 
@@ -83,14 +80,10 @@ export const LoginPage: React.FC = () => {
         : 'Enter your registered mobile number to receive a 6-digit OTP';
     }
     if (authTab === 'register') {
-      return accountType === 'Admin'
-        ? 'Create an Admin / Manager workspace account'
-        : 'Create a Resident User workspace account';
+      return 'Create your MotorOps workspace account';
     }
-    return accountType === 'Admin'
-      ? 'Admin / Manager access · Blocks, hardware, pumps & limits'
-      : 'Resident User access · Water usage, tank level, valve & alerts';
-  }, [accountType, authTab, otpRequested]);
+    return 'Sign in to manage blocks, water levels, pumps & alerts';
+  }, [authTab, otpRequested]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,7 +99,6 @@ export const LoginPage: React.FC = () => {
           const res = await requestPasswordResetOtp({
             phoneNumber: phoneNumber.trim(),
             username: name.trim() || undefined,
-            userTier: accountType,
           });
           setOtpRequested(res);
           setOtpCode('');
@@ -139,7 +131,6 @@ export const LoginPage: React.FC = () => {
           otpCode: otpCode.trim(),
           newPassword: password,
           username: name.trim() || undefined,
-          userTier: accountType,
         });
         setAuthTab('login');
         setOtpRequested(null);
@@ -182,10 +173,10 @@ export const LoginPage: React.FC = () => {
     try {
       if (authTab === 'register') {
         const cleanDisplay = displayName.trim() || cleanId;
-        await registerAccount(cleanId, password, accountType, cleanDisplay, phoneNumber.trim());
+        await registerAccount(cleanId, password, 'Admin', cleanDisplay, phoneNumber.trim());
         await promptBrowserPasswordSave(cleanId, password, cleanDisplay);
       } else {
-        await signInWithCredentials(cleanId, password, accountType);
+        await signInWithCredentials(cleanId, password);
         await promptBrowserPasswordSave(cleanId, password, cleanId);
       }
     } catch (err) {
@@ -272,41 +263,6 @@ export const LoginPage: React.FC = () => {
             </div>
 
             <form method="post" action="#" onSubmit={handleSubmit} className="mt-4 space-y-3.5">
-              <div>
-                <span className="block text-xs font-medium text-[#1E2B30]">Account Role</span>
-                <div className="mt-1 grid grid-cols-2 gap-2 rounded-lg border border-[#D4E2CE] bg-[#F2F7F0] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setAccountType('User')}
-                    className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
-                      accountType === 'User'
-                        ? 'bg-white text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
-                        : 'text-[#66756F] hover:text-[#1E2B30]'
-                    }`}
-                  >
-                    <User className="h-3.5 w-3.5 text-[#4E9B2A]" />
-                    Resident User
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAccountType('Admin')}
-                    className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-all ${
-                      accountType === 'Admin'
-                        ? 'bg-white text-[#1E2B30] shadow-xs border border-[#C8DFBD]'
-                        : 'text-[#66756F] hover:text-[#1E2B30]'
-                    }`}
-                  >
-                    <Shield className="h-3.5 w-3.5 text-[#D1602D]" />
-                    Admin / Manager
-                  </button>
-                </div>
-                <p className="mt-1.5 rounded-md border border-[#E4EDE0] bg-[#F7FBF5] px-2.5 py-1.5 text-[11px] leading-snug text-[#4E6155]">
-                  {accountType === 'Admin'
-                    ? 'Manage apartment blocks, ESP32 hardware pairing, pumps, limits, schedules & firmware updates.'
-                    : 'View your house water usage, tank level, valve ON/OFF toggle, alerts & reports.'}
-                </p>
-              </div>
-
               {authTab !== 'forgot' && (
                 <div>
                   <div className="flex items-center justify-between">
@@ -318,7 +274,6 @@ export const LoginPage: React.FC = () => {
                         type="button"
                         onClick={() => {
                           setName(lastUser.username ?? '');
-                          if (lastUser.userTier) setAccountType(lastUser.userTier);
                         }}
                         className="text-[11px] font-medium text-[#2D6E15] hover:underline"
                       >

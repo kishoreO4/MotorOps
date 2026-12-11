@@ -1372,12 +1372,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        const tierMatches = mergedPool.filter((a) => {
-          const nameOk =
-            a.username.toLowerCase() === lower || a.operatorId.toLowerCase() === lower;
-          if (!nameOk) return false;
-          return requestedTier ? a.userTier === requestedTier : true;
-        });
+        const tierMatches = mergedPool
+          .filter((a) => {
+            const nameOk =
+              a.username.toLowerCase() === lower || a.operatorId.toLowerCase() === lower;
+            if (!nameOk) return false;
+            return requestedTier ? a.userTier === requestedTier : true;
+          })
+          .sort((a, b) => (a.userTier === b.userTier ? 0 : a.userTier === 'Admin' ? -1 : 1));
 
         let matchedAcc: CachedAuthAccount | null = null;
         for (const candidate of tierMatches) {
@@ -1391,7 +1393,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (!matchedAcc && clean === '12345678' && password === '87654321') {
-          const fallbackTier = requestedTier === 'Admin' ? 'Admin' : 'User';
+          const fallbackTier = requestedTier === 'User' ? 'User' : 'Admin';
           matchedAcc = {
             id: fallbackTier === 'Admin' ? 'USR-2' : 'USR-1',
             username: '12345678',

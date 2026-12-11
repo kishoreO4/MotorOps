@@ -325,11 +325,11 @@ export const ModPage: React.FC = () => {
     return (
       <div className="space-y-4">
         <PageHeader
-          eyebrow="Admin Restricted"
+          eyebrow="ESP Hardware Admin"
           title="Developer Options"
-          subtitle="Password-protected ESP modules, GPIO pin mapping, firmware OTA, and server settings."
+          subtitle="Password-protected ESP MAC address, serial no, firmware version, GPIO pins & OTA updates."
           infoTitle="Developer Options Access"
-          infoText="Enter the Developer Options password to manage registered ESP32 modules, hardware GPIO pin mappings, wireless OTA updates, and backend server URLs."
+          infoText="Enter the Hardware Admin password to view ESP32 MAC address, serial/device ID, firmware version, GPIO pin mapping, wireless OTA updates, and backend server URLs."
           right={
             <Badge tone="orange" dot>
               Locked
@@ -341,15 +341,15 @@ export const ModPage: React.FC = () => {
           <div className="gsv-section-head flex items-center justify-between px-4 py-3">
             <div className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">Developer Password Required</h2>
+              <h2 className="gsv-heading">Hardware Admin Password Required</h2>
             </div>
-            <Badge tone="neutral">Admin Only</Badge>
+            <Badge tone="neutral">Admin Mode</Badge>
           </div>
 
           <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-3.5 p-5">
             <p className="text-xs leading-relaxed text-[#55625C]">
               Enter the <strong className="text-[#1E2B30]">Developer Options Password</strong>{' '}
-              and submit to unlock ESP modules, GPIO pin mapping, firmware OTA, and integrations.
+              to unlock ESP MAC address, serial no, version details, GPIO pin mapping, firmware OTA, and integrations.
             </p>
 
             <div>

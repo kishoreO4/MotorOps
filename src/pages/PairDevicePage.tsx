@@ -1066,10 +1066,8 @@ export const PairDevicePage: React.FC = () => {
                               )}
                             </div>
                             <p className="mt-0.5 truncate font-mono text-[10.5px] text-[#74817B]">
-                              {dev.deviceId} · {dev.pairingCode}
-                              {dev.wifiSsid ? ` · Wi-Fi: ${dev.wifiSsid}` : ''}
+                              Pairing: {dev.pairingCode}
                               {dev.ipAddress ? ` · ${dev.ipAddress}` : ''}
-                              {dev.firmwareVersion ? ` · v${dev.firmwareVersion}` : ''}
                             </p>
                           </div>
                         </div>

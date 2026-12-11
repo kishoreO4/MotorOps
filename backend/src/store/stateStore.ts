@@ -576,7 +576,7 @@ export class StateStore {
     userTier: 'Admin' | 'User';
   }): StoredUserRecord {
     const cleanUsername = params.username.trim() || 'Remote Operator';
-    const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
+    const tier: 'Admin' | 'User' = params.userTier === 'User' ? 'User' : 'Admin';
     const existing = this.db.users.find(
       (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userTier === tier
     );
@@ -610,7 +610,7 @@ export class StateStore {
       return null;
     }
     const cleanPhone = params.phoneNumber ? normalizeMobileNumber(params.phoneNumber) ?? undefined : undefined;
-    const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
+    const tier: 'Admin' | 'User' = params.userTier === 'User' ? 'User' : 'Admin';
     const existing = this.db.users.find(
       (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userTier === tier
     );
@@ -668,7 +668,7 @@ export class StateStore {
       }
       normalizedPhone = parsed;
     }
-    const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
+    const tier: 'Admin' | 'User' = params.userTier === 'User' ? 'User' : 'Admin';
     const exists = this.db.users.find(
       (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userTier === tier
     );
@@ -788,12 +788,14 @@ export class StateStore {
     userTier?: 'Admin' | 'User';
   }): StoredUserRecord | null {
     const clean = params.username.trim().toLowerCase();
-    const candidates = this.db.users.filter((u) => {
-      const nameMatch =
-        u.username.toLowerCase() === clean || u.operatorId.toLowerCase() === clean;
-      if (!nameMatch) return false;
-      return params.userTier ? u.userTier === params.userTier : true;
-    });
+    const candidates = this.db.users
+      .filter((u) => {
+        const nameMatch =
+          u.username.toLowerCase() === clean || u.operatorId.toLowerCase() === clean;
+        if (!nameMatch) return false;
+        return params.userTier ? u.userTier === params.userTier : true;
+      })
+      .sort((a, b) => (a.userTier === b.userTier ? 0 : a.userTier === 'Admin' ? -1 : 1));
     const match = candidates.find((u) => verifyPassword(params.password, u.passwordHash));
     if (!match) return null;
     match.lastLoginAt = new Date().toISOString();
@@ -827,7 +829,7 @@ export class StateStore {
     });
     if (candidates.length === 0) {
       return {
-        error: 'No account found with that mobile number (check Account Role or User ID).',
+        error: 'No account found with that mobile number (check your User ID).',
         status: 404,
       };
     }

@@ -134,12 +134,6 @@ export const EquipmentDetailPage: React.FC = () => {
                 <dd className="font-mono text-[#26343A]">{item.specs.capacity}</dd>
               </div>
             )}
-            {item.specs.firmwareVersion && (
-              <div className="flex justify-between">
-                <dt className="text-[#74817B]">Firmware</dt>
-                <dd className="font-mono text-[#26343A]">{item.specs.firmwareVersion}</dd>
-              </div>
-            )}
             <div className="flex justify-between">
               <dt className="text-[#74817B]">Last Communication</dt>
               <dd className="font-mono text-[#26343A]">{item.lastCommunication}</dd>

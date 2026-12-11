@@ -328,8 +328,8 @@ export const SettingsPage: React.FC = () => {
                     <span className="truncate text-[#55625C]">
                       {currentUser?.facilityAccess ?? 'MotorOps Workspace'}
                     </span>
-                    <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>
-                      {userTier === 'Admin' ? 'Admin / Manager' : 'Resident User'}
+                    <Badge tone="green">
+                      Workspace Account
                     </Badge>
                   </div>
                 </div>
