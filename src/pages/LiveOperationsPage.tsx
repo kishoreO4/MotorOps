@@ -30,6 +30,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import type { StageOperationMode, WlcSubMode } from '../types/domain';
 import { AddBlockModal, AddHouseModal } from '../components/workspace/BlockHouseModals';
 import { EspPlcPanel } from '../components/workspace/EspPlcPanel';
+import { ServiceControllerPanel } from '../components/workspace/ServiceControllerPanel';
 
 export const LiveOperationsPage: React.FC = () => {
   const {
@@ -49,6 +50,7 @@ export const LiveOperationsPage: React.FC = () => {
     updateProtectionConfig,
     userTier,
     zeroBlockReadings,
+    runModServiceAction,
     valveLogs,
     clearValveLogs,
     alarms,
@@ -493,6 +495,16 @@ export const LiveOperationsPage: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* Controller Main Menu, 16x2 LCD, Flow Menu & Service Monitor — first view before scrolling to the tank schematic */}
+      <ServiceControllerPanel
+        blocks={systemList}
+        selectedSystemId={activeScadaSystem.systemId}
+        onSelectSystemId={setSelectedSystemId}
+        onRunAction={async (sysId, input) => {
+          await runModServiceAction(sysId, input);
+        }}
+      />
 
       {/* Unified Operations Control Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#DCE5DA] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(38,52,58,0.03)]">

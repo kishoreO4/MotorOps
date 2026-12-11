@@ -398,6 +398,7 @@ export type VcsRemoteCommandKind =
   | 'ALARM_ACTION'
   | 'OTA_CONFIG'
   | 'OTA_UPDATE'
+  | 'SERVICE_CMD'
   | 'REGISTER_USER'
   | 'REQUEST_PASSWORD_OTP'
   | 'RESET_PASSWORD_OTP';
@@ -3866,27 +3867,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payload?: Record<string, unknown>;
       }
     ) => {
-      if (!modToken) throw new Error('Unlock Service Personnel first.');
-      if (modToken === 'offline-mod-token') {
+      if (!modToken && userTier !== 'Admin') {
+        throw new Error('Admin access or Service Personnel unlock required.');
+      }
+      if (modToken === 'offline-mod-token' || backendStatus !== 'connected') {
         let msg = `Applied ${input.action}`;
         setScadaSystems((prev) => {
           const cur = prev[systemId];
           if (!cur) return prev;
           const nextAuto = { ...cur.autoControl };
           let nextPump = cur.pumpState;
+          let nextOp = cur.operatingMode;
+          const nextHw = cur.hardware ? { ...cur.hardware } : undefined;
           if (input.action === 'opMode') {
             nextAuto.operationMode =
               String(input.value) === 'STARTER' ? 'STARTER' : String(input.value) === 'DUAL' ? 'DUAL' : 'NORMAL';
+            nextAuto.dualProbeEnabled = nextAuto.operationMode === 'DUAL';
             msg = `System mode set to ${nextAuto.operationMode}`;
           } else if (input.action === 'normalSub') {
             nextAuto.normalSubMode = String(input.value) as typeof nextAuto.normalSubMode;
             msg = `Run mode set to ${nextAuto.normalSubMode}`;
           } else if (input.action === 'timingMode') {
             nextAuto.timingMode = String(input.value) as typeof nextAuto.timingMode;
+            nextOp = nextAuto.timingMode === 'MANUAL' ? 'MANUAL' : 'AUTO';
             msg = `Timing program set to ${nextAuto.timingMode}`;
           } else if (input.action === 'wlcSub') {
             nextAuto.wlcSubMode =
               String(input.value) === 'FLOW' ? 'FLOW' : String(input.value) === 'FLOAT' ? 'FLOAT' : 'ULTRASONIC';
+            if (nextHw) nextHw.wlcSubMode = nextAuto.wlcSubMode;
             msg = `Level sensor set to ${nextAuto.wlcSubMode}`;
           } else if (input.action === 'ultraMode') {
             nextAuto.wlcSubMode = 'ULTRASONIC';
@@ -3896,13 +3904,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             nextAuto.displayUnit = String(input.value) as typeof nextAuto.displayUnit;
           } else if (input.action === 'semiControl') {
             nextPump = input.value ? 'RUNNING' : 'STOPPED';
+          } else if (input.action === 'toggleLcdPage' && nextHw) {
+            nextHw.lcdPage = nextHw.lcdPage === 1 ? 0 : 1;
+          } else if (input.action === 'resetFlow' && nextHw) {
+            nextHw.totalFlowLiters = 0;
+            msg = 'Total flow counter reset via cloud';
           }
           return {
             ...prev,
-            [systemId]: { ...cur, pumpState: nextPump, autoControl: nextAuto },
+            [systemId]: {
+              ...cur,
+              operatingMode: nextOp,
+              pumpState: nextPump,
+              autoControl: nextAuto,
+              ...(nextHw ? { hardware: nextHw } : {}),
+            },
           };
         });
-        pushToast({ title: 'Service Console (Offline)', description: msg, variant: 'info' });
+        void pushVcsRemoteCommand('SERVICE_CMD', systemId, input);
+        if (input.action !== 'serialCmd') {
+          pushToast({
+            title: backendStatus !== 'connected' ? 'Service Console (Cloud)' : 'Service Console',
+            description: msg,
+            variant: 'info',
+          });
+        }
         return msg;
       }
       try {
@@ -3910,7 +3936,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           `/api/mod/systems/${encodeURIComponent(systemId)}/service-action`,
           {
             method: 'POST',
-            headers: { 'X-Mod-Token': modToken },
+            headers: modToken ? { 'X-Mod-Token': modToken } : undefined,
             body: JSON.stringify(input),
           }
         );
@@ -3927,7 +3953,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return handleModApiError(err);
       }
     },
-    [handleModApiError, modToken, pushToast]
+    [backendStatus, handleModApiError, modToken, pushToast, pushVcsRemoteCommand, userTier]
   );
 
   const facilities = useMemo<WorkspaceFacility[]>(

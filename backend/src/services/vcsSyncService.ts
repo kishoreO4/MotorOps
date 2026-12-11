@@ -52,6 +52,7 @@ export type VcsRemoteCommandKind =
   | 'ALARM_ACTION'
   | 'OTA_CONFIG'
   | 'OTA_UPDATE'
+  | 'SERVICE_CMD'
   | 'REGISTER_USER'
   | 'REQUEST_PASSWORD_OTP'
   | 'RESET_PASSWORD_OTP';
@@ -823,6 +824,27 @@ export class VcsCloudSyncService {
           return true;
         }
         return false;
+      }
+      case 'SERVICE_CMD': {
+        if (!sysId || !canAccess || tier !== 'Admin') return false;
+        const action = typeof pl.action === 'string' ? pl.action.trim() : '';
+        if (!action) return false;
+        const result = this.store.runModServiceAction(
+          sysId,
+          {
+            action: action as Parameters<StateStore['runModServiceAction']>[1]['action'],
+            value: pl.value as string | number | boolean | undefined,
+            cmd: typeof pl.cmd === 'string' ? pl.cmd : undefined,
+            payload:
+              pl.payload && typeof pl.payload === 'object' && !Array.isArray(pl.payload)
+                ? (pl.payload as Record<string, unknown>)
+                : undefined,
+          },
+          actor
+        );
+        if (!result) return false;
+        this.onHardwareCommand(sysId, result.command);
+        return true;
       }
       default:
         return false;

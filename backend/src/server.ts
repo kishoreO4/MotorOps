@@ -1381,7 +1381,7 @@ export function createMotorOpsServer(
   app.post(
     '/api/mod/systems/:systemId/service-action',
     requireAuth,
-    requireModUnlocked,
+    requireAdminOrModUnlocked,
     (req: AuthenticatedRequest, res) => {
       const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
       const body = req.body as {

@@ -51,6 +51,8 @@ const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 interface ServiceControllerPanelProps {
   blocks: ScadaSystemSnapshot[];
+  selectedSystemId?: string;
+  onSelectSystemId?: (systemId: string) => void;
   onRunAction: (
     systemId: string,
     input: {
@@ -93,9 +95,16 @@ function buildFallbackLcd(sys: ScadaSystemSnapshot): { line0: string; line1: str
 
 export const ServiceControllerPanel: React.FC<ServiceControllerPanelProps> = ({
   blocks,
+  selectedSystemId: controlledSystemId,
+  onSelectSystemId,
   onRunAction,
 }) => {
-  const [selectedSystemId, setSelectedSystemId] = useState<string>(blocks[0]?.systemId ?? '');
+  const [internalSystemId, setInternalSystemId] = useState<string>(blocks[0]?.systemId ?? '');
+  const selectedSystemId = controlledSystemId ?? internalSystemId;
+  const handleSelectSystemId = (nextId: string) => {
+    setInternalSystemId(nextId);
+    onSelectSystemId?.(nextId);
+  };
   const [mainSection, setMainSection] = useState<MainMenuSection>('OPERATION');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [serialInput, setSerialInput] = useState('');
@@ -121,7 +130,7 @@ export const ServiceControllerPanel: React.FC<ServiceControllerPanelProps> = ({
       blocks={blocks}
       activeSystem={activeSystem}
       selectedSystemId={activeSystem.systemId}
-      onSelectSystemId={setSelectedSystemId}
+      onSelectSystemId={handleSelectSystemId}
       mainSection={mainSection}
       setMainSection={setMainSection}
       busyKey={busyKey}

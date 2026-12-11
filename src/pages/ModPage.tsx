@@ -7,7 +7,6 @@ import {
   EyeOff,
   Globe,
   Lock,
-  Monitor,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -25,10 +24,9 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
 import { EspPlcIoAssignmentPanel } from '../components/workspace/EspPlcIoAssignmentPanel';
 import { OtaFirmwarePanel } from '../components/workspace/OtaFirmwarePanel';
-import { ServiceControllerPanel } from '../components/workspace/ServiceControllerPanel';
 import type { ModEspModuleSettings } from '../types/domain';
 
-type ModTab = 'console' | 'esp' | 'pins' | 'ota' | 'integrations';
+type ModTab = 'esp' | 'pins' | 'ota' | 'integrations';
 
 export const ModPage: React.FC = () => {
   const {
@@ -41,7 +39,6 @@ export const ModPage: React.FC = () => {
     removeModEspModule,
     updateModDevicePins,
     sendModDeviceCommand,
-    runModServiceAction,
     discoveredEsps,
     scadaSystems,
     backendStatus,
@@ -63,7 +60,6 @@ export const ModPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const validTabs: ModTab[] = [
-    'console',
     'esp',
     'pins',
     'ota',
@@ -72,7 +68,7 @@ export const ModPage: React.FC = () => {
   const activeTab: ModTab =
     requestedTab && validTabs.includes(requestedTab as ModTab)
       ? (requestedTab as ModTab)
-      : 'console';
+      : 'esp';
   const setActiveTab = (next: ModTab) => {
     setSearchParams({ tab: next }, { replace: true });
   };
@@ -302,7 +298,7 @@ export const ModPage: React.FC = () => {
       <PageHeader
         eyebrow="Admin Console"
         title="Technician Settings"
-        subtitle="Mode switching, flow diagnostics, LCD display mirror, service monitor, section locks, ESP modules, and pin mapping."
+        subtitle="ESP modules, GPIO pin mapping, firmware OTA, and server integration settings."
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="green" dot>
@@ -324,10 +320,9 @@ export const ModPage: React.FC = () => {
       />
 
       {/* Mod Navigation Tabs */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5 sm:grid-cols-4">
         {(
           [
-            { id: 'console', label: 'Main Menu & Monitor', icon: Monitor },
             { id: 'esp', label: 'ESP Modules', icon: Cpu },
             { id: 'pins', label: 'GPIO Pin Mapping', icon: Wrench },
             { id: 'ota', label: 'Firmware OTA', icon: CloudDownload },
@@ -354,17 +349,7 @@ export const ModPage: React.FC = () => {
         })}
       </div>
 
-      {/* Tab 0: Mode Switching, Flow Menu, LCD Display & Service Monitor */}
-      {activeTab === 'console' && (
-        <ServiceControllerPanel
-          blocks={blocks}
-          onRunAction={async (systemId, input) => {
-            await runModServiceAction(systemId, input);
-          }}
-        />
-      )}
-
-      {/* Tab 4: ESP Modules */}
+      {/* Tab 1: ESP Modules */}
       {activeTab === 'esp' && (
         <div className="space-y-3.5">
           <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">

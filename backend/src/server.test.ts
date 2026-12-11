@@ -1585,14 +1585,22 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     assert.equal(pollBody.configBundle.timingMode, 'MANUAL');
   });
 
-  it('gates Service Personnel Mode Switching, Flow Menu, LCD Display & Service Monitor behind Mod Auth', async () => {
-    // 1. Blocked without X-Mod-Token
+  it('allows Admin & Mod Auth for Mode Switching, Flow Menu, LCD Display & Service Monitor while blocking unprivileged Users', async () => {
+    // 1. Resident User without X-Mod-Token is blocked (403)
     const deniedRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
       body: JSON.stringify({ action: 'opMode', value: 'STARTER' }),
     });
     assert.equal(deniedRes.status, 403);
+
+    // 2. Admin can call directly without X-Mod-Token from main Live Operations workspace
+    const adminDirectRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ action: 'opMode', value: 'DUAL' }),
+    });
+    assert.equal(adminDirectRes.status, 200);
 
     // Unlock Mod
     const unlockRes = await fetch(`${baseUrl}/api/mod/unlock`, {
@@ -1602,7 +1610,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     });
     const { modToken } = (await unlockRes.json()) as { modToken: string };
 
-    // 2. Mode Switching + Display Unit + LCD Toggle + Flow Reset + Serial Monitor cmd
+    // 3. Mode Switching + Display Unit + LCD Toggle + Flow Reset + Serial Monitor cmd
     const opRes = await fetch(`${baseUrl}/api/mod/systems/${systemId}/service-action`, {
       method: 'POST',
       headers: {
