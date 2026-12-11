@@ -715,6 +715,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : {};
   });
   const scadaSystemsRef = useRef(scadaSystems);
+  const stateHydratedRef = useRef(false);
+  const seenCriticalAlarmsRef = useRef<Set<string> | null>(null);
+  const prevHardwareLiveRef = useRef(false);
+  const tankZoneStateRef = useRef<Record<string, 'normal' | 'low' | 'high'>>({});
+  const cutoffHouseIdsRef = useRef<Set<string> | null>(null);
   useEffect(() => {
     scadaSystemsRef.current = scadaSystems;
     if (currentUser && backendStatus !== 'connected') {
@@ -767,7 +772,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
     const id = nextSeqId('toast');
-    setToasts((prev) => [...prev, { ...toast, id }]);
+    setToasts((prev) => [...prev.slice(-2), { ...toast, id }]);
     if ((toast.variant === 'error' || toast.variant === 'warning') && settingsRef.current.notifySoundAlerts) {
       playAlertChime();
     }
@@ -930,7 +935,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.trendHistory) setTrendHistory(data.trendHistory);
         if (data.blockTrends) setBlockTrends(data.blockTrends);
         if (data.valveLogs) setValveLogs(data.valveLogs);
-        if (data.alarms) setAlarms(data.alarms);
+        if (data.alarms) {
+          if (!stateHydratedRef.current) {
+            seenCriticalAlarmsRef.current = new Set(data.alarms.map((a) => a.id));
+          }
+          setAlarms(data.alarms);
+        }
         if (data.reports) setReports(data.reports);
         if (data.projects) setProjects(data.projects);
         if (data.activities) setActivities(data.activities);
@@ -939,6 +949,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.modConfig) setModConfig(data.modConfig);
         if (data.discoveredEsps) setDiscoveredEsps(data.discoveredEsps);
         if (data.blockDirectory) setBlockDirectory(data.blockDirectory);
+        if (!stateHydratedRef.current) {
+          stateHydratedRef.current = true;
+        }
         setBackendStatus('connected');
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -1159,12 +1172,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const isFresh = (Number.isFinite(ageMs) && ageMs <= 25000) || backendHeartbeatFresh;
 
         if (snap.scadaSystems && Object.keys(snap.scadaSystems).length > 0) {
+          if (!stateHydratedRef.current) {
+            const initCutoffs = new Set<string>();
+            for (const sys of Object.values(snap.scadaSystems)) {
+              for (const h of sys.destinationTank.floorUsers) {
+                if (h.cutoffActive) initCutoffs.add(`${sys.systemId}:${h.id}`);
+              }
+            }
+            cutoffHouseIdsRef.current = initCutoffs;
+          }
           setScadaSystems(snap.scadaSystems);
         }
         if (snap.blockTrends) setBlockTrends(snap.blockTrends);
         if (snap.trendHistory) setTrendHistory(snap.trendHistory);
         if (snap.valveLogs) setValveLogs(snap.valveLogs);
-        if (snap.alarms) setAlarms(snap.alarms);
+        if (snap.alarms) {
+          if (!stateHydratedRef.current) {
+            seenCriticalAlarmsRef.current = new Set(snap.alarms.map((a) => a.id));
+          }
+          setAlarms(snap.alarms);
+        }
         if (snap.reports) setReports(snap.reports);
         if (snap.activities) setActivities(snap.activities);
         if (snap.notifications) setNotifications(snap.notifications);
@@ -1180,7 +1207,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : snap.discoveredEsps.map((d) => ({ ...d, remoteControllable: false }))
           );
         }
-        setHardwareConnected(isFresh && Boolean(snap.hardwareConnected));
+        const resolvedLive = isFresh && Boolean(snap.hardwareConnected);
+        if (!stateHydratedRef.current) {
+          prevHardwareLiveRef.current = resolvedLive;
+          stateHydratedRef.current = true;
+        }
+        setHardwareConnected(resolvedLive);
       } catch {
         if (!cancelled) setVcsCloudConnected(false);
       }
@@ -3623,13 +3655,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [backendStatus]);
 
   // Live Notification Rule Watchers (critical alarms, offline controller, tank low/high %, house cutoffs)
-  const seenCriticalAlarmsRef = useRef<Set<string> | null>(null);
-  const prevHardwareLiveRef = useRef(false);
-  const tankZoneStateRef = useRef<Record<string, 'normal' | 'low' | 'high'>>({});
-  const cutoffHouseIdsRef = useRef<Set<string> | null>(null);
-
   useEffect(() => {
     if (!currentUser) {
+      stateHydratedRef.current = false;
       seenCriticalAlarmsRef.current = null;
       prevHardwareLiveRef.current = false;
       tankZoneStateRef.current = {};
@@ -3638,24 +3666,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser]);
 
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !stateHydratedRef.current) return;
     if (seenCriticalAlarmsRef.current === null) {
       seenCriticalAlarmsRef.current = new Set(alarms.map((a) => a.id));
       return;
     }
     const seen = seenCriticalAlarmsRef.current;
+    let poppedInBatch = 0;
     for (const alarm of alarms) {
       if (seen.has(alarm.id)) continue;
       seen.add(alarm.id);
       if (alarm.status === 'Active' && alarm.severity === 'Critical' && settings.notifyCriticalAlarms) {
+        if (poppedInBatch >= 1) continue;
+        poppedInBatch += 1;
+        const cleanEquip = alarm.equipmentName.replace(/Â·/g, '·');
+        const cleanDesc = alarm.description.replace(/Â·/g, '·');
         window.setTimeout(() => {
           pushToast({
-            title: `Critical Alarm · ${alarm.equipmentName}`,
-            description: alarm.description,
+            title: `Critical Alarm · ${cleanEquip}`,
+            description: cleanDesc,
             variant: 'error',
           });
           if (settings.notifyDesktopPush) {
-            sendDesktopNotification(`Critical Alarm: ${alarm.equipmentName}`, alarm.description);
+            sendDesktopNotification(`Critical Alarm: ${cleanEquip}`, cleanDesc);
           }
         }, 0);
       }
@@ -3663,7 +3696,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [alarms, currentUser, pushToast, settings.notifyCriticalAlarms, settings.notifyDesktopPush]);
 
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !stateHydratedRef.current) return;
     const wasLive = prevHardwareLiveRef.current;
     prevHardwareLiveRef.current = hardwareConnected;
     if (wasLive && !hardwareConnected && settings.notifyOfflineControllers) {
@@ -3680,7 +3713,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser, hardwareConnected, pushToast, settings.notifyDesktopPush, settings.notifyOfflineControllers]);
 
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !stateHydratedRef.current) return;
     const systems = Object.values(scadaSystems);
     if (systems.length === 0) return;
     const shortTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
