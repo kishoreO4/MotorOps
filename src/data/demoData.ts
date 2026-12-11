@@ -53,6 +53,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notifyCriticalAlarms: true,
   notifyModeChanges: true,
   notifyOfflineControllers: true,
+  notifyTankThresholds: true,
+  notifyQuotaCutoffs: true,
+  notifySoundAlerts: false,
+  notifyDesktopPush: false,
 };
 
 function defaultValveSchedules(): ValveSchedulesConfig {

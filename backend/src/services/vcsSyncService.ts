@@ -53,6 +53,7 @@ export type VcsRemoteCommandKind =
   | 'OTA_CONFIG'
   | 'OTA_UPDATE'
   | 'SERVICE_CMD'
+  | 'UPDATE_SETTINGS'
   | 'REGISTER_USER'
   | 'REQUEST_PASSWORD_OTP'
   | 'RESET_PASSWORD_OTP';
@@ -844,6 +845,11 @@ export class VcsCloudSyncService {
         );
         if (!result) return false;
         this.onHardwareCommand(sysId, result.command);
+        return true;
+      }
+      case 'UPDATE_SETTINGS': {
+        if (tier !== 'Admin') return false;
+        this.store.updateSettings(pl);
         return true;
       }
       default:

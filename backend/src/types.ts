@@ -530,6 +530,10 @@ export interface AppSettings {
   notifyCriticalAlarms: boolean;
   notifyModeChanges: boolean;
   notifyOfflineControllers: boolean;
+  notifyTankThresholds: boolean;
+  notifyQuotaCutoffs: boolean;
+  notifySoundAlerts: boolean;
+  notifyDesktopPush: boolean;
 }
 
 export interface HardwareHouseFlowSample {

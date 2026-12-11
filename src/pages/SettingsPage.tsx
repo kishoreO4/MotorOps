@@ -86,8 +86,13 @@ export const SettingsPage: React.FC = () => {
     updateUserProfile,
     settings,
     updateSettings,
+    sendTestNotification,
     backendStatus,
   } = useApp();
+
+  const [notifPerm, setNotifPerm] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported'
+  );
 
   const [searchParams] = useSearchParams();
   const tabMeta: Array<{
@@ -443,29 +448,50 @@ export const SettingsPage: React.FC = () => {
 
           {activeTab === 'Notifications' && (
             <div className="space-y-3">
-              <div className="gsv-section-head -mx-3.5 -mt-3.5 mb-3 rounded-t-[7px] px-4 py-2.5 sm:-mx-4 sm:-mt-4">
+              <div className="gsv-section-head -mx-3.5 -mt-3.5 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-2.5 sm:-mx-4 sm:-mt-4">
                 <h2 className="gsv-heading">Notification Settings</h2>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => sendTestNotification(draft)}
+                >
+                  Send Test Alert
+                </Button>
               </div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
+                Event Triggers
+              </p>
               {[
                 {
                   key: 'notifyCriticalAlarms' as const,
-                  title: 'Critical Alarm Banner & Toast',
-                  desc: 'Surface critical alerts immediately inside the workspace.',
+                  title: 'Critical Alarm Popups & Toasts',
+                  desc: 'Pop immediate warning toasts when critical electrical or dry-run alarms trigger.',
                 },
                 {
                   key: 'notifyModeChanges' as const,
                   title: 'Operating Mode Switches',
-                  desc: 'Log and notify when systems change between AUTO and MANUAL.',
+                  desc: 'Add bell notifications and popups when systems switch between AUTO and MANUAL.',
                 },
                 {
                   key: 'notifyOfflineControllers' as const,
-                  title: 'Controller Offline Alert',
-                  desc: 'Notify when a connected controller goes offline.',
+                  title: 'Controller Offline Alerts',
+                  desc: 'Alert immediately when an active ESP32 controller loses live telemetry connection.',
+                },
+                {
+                  key: 'notifyTankThresholds' as const,
+                  title: 'Low & High Tank Level Alerts',
+                  desc: `Alert when tank water crosses your low (${tankLowInput}%) or high (${tankHighInput}%) warning thresholds.`,
+                },
+                {
+                  key: 'notifyQuotaCutoffs' as const,
+                  title: 'House Burst & Water Cutoff Alerts',
+                  desc: 'Alert immediately when a house exceeds its burst limit and water supply locks at 0 L/min.',
                 },
               ].map((item) => (
                 <label
                   key={item.key}
-                  className="flex items-start gap-3 rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-3"
+                  className="flex cursor-pointer items-start gap-3 rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-3 transition-colors hover:border-[#C8DFBD]"
                 >
                   <input
                     type="checkbox"
@@ -481,6 +507,75 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 </label>
               ))}
+
+              <p className="pt-1 text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
+                Sound &amp; Desktop Delivery
+              </p>
+              <label className="flex cursor-pointer items-start gap-3 rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-3 transition-colors hover:border-[#C8DFBD]">
+                <input
+                  type="checkbox"
+                  checked={draft.notifySoundAlerts}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, notifySoundAlerts: e.target.checked }))
+                  }
+                  className="mt-0.5 accent-[#4E9B2A]"
+                />
+                <div>
+                  <p className="text-xs font-medium text-[#26343A]">Audible Alert Chime</p>
+                  <p className="text-[11px] text-[#74817B]">
+                    Play a crisp two-tone chime in your browser whenever a critical fault, offline controller, or cutoff alert fires.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex cursor-pointer items-start justify-between gap-3 rounded-md border border-[#E3E9E4] bg-[#FAFBF9] p-3 transition-colors hover:border-[#C8DFBD]">
+                <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={draft.notifyDesktopPush}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setDraft((d) => ({ ...d, notifyDesktopPush: next }));
+                      if (
+                        next &&
+                        typeof window !== 'undefined' &&
+                        'Notification' in window &&
+                        window.Notification.permission === 'default'
+                      ) {
+                        void window.Notification.requestPermission().then((perm) =>
+                          setNotifPerm(perm)
+                        );
+                      }
+                    }}
+                    className="mt-0.5 accent-[#4E9B2A]"
+                  />
+                  <div>
+                    <p className="text-xs font-medium text-[#26343A]">
+                      Browser Desktop Notifications
+                    </p>
+                    <p className="text-[11px] text-[#74817B]">
+                      Show native OS/browser alerts for critical events even when another window or tab is in focus.
+                    </p>
+                  </div>
+                </div>
+                <Badge
+                  tone={
+                    notifPerm === 'granted'
+                      ? 'green'
+                      : notifPerm === 'denied'
+                        ? 'red'
+                        : 'neutral'
+                  }
+                >
+                  {notifPerm === 'granted'
+                    ? 'Allowed'
+                    : notifPerm === 'denied'
+                      ? 'Blocked'
+                      : notifPerm === 'unsupported'
+                        ? 'Unsupported'
+                        : 'Ask on Enable'}
+                </Badge>
+              </label>
             </div>
           )}
 

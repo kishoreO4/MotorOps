@@ -216,6 +216,45 @@ async function pollVcsOtpResponse(
   return null;
 }
 
+function playAlertChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [880, 660].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+      gain.gain.setValueAtTime(0.08, now + idx * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.11);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.12);
+      osc.stop(now + idx * 0.12 + 0.11);
+    });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 400);
+  } catch {
+    // Ignore blocked audio context in restricted browsers
+  }
+}
+
+function sendDesktopNotification(title: string, body: string): void {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (window.Notification.permission !== 'granted') return;
+  try {
+    new window.Notification(title, { body });
+  } catch {
+    // Ignore browser notification restrictions
+  }
+}
+
 const OFFLINE_ACCOUNTS_V2_KEY = 'motorops_offline_accounts_v2';
 const LEGACY_OFFLINE_ACCOUNTS_KEY = 'motorops_offline_accounts';
 
@@ -399,6 +438,7 @@ export type VcsRemoteCommandKind =
   | 'OTA_CONFIG'
   | 'OTA_UPDATE'
   | 'SERVICE_CMD'
+  | 'UPDATE_SETTINGS'
   | 'REGISTER_USER'
   | 'REQUEST_PASSWORD_OTP'
   | 'RESET_PASSWORD_OTP';
@@ -570,6 +610,7 @@ interface AppContextValue {
 
   settings: AppSettings;
   updateSettings: (patch: Partial<AppSettings>) => void;
+  sendTestNotification: (override?: Partial<AppSettings>) => void;
 
   modConfig: ModConfig;
   modUnlocked: boolean;
@@ -696,7 +737,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [projects, setProjects] = useState<ProjectItem[]>(DEMO_PROJECTS);
   const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    try {
+      const raw = window.localStorage.getItem('motorops_settings_v1');
+      if (raw) {
+        return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AppSettings>) };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_SETTINGS;
+  });
+  const settingsRef = useRef(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+    try {
+      window.localStorage.setItem('motorops_settings_v1', JSON.stringify(settings));
+    } catch {
+      // ignore storage errors
+    }
+  }, [settings]);
   const [modConfig, setModConfig] = useState<ModConfig>(DEFAULT_MOD_CONFIG);
   const [modToken, setModToken] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -708,6 +768,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
     const id = nextSeqId('toast');
     setToasts((prev) => [...prev, { ...toast, id }]);
+    if ((toast.variant === 'error' || toast.variant === 'warning') && settingsRef.current.notifySoundAlerts) {
+      playAlertChime();
+    }
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
     }, 3400);
@@ -872,7 +935,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.projects) setProjects(data.projects);
         if (data.activities) setActivities(data.activities);
         if (data.notifications) setNotifications(data.notifications);
-        if (data.settings) setSettings(data.settings);
+        if (data.settings) setSettings({ ...DEFAULT_SETTINGS, ...data.settings });
         if (data.modConfig) setModConfig(data.modConfig);
         if (data.discoveredEsps) setDiscoveredEsps(data.discoveredEsps);
         if (data.blockDirectory) setBlockDirectory(data.blockDirectory);
@@ -932,7 +995,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (d.projects) setProjects(d.projects);
             if (d.activities) setActivities(d.activities);
             if (d.notifications) setNotifications(d.notifications);
-            if (d.settings) setSettings(d.settings);
+            if (d.settings) setSettings({ ...DEFAULT_SETTINGS, ...d.settings });
             if (d.modConfig) setModConfig(d.modConfig);
             if (d.discoveredEsps) setDiscoveredEsps(d.discoveredEsps);
             if (d.blockDirectory) setBlockDirectory(d.blockDirectory);
@@ -1105,7 +1168,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (snap.reports) setReports(snap.reports);
         if (snap.activities) setActivities(snap.activities);
         if (snap.notifications) setNotifications(snap.notifications);
-        if (snap.settings) setSettings(snap.settings);
+        if (snap.settings) {
+          setSettings((prev) => ({ ...DEFAULT_SETTINGS, ...snap.settings, ...prev }));
+        }
         if (snap.modConfig) setModConfig(snap.modConfig);
         if (snap.blockDirectory) setBlockDirectory(snap.blockDirectory);
         if (Array.isArray(snap.discoveredEsps)) {
@@ -2092,14 +2157,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })
           .then(({ system }) => {
             setScadaSystems((prev) => ({ ...prev, [systemId]: system }));
-            pushToast({
-              title: `Control Mode: ${nextMode}`,
-              description:
-                nextMode === 'AUTO'
-                  ? 'Automatic water-level & electrical interlock loop active.'
-                  : 'Manual operator control enabled.',
-              variant: 'info',
-            });
+            if (settingsRef.current.notifyModeChanges) {
+              const shortTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+              setNotifications((prev) => [
+                {
+                  id: nextSeqId('NOTIF'),
+                  title: `Control Mode: ${nextMode}`,
+                  detail: `${system.blockCode} switched to ${nextMode}.`,
+                  timestamp: shortTime,
+                  read: false,
+                  severity: 'info',
+                },
+                ...prev.slice(0, 29),
+              ]);
+              pushToast({
+                title: `Control Mode: ${nextMode}`,
+                description:
+                  nextMode === 'AUTO'
+                    ? 'Automatic water-level & electrical interlock loop active.'
+                    : 'Manual operator control enabled.',
+                variant: 'info',
+              });
+            }
           })
           .catch((err) => {
             if (err instanceof ApiError) {
@@ -2119,14 +2198,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           [systemId]: { ...sys, operatingMode: nextMode, autoControl: nextAuto },
         }));
       }
-      pushToast({
-        title: `Control Mode: ${nextMode}`,
-        description:
-          nextMode === 'AUTO'
-            ? 'Automatic water-level & electrical interlock loop active.'
-            : 'Manual operator control enabled.',
-        variant: 'info',
-      });
+      if (settingsRef.current.notifyModeChanges) {
+        const shortTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const blockLabel = scadaSystemsRef.current[systemId]?.blockCode ?? systemId;
+        setNotifications((prev) => [
+          {
+            id: nextSeqId('NOTIF'),
+            title: `Control Mode: ${nextMode}`,
+            detail: `${blockLabel} switched to ${nextMode}.`,
+            timestamp: shortTime,
+            read: false,
+            severity: 'info',
+          },
+          ...prev.slice(0, 29),
+        ]);
+        pushToast({
+          title: `Control Mode: ${nextMode}`,
+          description:
+            nextMode === 'AUTO'
+              ? 'Automatic water-level & electrical interlock loop active.'
+              : 'Manual operator control enabled.',
+          variant: 'info',
+        });
+      }
     },
     [backendStatus, checkLocalAdminOverride, currentUser, pushToast, pushVcsRemoteCommand, userTier]
   );
@@ -3528,6 +3622,132 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [backendStatus]);
 
+  // Live Notification Rule Watchers (critical alarms, offline controller, tank low/high %, house cutoffs)
+  const seenCriticalAlarmsRef = useRef<Set<string> | null>(null);
+  const prevHardwareLiveRef = useRef(false);
+  const tankZoneStateRef = useRef<Record<string, 'normal' | 'low' | 'high'>>({});
+  const cutoffHouseIdsRef = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    if (!currentUser) {
+      seenCriticalAlarmsRef.current = null;
+      prevHardwareLiveRef.current = false;
+      tankZoneStateRef.current = {};
+      cutoffHouseIdsRef.current = null;
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (seenCriticalAlarmsRef.current === null) {
+      seenCriticalAlarmsRef.current = new Set(alarms.map((a) => a.id));
+      return;
+    }
+    const seen = seenCriticalAlarmsRef.current;
+    for (const alarm of alarms) {
+      if (seen.has(alarm.id)) continue;
+      seen.add(alarm.id);
+      if (alarm.status === 'Active' && alarm.severity === 'Critical' && settings.notifyCriticalAlarms) {
+        window.setTimeout(() => {
+          pushToast({
+            title: `Critical Alarm · ${alarm.equipmentName}`,
+            description: alarm.description,
+            variant: 'error',
+          });
+          if (settings.notifyDesktopPush) {
+            sendDesktopNotification(`Critical Alarm: ${alarm.equipmentName}`, alarm.description);
+          }
+        }, 0);
+      }
+    }
+  }, [alarms, currentUser, pushToast, settings.notifyCriticalAlarms, settings.notifyDesktopPush]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const wasLive = prevHardwareLiveRef.current;
+    prevHardwareLiveRef.current = hardwareConnected;
+    if (wasLive && !hardwareConnected && settings.notifyOfflineControllers) {
+      const shortTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const title = 'Controller Offline';
+      const detail = 'Live heartbeat from the active ESP32 controller stopped.';
+      setNotifications((prev) => [
+        { id: nextSeqId('NOTIF'), title, detail, timestamp: shortTime, read: false, severity: 'warning' },
+        ...prev.slice(0, 29),
+      ]);
+      pushToast({ title, description: detail, variant: 'warning' });
+      if (settings.notifyDesktopPush) sendDesktopNotification(title, detail);
+    }
+  }, [currentUser, hardwareConnected, pushToast, settings.notifyDesktopPush, settings.notifyOfflineControllers]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const systems = Object.values(scadaSystems);
+    if (systems.length === 0) return;
+    const shortTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    // 1. Tank threshold crossing watcher
+    const prevZones = tankZoneStateRef.current;
+    for (const sys of systems) {
+      const pct = sys.destinationTank.levelPercent;
+      const zone: 'normal' | 'low' | 'high' =
+        pct <= settings.tankLowWarningPct ? 'low' : pct >= settings.tankHighWarningPct ? 'high' : 'normal';
+      const oldZone = prevZones[sys.systemId];
+      prevZones[sys.systemId] = zone;
+      if (oldZone && oldZone !== zone && zone !== 'normal' && settings.notifyTankThresholds) {
+        const title = zone === 'low' ? `Low Tank Level · ${sys.blockCode}` : `High Tank Level · ${sys.blockCode}`;
+        const detail = `${sys.destinationTank.name} reached ${pct.toFixed(0)}% (threshold ${
+          zone === 'low' ? `≤ ${settings.tankLowWarningPct}%` : `≥ ${settings.tankHighWarningPct}%`
+        }).`;
+        window.setTimeout(() => {
+          setNotifications((prev) => [
+            { id: nextSeqId('NOTIF'), title, detail, timestamp: shortTime, read: false, severity: 'warning' },
+            ...prev.slice(0, 29),
+          ]);
+          pushToast({ title, description: detail, variant: 'warning' });
+          if (settings.notifyDesktopPush) sendDesktopNotification(title, detail);
+        }, 0);
+      }
+    }
+
+    // 2. House quota cutoff watcher
+    const currentCutoffs = new Set<string>();
+    for (const sys of systems) {
+      for (const h of sys.destinationTank.floorUsers) {
+        if (h.cutoffActive) currentCutoffs.add(`${sys.systemId}:${h.id}`);
+      }
+    }
+    if (cutoffHouseIdsRef.current === null) {
+      cutoffHouseIdsRef.current = currentCutoffs;
+      return;
+    }
+    const prevCutoffs = cutoffHouseIdsRef.current;
+    for (const sys of systems) {
+      for (const h of sys.destinationTank.floorUsers) {
+        const key = `${sys.systemId}:${h.id}`;
+        if (h.cutoffActive && !prevCutoffs.has(key) && settings.notifyQuotaCutoffs) {
+          const title = `Water Cutoff · ${h.unitLabel}`;
+          const detail = `${sys.blockCode} house supply locked at 0 L/min after reaching its quota limit.`;
+          setNotifications((prev) => [
+            { id: nextSeqId('NOTIF'), title, detail, timestamp: shortTime, read: false, severity: 'critical' },
+            ...prev.slice(0, 29),
+          ]);
+          pushToast({ title, description: detail, variant: 'error' });
+          if (settings.notifyDesktopPush) sendDesktopNotification(title, detail);
+        }
+      }
+    }
+    cutoffHouseIdsRef.current = currentCutoffs;
+  }, [
+    currentUser,
+    pushToast,
+    scadaSystems,
+    settings.notifyDesktopPush,
+    settings.notifyQuotaCutoffs,
+    settings.notifyTankThresholds,
+    settings.tankHighWarningPct,
+    settings.tankLowWarningPct,
+  ]);
+
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
       setSettings((prev) => ({ ...prev, ...patch }));
@@ -3536,14 +3756,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: 'PUT',
           body: JSON.stringify(patch),
         }).catch(() => {});
+      } else if (userTier === 'Admin') {
+        void pushVcsRemoteCommand('UPDATE_SETTINGS', undefined, patch as Record<string, unknown>);
       }
       pushToast({
         title: 'Settings Saved',
-        description: 'Preferences persisted to backend.',
+        description:
+          backendStatus === 'connected'
+            ? 'Preferences persisted to backend.'
+            : 'Preferences saved locally & queued for cloud sync.',
         variant: 'success',
       });
     },
-    [backendStatus, pushToast]
+    [backendStatus, pushToast, pushVcsRemoteCommand, userTier]
+  );
+
+  const sendTestNotification = useCallback(
+    (override?: Partial<AppSettings>) => {
+      const effective = { ...settingsRef.current, ...(override ?? {}) };
+      const shortTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const title = 'Test MotorOps Alert';
+      const detail = `Notification check active (Sound: ${
+        effective.notifySoundAlerts ? 'ON' : 'OFF'
+      }, Desktop: ${effective.notifyDesktopPush ? 'ON' : 'OFF'}).`;
+      setNotifications((prev) => [
+        { id: nextSeqId('NOTIF'), title, detail, timestamp: shortTime, read: false, severity: 'info' },
+        ...prev.slice(0, 29),
+      ]);
+      const toastId = nextSeqId('toast');
+      setToasts((prev) => [...prev, { id: toastId, title, description: detail, variant: 'info' }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== toastId));
+      }, 3400);
+      if (effective.notifySoundAlerts) {
+        playAlertChime();
+      }
+      if (effective.notifyDesktopPush) {
+        sendDesktopNotification(title, detail);
+      }
+    },
+    []
   );
 
   const unlockMod = useCallback(
@@ -4159,6 +4411,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     markAllNotificationsRead,
     settings,
     updateSettings,
+    sendTestNotification,
     modConfig,
     modUnlocked: Boolean(modToken),
     unlockMod,
