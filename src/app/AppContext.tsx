@@ -3891,7 +3891,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
         const backendMissing = !(err instanceof ApiError) || err.status === 404;
-        if (backendMissing && password === '2VGSV2EMO') {
+        if (backendMissing && password === '12345678') {
           setModToken('offline-mod-token');
           pushToast({
             title: 'Developer Options Unlocked (Offline Mode)',

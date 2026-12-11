@@ -1222,7 +1222,7 @@ export function createMotorOpsServer(
   });
 
   // ======================== DEVELOPER OPTIONS (ADMIN MOD) ENDPOINTS ========================
-  const developerOptionsPassword = process.env.DEVELOPER_OPTIONS_PASSWORD || '2VGSV2EMO';
+  const developerOptionsPassword = process.env.DEVELOPER_OPTIONS_PASSWORD || '12345678';
 
   // Standalone Hardware Admin Login (can unlock directly from Login screen without a user session)
   app.post('/api/admin/unlock', (req, res) => {
