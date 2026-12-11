@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
+  ArrowLeft,
   Check,
   CloudDownload,
   Copy,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  ShieldCheck,
   Unlock,
   WifiOff,
 } from 'lucide-react';
@@ -25,8 +27,6 @@ import { Select } from '../components/ui/Select';
 import { AdminDatabasePanel } from '../components/workspace/AdminDatabasePanel';
 import { OtaFirmwarePanel } from '../components/workspace/OtaFirmwarePanel';
 import type { DiscoveredEspDevice, ModEspModuleSettings } from '../types/domain';
-
-type ModTab = 'esp' | 'database' | 'ota' | 'server';
 
 function formatDeviceTimestamp(iso?: string): string {
   if (!iso) return 'Not reported yet';
@@ -57,6 +57,7 @@ interface EditableEspCardProps {
       deviceId: string;
       firmwareVersion: string;
       boardType: string;
+      serialPort: string;
       mdnsHost: string;
       ipAddress: string;
       connectionMode: 'STA' | 'AP';
@@ -67,7 +68,6 @@ interface EditableEspCardProps {
     }
   ) => Promise<void>;
   onCommand: (pairingCode: string, action: 'REBOOT' | 'SYNC_CONFIG' | 'FORGET_WIFI', ip?: string) => Promise<void>;
-  onOpenOta: () => void;
 }
 
 const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
@@ -78,12 +78,12 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
   busyKey,
   onSave,
   onCommand,
-  onOpenOta,
 }) => {
   const [deviceName, setDeviceName] = useState(device.deviceName || moduleSettings?.name || device.deviceId);
   const [deviceId, setDeviceId] = useState(device.deviceId);
   const [firmwareVersion, setFirmwareVersion] = useState((device.firmwareVersion || '1.0.0').replace(/^v/i, ''));
   const [boardType, setBoardType] = useState(device.boardType || moduleSettings?.boardType || 'ESP32');
+  const [serialPort, setSerialPort] = useState(device.serialPort || 'COM4 · 115200');
   const [mdnsHost, setMdnsHost] = useState(device.mdnsHost || '');
   const [ipAddress, setIpAddress] = useState(device.ipAddress || moduleSettings?.ipAddress || '');
   const [connectionMode, setConnectionMode] = useState<'STA' | 'AP'>(device.connectionMode === 'AP' ? 'AP' : 'STA');
@@ -109,7 +109,7 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
         enabled ? 'border-[#C8DFBD] bg-[#FAFBF9]' : 'border-[#F3C4C1] bg-[#FDECEA]/45'
       }`}
     >
-      {/* Header Row: Pairing Code + MAC (Read-Only) + Actions */}
+      {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3ECE0] pb-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded border border-[#DCE3DD] bg-white px-2 py-0.5 font-mono text-xs font-bold text-[#1E2B30]">
@@ -143,10 +143,6 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
           >
             <WifiOff className="h-3.5 w-3.5" />
             Forget Wi-Fi
-          </Button>
-          <Button size="sm" variant="secondary" onClick={onOpenOta}>
-            <CloudDownload className="h-3.5 w-3.5 text-[#3C7B1F]" />
-            OTA
           </Button>
         </div>
       </div>
@@ -183,6 +179,7 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
             deviceId,
             firmwareVersion,
             boardType,
+            serialPort,
             mdnsHost,
             ipAddress,
             connectionMode,
@@ -213,6 +210,16 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
           />
         </div>
         <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Serial Port / UART</label>
+          <input
+            type="text"
+            value={serialPort}
+            onChange={(e) => setSerialPort(e.target.value)}
+            placeholder="e.g. COM4 · 115200"
+            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          />
+        </div>
+        <div>
           <label className="block text-[10.5px] font-semibold text-[#55625C]">Firmware Version</label>
           <input
             type="text"
@@ -222,6 +229,7 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
             className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
           />
         </div>
+
         <div>
           <label className="block text-[10.5px] font-semibold text-[#55625C]">Board Type</label>
           <Select
@@ -237,7 +245,6 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
             <option value="Arduino Nano">Arduino Nano</option>
           </Select>
         </div>
-
         <div>
           <label className="block text-[10.5px] font-semibold text-[#55625C]">mDNS Hostname</label>
           <input
@@ -269,21 +276,6 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
             <option value="AP">AP (Hotspot)</option>
           </Select>
         </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#55625C]">Assigned Block</label>
-          <Select
-            value={pairedSystemId}
-            onChange={(e) => setPairedSystemId(e.target.value)}
-            className="mt-1 h-8 text-xs"
-          >
-            <option value="">Unlinked</option>
-            {blocks.map((b) => (
-              <option key={b.systemId} value={b.systemId}>
-                {b.blockCode} · {b.label}
-              </option>
-            ))}
-          </Select>
-        </div>
 
         <div>
           <label className="block text-[10.5px] font-semibold text-[#55625C]">Router Wi-Fi SSID</label>
@@ -305,16 +297,31 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
             className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
           />
         </div>
-        <div className="flex items-end sm:col-span-2">
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Assigned Block</label>
+          <Select
+            value={pairedSystemId}
+            onChange={(e) => setPairedSystemId(e.target.value)}
+            className="mt-1 h-8 text-xs"
+          >
+            <option value="">Unlinked</option>
+            {blocks.map((b) => (
+              <option key={b.systemId} value={b.systemId}>
+                {b.blockCode} · {b.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="flex items-end">
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-[#D4E2CE] bg-white px-3 text-xs text-[#1E2B30]">
+            <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-[#D4E2CE] bg-white px-2.5 text-xs text-[#1E2B30]">
               <input
                 type="checkbox"
                 checked={enabled}
                 onChange={(e) => setEnabled(e.target.checked)}
                 className="accent-[#4E9B2A]"
               />
-              Controller Enabled
+              Enabled
             </label>
             <Button
               type="submit"
@@ -323,7 +330,7 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
               disabled={busyKey === `save:${device.pairingCode}`}
             >
               <Save className="h-3.5 w-3.5" />
-              {busyKey === `save:${device.pairingCode}` ? 'Saving…' : 'Save ESP Changes'}
+              {busyKey === `save:${device.pairingCode}` ? 'Saving…' : 'Save ESP'}
             </Button>
           </div>
         </div>
@@ -333,6 +340,7 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
 };
 
 export const ModPage: React.FC = () => {
+  const navigate = useNavigate();
   const {
     modConfig,
     modUnlocked,
@@ -350,24 +358,12 @@ export const ModPage: React.FC = () => {
 
   const blocks = Object.values(scadaSystems);
 
-  // Developer Options unlock state — always requires fresh password entry when mounted
+  // Admin Console unlock state — always requires password entry when mounted
   const [unlockedThisVisit, setUnlockedThisVisit] = useState(false);
   const [devPassword, setDevPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState('');
-
-  // Unlocked console state
-  const [searchParams, setSearchParams] = useSearchParams();
-  const requestedTab = searchParams.get('tab');
-  const validTabs: ModTab[] = ['esp', 'database', 'ota', 'server'];
-  const activeTab: ModTab =
-    requestedTab && validTabs.includes(requestedTab as ModTab)
-      ? (requestedTab as ModTab)
-      : 'esp';
-  const setActiveTab = (next: ModTab) => {
-    setSearchParams({ tab: next }, { replace: true });
-  };
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
 
@@ -413,11 +409,11 @@ export const ModPage: React.FC = () => {
     return (
       <div className="space-y-4">
         <PageHeader
-          eyebrow="ESP Hardware & Database Admin"
+          eyebrow="Admin-Only Console"
           title="Developer Options"
-          subtitle="Password-protected ESP MAC, editable hardware info, database accounts, OTA updates & server URL."
-          infoTitle="Developer Options Access"
-          infoText="Enter the Developer Options password to edit ESP32 serial, firmware version, Wi-Fi/IP details, inspect MAC addresses, manage saved database accounts/blocks, or push OTA updates."
+          subtitle="Single-window Admin console for ESP MAC, serial port, version, database & accounts, OTA, and server settings."
+          infoTitle="Admin Console Access"
+          infoText="Enter the Admin password to open the standalone single-window Admin Console with ESP MAC/serial/version editing, database & accounts, OTA updates, and server API URL."
           right={
             <Badge tone="orange" dot>
               Locked
@@ -437,7 +433,7 @@ export const ModPage: React.FC = () => {
           <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-3.5 p-5">
             <p className="text-xs leading-relaxed text-[#55625C]">
               Enter the <strong className="text-[#1E2B30]">Developer Options Password</strong>{' '}
-              to view &amp; edit ESP hardware info (MAC, serial no, version), inspect database accounts, and manage OTA/server settings.
+              to launch the single-window Admin View (ESP MAC, serial port, version, database, OTA &amp; server).
             </p>
 
             <div>
@@ -483,7 +479,7 @@ export const ModPage: React.FC = () => {
     );
   }
 
-  // Merge discoveredEsps + any module-only entries so every controller shows in one editable list
+  // Merge discoveredEsps + any module-only entries so every controller shows cleanly
   const espCards: Array<{ device: DiscoveredEspDevice; moduleSettings?: ModEspModuleSettings }> = [];
   const seenCodes = new Set<string>();
   for (const dev of discoveredEsps) {
@@ -515,39 +511,50 @@ export const ModPage: React.FC = () => {
     }
   }
 
-  const devTabInfo: Record<ModTab, { title: string; text: string }> = {
-    esp: {
-      title: 'ESP Hardware & Info',
-      text: 'Inspect fixed hardware MAC addresses and edit controller names, serial/device IDs, firmware versions, Wi-Fi/AP SSIDs, IPs, and linked blocks.',
-    },
-    database: {
-      title: 'Database & Accounts',
-      text: 'Inspect live database counts, registered user accounts & passwords, saved blocks, alert/activity logs, VCS cloud sync, or export a JSON snapshot.',
-    },
-    ota: {
-      title: 'Firmware OTA',
-      text: 'Check for newer firmware releases, push wireless 1-100% OTA updates, or roll back ESP controllers.',
-    },
-    server: {
-      title: 'Server & API',
-      text: 'Configure the backend API / WebSocket server endpoint and view database/cloud sync connection status.',
-    },
+  const jumpTo = (sectionId: string) => {
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const currentDevInfo = devTabInfo[activeTab];
 
   return (
-    <div className="space-y-3 sm:space-y-3.5">
-      <PageHeader
-        eyebrow="Hardware & Database Admin"
-        title="Developer Options"
-        subtitle="Editable ESP hardware info (MAC, serial, version), database & accounts, OTA updates & server API."
-        infoTitle={currentDevInfo.title}
-        infoText={currentDevInfo.text}
-        right={
+    <div className="space-y-4 pb-8">
+      {/* Standalone Single-Window Admin Bar (No User Sidebar) */}
+      <div className="rounded-xl border border-[#2D501E]/40 bg-gradient-to-r from-[#193B0F] via-[#224C15] to-[#2E621C] px-4 py-3.5 text-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-white/10">
+              <ShieldCheck className="h-5 w-5 text-[#A3E635]" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base font-bold tracking-tight">
+                  MotorOps Hardware &amp; Database Admin
+                </h1>
+                <Badge tone="green" dot>
+                  Single-Window Admin
+                </Badge>
+                <Badge tone={backendStatus === 'connected' ? 'green' : 'red'}>
+                  API: {backendStatus === 'connected' ? 'Connected' : 'Offline'}
+                </Badge>
+              </div>
+              <p className="text-[11.5px] text-[#D8EBD0]">
+                ESP MAC, serial port, device ID, version, database &amp; accounts, firmware OTA, and server config in one view.
+              </p>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="green" dot>
-              Unlocked
-            </Badge>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setUnlockedThisVisit(false);
+                lockMod(true);
+                navigate('/');
+              }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-[#2D6E15]" />
+              Back to User App
+            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -560,203 +567,189 @@ export const ModPage: React.FC = () => {
               Lock Console
             </Button>
           </div>
-        }
-      />
+        </div>
 
-      {/* Admin Navigation Tabs */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5 sm:grid-cols-4">
-        {(
-          [
-            { id: 'esp', label: 'ESP Hardware & Info', icon: Cpu },
-            { id: 'database', label: 'Database & Accounts', icon: Database },
-            { id: 'ota', label: 'Firmware OTA', icon: CloudDownload },
-            { id: 'server', label: 'Server & API', icon: Globe },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex cursor-pointer items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-[#4E9B2A] text-white shadow-xs'
-                  : 'text-[#55625C] hover:bg-[#F3FAF0] hover:text-[#1E2B30]'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
+        {/* Quick Section Jump Pills (Everything remains visible in one single window) */}
+        <div className="mt-3 flex flex-wrap gap-1.5 border-t border-white/15 pt-2.5 text-[11px] font-semibold">
+          {[
+            { id: 'admin-esp', label: `ESP Hardware (${espCards.length})`, icon: Cpu },
+            { id: 'admin-database', label: 'Database & Accounts', icon: Database },
+            { id: 'admin-ota', label: 'Firmware OTA', icon: CloudDownload },
+            { id: 'admin-server', label: 'Server & API', icon: Globe },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => jumpTo(item.id)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-white transition-colors hover:bg-white/20"
+              >
+                <Icon className="h-3.5 w-3.5 text-[#BEEB9F]" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Tab 1: Editable ESP Hardware Info */}
-      {activeTab === 'esp' && (
-        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
-          <div className="gsv-section-head -mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">ESP Hardware Identity &amp; Editable Info ({espCards.length})</h2>
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => void loadModState()}
-            >
-              <RefreshCw className="h-3.5 w-3.5 text-[#3C7B1F]" />
-              Refresh ESPs
-            </Button>
+      {/* Section 1: Editable ESP Hardware & Info */}
+      <section id="admin-esp" className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
+        <div className="gsv-section-head -mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Cpu className="h-4 w-4 text-[#2D6E15]" />
+            <h2 className="gsv-heading">ESP Hardware Identity, MAC &amp; Editable Info ({espCards.length})</h2>
           </div>
+          <Button size="sm" variant="secondary" onClick={() => void loadModState()}>
+            <RefreshCw className="h-3.5 w-3.5 text-[#3C7B1F]" />
+            Refresh ESPs
+          </Button>
+        </div>
 
-          {espCards.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#74817B]">
-              No ESP32 controllers paired or online yet. Pair a controller from Add / Pair Device to inspect its MAC address and edit its hardware info here.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {espCards.map(({ device, moduleSettings }) => (
-                <EditableEspHardwareCard
-                  key={device.pairingCode}
-                  device={device}
-                  moduleSettings={moduleSettings}
-                  blocks={blocks.map((b) => ({
-                    systemId: b.systemId,
-                    blockCode: b.blockCode,
-                    label: b.facilityName || b.blockCode,
-                  }))}
-                  eepromVersion={
-                    device.pairedSystemId
-                      ? scadaSystems[device.pairedSystemId]?.eepromSync?.configVersion
-                      : undefined
+        {espCards.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#74817B]">
+            No ESP32 controllers paired or online yet. Pair a controller from Add / Pair Device to inspect its MAC address and edit its hardware fields here.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {espCards.map(({ device, moduleSettings }) => (
+              <EditableEspHardwareCard
+                key={device.pairingCode}
+                device={device}
+                moduleSettings={moduleSettings}
+                blocks={blocks.map((b) => ({
+                  systemId: b.systemId,
+                  blockCode: b.blockCode,
+                  label: b.facilityName || b.blockCode,
+                }))}
+                eepromVersion={
+                  device.pairedSystemId
+                    ? scadaSystems[device.pairedSystemId]?.eepromSync?.configVersion
+                    : undefined
+                }
+                busyKey={busyKey}
+                onSave={async (code, patch) => {
+                  setBusyKey(`save:${code}`);
+                  try {
+                    await updateModDeviceMetadata(code, patch);
+                  } finally {
+                    setBusyKey(null);
                   }
-                  busyKey={busyKey}
-                  onSave={async (code, patch) => {
-                    setBusyKey(`save:${code}`);
-                    try {
-                      await updateModDeviceMetadata(code, patch);
-                    } finally {
-                      setBusyKey(null);
-                    }
-                  }}
-                  onCommand={async (code, action, ip) => {
-                    setBusyKey(`cmd:${code}:${action}`);
-                    try {
-                      await sendModDeviceCommand(code, action, ip);
-                    } finally {
-                      setBusyKey(null);
-                    }
-                  }}
-                  onOpenOta={() => setActiveTab('ota')}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+                }}
+                onCommand={async (code, action, ip) => {
+                  setBusyKey(`cmd:${code}:${action}`);
+                  try {
+                    await sendModDeviceCommand(code, action, ip);
+                  } finally {
+                    setBusyKey(null);
+                  }
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </section>
 
-      {/* Tab 2: Database & Accounts Console */}
-      {activeTab === 'database' && <AdminDatabasePanel />}
+      {/* Section 2: Database & Accounts Console */}
+      <div id="admin-database">
+        <AdminDatabasePanel />
+      </div>
 
-      {/* Tab 3: Wireless OTA Updates */}
-      {activeTab === 'ota' && (
+      {/* Section 3: Firmware OTA */}
+      <div id="admin-ota">
         <OtaFirmwarePanel
           discoveredEsps={discoveredEsps}
           espModules={modConfig.espModules}
           backendStatus={backendStatus}
           onToast={pushToast}
         />
-      )}
+      </div>
 
-      {/* Tab 4: Server & API Connection */}
-      {activeTab === 'server' && (
-        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
-          <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex items-center justify-between rounded-t-[7px] px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Globe className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">Backend Server URL &amp; Cloud Bridge</h2>
+      {/* Section 4: Server & API Connection */}
+      <section id="admin-server" className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
+        <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex items-center justify-between rounded-t-[7px] px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Globe className="h-4 w-4 text-[#2D6E15]" />
+            <h2 className="gsv-heading">Backend Server URL &amp; Cloud Bridge</h2>
+          </div>
+          <Badge tone={backendStatus === 'connected' ? 'green' : 'red'} dot>
+            {backendStatus === 'connected' ? 'Connected' : 'Offline'}
+          </Badge>
+        </div>
+
+        <div className="space-y-2.5 rounded-md border border-[#DCE5DA] bg-[#FAFBF9] p-3.5">
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-[#26343A]">
+            <Globe className="h-3.5 w-3.5 text-[#4E9B2A]" />
+            Backend API &amp; WebSocket Server URL
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="url"
+              value={serverUrl}
+              onChange={(e) => setServerUrl(e.target.value)}
+              placeholder="http://localhost:4000 or https://api.motorops.in"
+              className="h-9 min-w-[240px] flex-1 rounded-md border border-[#DCE3DD] bg-white px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setApiBaseUrlOverride(serverUrl);
+                pushToast({
+                  title: 'Backend Endpoint Updated',
+                  description: `Reconnecting REST & WebSocket to ${getApiBaseUrl()}`,
+                  variant: 'info',
+                });
+              }}
+            >
+              Apply &amp; Reconnect
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setApiBaseUrlOverride(null);
+                setServerUrl(getApiBaseUrl());
+                pushToast({
+                  title: 'Endpoint Reset',
+                  description: 'Restored default backend endpoint.',
+                  variant: 'info',
+                });
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </Button>
+          </div>
+        </div>
+
+        <div className="divide-y divide-[#EEF2EE] rounded-md border border-[#E3E9E4]">
+          {[
+            {
+              name: 'MotorOps Backend API & WebSocket',
+              state: backendStatus === 'connected' ? 'Connected' : 'Offline',
+              tone: backendStatus === 'connected' ? ('green' as const) : ('red' as const),
+            },
+            {
+              name: 'Field Hardware Telemetry Link',
+              state: hardwareConnected ? 'Live Hardware' : 'Awaiting Hardware',
+              tone: hardwareConnected ? ('green' as const) : ('orange' as const),
+            },
+            {
+              name: 'Database Storage Engine',
+              state: 'JSON Repository + VCS Cloud Sync',
+              tone: 'neutral' as const,
+            },
+          ].map((intg) => (
+            <div key={intg.name} className="flex items-center justify-between px-4 py-3 text-xs">
+              <span className="font-medium text-[#26343A]">{intg.name}</span>
+              <Badge tone={intg.tone}>{intg.state}</Badge>
             </div>
-            <Badge tone={backendStatus === 'connected' ? 'green' : 'red'} dot>
-              {backendStatus === 'connected' ? 'Connected' : 'Offline'}
-            </Badge>
-          </div>
-
-          <div className="space-y-2.5 rounded-md border border-[#DCE5DA] bg-[#FAFBF9] p-3.5">
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-[#26343A]">
-              <Globe className="h-3.5 w-3.5 text-[#4E9B2A]" />
-              Backend API &amp; WebSocket Server URL
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="url"
-                value={serverUrl}
-                onChange={(e) => setServerUrl(e.target.value)}
-                placeholder="http://localhost:4000 or https://api.motorops.in"
-                className="h-9 min-w-[240px] flex-1 rounded-md border border-[#DCE3DD] bg-white px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setApiBaseUrlOverride(serverUrl);
-                  pushToast({
-                    title: 'Backend Endpoint Updated',
-                    description: `Reconnecting REST & WebSocket to ${getApiBaseUrl()}`,
-                    variant: 'info',
-                  });
-                }}
-              >
-                Apply &amp; Reconnect
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setApiBaseUrlOverride(null);
-                  setServerUrl(getApiBaseUrl());
-                  pushToast({
-                    title: 'Endpoint Reset',
-                    description: 'Restored default backend endpoint.',
-                    variant: 'info',
-                  });
-                }}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset
-              </Button>
-            </div>
-          </div>
-
-          <div className="divide-y divide-[#EEF2EE] rounded-md border border-[#E3E9E4]">
-            {[
-              {
-                name: 'MotorOps Backend API & WebSocket',
-                state: backendStatus === 'connected' ? 'Connected' : 'Offline',
-                tone: backendStatus === 'connected' ? ('green' as const) : ('red' as const),
-              },
-              {
-                name: 'Field Hardware Telemetry Link',
-                state: hardwareConnected ? 'Live Hardware' : 'Awaiting Hardware',
-                tone: hardwareConnected ? ('green' as const) : ('orange' as const),
-              },
-              {
-                name: 'VCS & Database Storage',
-                state: 'JSON Repository + VCS Sync',
-                tone: 'neutral' as const,
-              },
-            ].map((intg) => (
-              <div key={intg.name} className="flex items-center justify-between px-4 py-3 text-xs">
-                <span className="font-medium text-[#26343A]">{intg.name}</span>
-                <Badge tone={intg.tone}>{intg.state}</Badge>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+          ))}
+        </div>
+      </section>
     </div>
   );
 };

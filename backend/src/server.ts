@@ -1452,6 +1452,7 @@ export function createMotorOpsServer(
       deviceId?: string;
       firmwareVersion?: string;
       boardType?: string;
+      serialPort?: string;
       mdnsHost?: string;
       ipAddress?: string;
       connectionMode?: 'STA' | 'AP';

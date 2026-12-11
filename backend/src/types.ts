@@ -491,6 +491,7 @@ export interface DiscoveredEspDevice {
   wifiSsid?: string;
   firmwareVersion?: string;
   boardType?: string;
+  serialPort?: string;
   otaManifestUrl?: string;
   otaAutoEnabled?: boolean;
   otaStatus?: string;

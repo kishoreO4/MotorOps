@@ -49,7 +49,12 @@ export const AppShell: React.FC = () => {
   });
   const location = useLocation();
   const navigate = useNavigate();
-  const { settings, alarms, modConfig, userTier } = useApp();
+  const { settings, alarms, modConfig, userTier, modUnlocked } = useApp();
+  const isStandaloneAdminView =
+    modUnlocked &&
+    (location.pathname === '/mod' ||
+      location.pathname === '/developer-options' ||
+      location.pathname === '/service-personnel');
   const activeAlarmCount = alarms.filter((a) => a.status === 'Active').length;
   const roleTabs = userTier === 'Admin' ? ADMIN_MOBILE_TABS : RESIDENT_MOBILE_TABS;
   const visibleMobileTabs = roleTabs.filter(
@@ -73,14 +78,24 @@ export const AppShell: React.FC = () => {
 
   return (
     <div className="gsv-bg-gradient flex min-h-[100dvh] w-full overflow-x-clip text-[#26343A]">
-      <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
+      {!isStandaloneAdminView && (
+        <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar onOpenMobileMenu={() => setMobileOpen(true)} />
+        {!isStandaloneAdminView && (
+          <Topbar onOpenMobileMenu={() => setMobileOpen(true)} />
+        )}
 
-        <main className="motorops-main-area flex min-w-0 flex-1 flex-col overflow-x-clip px-2 pt-2 pb-14 sm:px-3 sm:pt-3 md:pb-3 lg:px-4">
+        <main
+          className={
+            isStandaloneAdminView
+              ? 'mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-3 py-4 sm:px-5 lg:px-6'
+              : 'motorops-main-area flex min-w-0 flex-1 flex-col overflow-x-clip px-2 pt-2 pb-14 sm:px-3 sm:pt-3 md:pb-3 lg:px-4'
+          }
+        >
           <div className="flex w-full flex-1 flex-col space-y-2.5 sm:space-y-3">
-            {userTier === 'Admin' && showRouterHint && !modConfig.hiddenOptions.routerSetupBanner && (
+            {!isStandaloneAdminView && userTier === 'Admin' && showRouterHint && !modConfig.hiddenOptions.routerSetupBanner && (
               <div
                 role="status"
                 className="flex items-start justify-between gap-2.5 rounded-lg border-2 border-[#5CA630] bg-gradient-to-r from-[#F4FBEF] via-white to-[#FFF9EE] px-3 py-2.5 text-xs shadow-sm sm:items-center sm:py-2"
@@ -131,6 +146,7 @@ export const AppShell: React.FC = () => {
       </div>
 
       {/* Mobile App Bottom Tab Bar (<768px) with iOS/Android safe-area inset */}
+      {!isStandaloneAdminView && (
       <nav
         aria-label="Mobile quick navigation"
         className="fixed inset-x-0 bottom-0 z-40 grid grid-flow-col auto-cols-fr border-t border-[#DCE5DA] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs md:hidden"
@@ -157,6 +173,7 @@ export const AppShell: React.FC = () => {
           );
         })}
       </nav>
+      )}
 
       <CommandPalette />
       <ToastContainer />

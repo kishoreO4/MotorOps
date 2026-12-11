@@ -4999,6 +4999,7 @@ export class StateStore {
       deviceId?: string;
       firmwareVersion?: string;
       boardType?: string;
+      serialPort?: string;
       mdnsHost?: string;
       ipAddress?: string;
       connectionMode?: 'STA' | 'AP';
@@ -5034,6 +5035,9 @@ export class StateStore {
     }
     if (typeof patch.boardType === 'string' && patch.boardType.trim()) {
       device.boardType = patch.boardType.trim().slice(0, 24);
+    }
+    if (typeof patch.serialPort === 'string') {
+      device.serialPort = patch.serialPort.trim().slice(0, 48) || undefined;
     }
     if (typeof patch.mdnsHost === 'string') {
       device.mdnsHost = patch.mdnsHost.trim().slice(0, 64) || undefined;

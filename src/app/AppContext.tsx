@@ -645,6 +645,7 @@ interface AppContextValue {
       deviceId?: string;
       firmwareVersion?: string;
       boardType?: string;
+      serialPort?: string;
       mdnsHost?: string;
       ipAddress?: string;
       connectionMode?: 'STA' | 'AP';
@@ -4098,6 +4099,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deviceId?: string;
         firmwareVersion?: string;
         boardType?: string;
+        serialPort?: string;
         mdnsHost?: string;
         ipAddress?: string;
         connectionMode?: 'STA' | 'AP';
