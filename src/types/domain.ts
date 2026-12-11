@@ -442,6 +442,7 @@ export type TankHydraulicModel =
 
 export interface ScadaSystemSnapshot {
   systemId: string;
+  ownerUserId?: string;
   blockCode: string;
   systemName: string;
   tankCount?: 1 | 2 | 3;

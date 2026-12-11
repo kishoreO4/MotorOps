@@ -486,6 +486,70 @@ export class StateStore {
     };
   }
 
+  public isPrimaryAdmin(user: AuthUser): boolean {
+    return user.userTier === 'Admin' && (user.id === 'USR-2' || user.id === 'VCS-CLOUD-SYNC');
+  }
+
+  public canUserAccessSystem(user: AuthUser, systemId: string): boolean {
+    const sys = this.db.scadaSystems[systemId];
+    if (!sys) return false;
+    if (user.userTier === 'Admin') {
+      if (!sys.ownerUserId) return this.isPrimaryAdmin(user);
+      return sys.ownerUserId === user.id || user.id === 'VCS-CLOUD-SYNC';
+    }
+    return user.assignedSystemId === systemId;
+  }
+
+  public canUserManageDevice(user: AuthUser, device: DiscoveredEspDevice): boolean {
+    if (device.pairedSystemId && this.db.scadaSystems[device.pairedSystemId]) {
+      if (!this.canUserAccessSystem(user, device.pairedSystemId)) {
+        return false;
+      }
+    }
+    if (user.userTier === 'Admin') {
+      if (!device.ownerUserId) return this.isPrimaryAdmin(user);
+      return device.ownerUserId === user.id || user.id === 'VCS-CLOUD-SYNC';
+    }
+    if (device.scope === 'BLOCK') return false;
+    if (device.ownerUserId && device.ownerUserId !== user.id) return false;
+    if (user.assignedHouseId && device.pairedHouseId && device.pairedHouseId !== user.assignedHouseId) {
+      return false;
+    }
+    return !device.ownerUserId || device.ownerUserId === user.id;
+  }
+
+  public listUsers(): StoredUserRecord[] {
+    return this.db.users;
+  }
+
+  public findOrCreateVcsUser(params: {
+    username: string;
+    operatorId?: string;
+    userTier: 'Admin' | 'User';
+  }): StoredUserRecord {
+    const cleanUsername = params.username.trim() || 'Remote Operator';
+    const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
+    const existing = this.db.users.find(
+      (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userTier === tier
+    );
+    if (existing) return existing;
+    const nowIso = new Date().toISOString();
+    const record: StoredUserRecord = {
+      id: nextId('USR'),
+      username: cleanUsername,
+      operatorId: params.operatorId?.trim() || cleanUsername,
+      passwordHash: hashPassword(crypto.randomUUID()),
+      role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
+      userTier: tier,
+      facilityAccess: 'MotorOps Workspace',
+      createdAt: nowIso,
+      lastLoginAt: nowIso,
+    };
+    this.db.users.push(record);
+    this.persist();
+    return record;
+  }
+
   public registerUser(params: {
     username: string;
     password: string;
@@ -636,12 +700,16 @@ export class StateStore {
     meta?: {
       systemId?: string;
       houseId?: string;
+      ownerUserId?: string;
       visibility?: ActivityItem['visibility'];
     }
   ): ActivityItem {
     const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const entry: ActivityItem = {
       id: nextId('ACT'),
+      ownerUserId:
+        meta?.ownerUserId ??
+        (meta?.systemId ? this.db.scadaSystems[meta.systemId]?.ownerUserId : undefined),
       createdAt: new Date().toISOString(),
       systemId: meta?.systemId,
       houseId: meta?.houseId,
@@ -774,7 +842,8 @@ export class StateStore {
 
   public createProject(
     body: Omit<ProjectItem, 'id' | 'lastUpdated' | 'createdAt'>,
-    operatorId: string
+    operatorId: string,
+    ownerUserId?: string
   ): ProjectItem {
     const next: ProjectItem = {
       name: body.name,
@@ -782,13 +851,16 @@ export class StateStore {
       status: body.status,
       associatedEquipment: body.associatedEquipment ?? [],
       owner: body.owner,
+      ownerUserId: ownerUserId ?? body.ownerUserId,
       summary: body.summary,
       id: nextId('PRJ'),
       createdAt: new Date().toISOString(),
       lastUpdated: 'Just now',
     };
     this.db.projects = [next, ...this.db.projects];
-    this.addActivity(operatorId, 'Created project', next.name, 'project');
+    this.addActivity(operatorId, 'Created project', next.name, 'project', {
+      ownerUserId: next.ownerUserId,
+    });
     this.persist();
     return next;
   }
@@ -1740,7 +1812,8 @@ export class StateStore {
         state?: ValveState;
       }>;
     },
-    operatorId: string
+    operatorId: string,
+    ownerUserId?: string
   ): { system: ScadaSystemSnapshot } | { error: string; status: number } {
     const cleanName = params.name.trim();
     if (cleanName.length < 1) {
@@ -1759,20 +1832,23 @@ export class StateStore {
       counter += 1;
     }
 
-    const system = createEmptyBlockSystem({
-      systemId,
-      blockName: cleanName,
-      controllerTag: params.controllerTag,
-      tankCount: params.tankCount,
-      tankModel: params.tankModel,
-      sourceName: params.sourceName,
-      reserveName: params.reserveName,
-      destName: params.destName,
-      sourceCapacityLiters: params.sourceCapacityLiters,
-      reserveCapacityLiters: params.reserveCapacityLiters,
-      destCapacityLiters: params.destCapacityLiters,
-      initialCustomValves: params.initialCustomValves,
-    });
+    const system: ScadaSystemSnapshot = {
+      ...createEmptyBlockSystem({
+        systemId,
+        blockName: cleanName,
+        controllerTag: params.controllerTag,
+        tankCount: params.tankCount,
+        tankModel: params.tankModel,
+        sourceName: params.sourceName,
+        reserveName: params.reserveName,
+        destName: params.destName,
+        sourceCapacityLiters: params.sourceCapacityLiters,
+        reserveCapacityLiters: params.reserveCapacityLiters,
+        destCapacityLiters: params.destCapacityLiters,
+        initialCustomValves: params.initialCustomValves,
+      }),
+      ownerUserId: ownerUserId ?? 'USR-2',
+    };
     this.db.scadaSystems[systemId] = system;
     this.db.blockTrends[systemId] = [];
     if (!this.db.settings.defaultFacilityId) {
@@ -1780,6 +1856,7 @@ export class StateStore {
     }
     this.addActivity(operatorId, 'Added block', cleanName, 'system', {
       systemId,
+      ownerUserId: system.ownerUserId,
       visibility: 'BLOCK',
     });
     this.persist();
@@ -2261,7 +2338,8 @@ export class StateStore {
   }
 
   public emergencyShutdownAll(
-    operatorId = 'Operator'
+    operatorId = 'Operator',
+    actor?: AuthUser
   ): {
     affectedSystems: number;
     commands: Array<{ systemId: string; command: HardwareCommand }>;
@@ -2274,7 +2352,9 @@ export class StateStore {
       second: '2-digit',
     });
     const commands: Array<{ systemId: string; command: HardwareCommand }> = [];
-    const systemIds = Object.keys(this.db.scadaSystems);
+    const systemIds = Object.keys(this.db.scadaSystems).filter((id) =>
+      actor ? this.canUserAccessSystem(actor, id) : true
+    );
 
     for (const systemId of systemIds) {
       const sys = this.db.scadaSystems[systemId];
@@ -3160,21 +3240,23 @@ export class StateStore {
     return updated;
   }
 
-  public getBlocksDirectory(): Array<{
+  public getBlocksDirectory(user?: AuthUser): Array<{
     systemId: string;
     blockCode: string;
     houses: Array<{ id: string; userName: string; unitLabel: string; floorLabel: string }>;
   }> {
-    return Object.values(this.db.scadaSystems).map((sys) => ({
-      systemId: sys.systemId,
-      blockCode: sys.blockCode,
-      houses: sys.destinationTank.floorUsers.map((h) => ({
-        id: h.id,
-        userName: h.userName,
-        unitLabel: h.unitLabel,
-        floorLabel: h.floorLabel,
-      })),
-    }));
+    return Object.values(this.db.scadaSystems)
+      .filter((sys) => (user && user.userTier === 'Admin' ? this.canUserAccessSystem(user, sys.systemId) : true))
+      .map((sys) => ({
+        systemId: sys.systemId,
+        blockCode: sys.blockCode,
+        houses: sys.destinationTank.floorUsers.map((h) => ({
+          id: h.id,
+          userName: h.userName,
+          unitLabel: h.unitLabel,
+          floorLabel: h.floorLabel,
+        })),
+      }));
   }
 
   public getScopedWorkspaceForUser(user: AuthUser): {
@@ -3192,20 +3274,56 @@ export class StateStore {
     discoveredEsps: DiscoveredEspDevice[];
     blockDirectory: ReturnType<StateStore['getBlocksDirectory']>;
   } {
-    const blockDirectory = this.getBlocksDirectory();
     const modConfig = this.getModConfig();
     const discoveredEsps = this.listDiscoveredEspsForUser(user);
+    const accessibleIds = new Set(
+      Object.keys(this.db.scadaSystems).filter((id) => this.canUserAccessSystem(user, id))
+    );
+    const scadaSystems: Record<string, ScadaSystemSnapshot> = {};
+    const blockTrends: Record<string, TelemetryTrendPoint[]> = {};
+    for (const sysId of accessibleIds) {
+      const sys = this.db.scadaSystems[sysId];
+      if (sys) scadaSystems[sysId] = sys;
+      blockTrends[sysId] = this.db.blockTrends[sysId] ?? [];
+    }
+    const primarySysId =
+      (user.assignedSystemId && accessibleIds.has(user.assignedSystemId)
+        ? user.assignedSystemId
+        : Array.from(accessibleIds)[0]) ?? '';
+    const trendHistory = primarySysId ? (blockTrends[primarySysId] ?? []).slice(-15) : [];
+
+    const valveLogs = this.listValveLogs(200)
+      .filter((l) => accessibleIds.has(l.systemId))
+      .slice(0, 100);
+    const alarms = this.listAlarms(100)
+      .filter((a) => (a.systemId ? accessibleIds.has(a.systemId) : this.isPrimaryAdmin(user)))
+      .slice(0, 50);
+    const reports = this.listReports(100)
+      .filter((r) => (r.blockId ? accessibleIds.has(r.blockId) : this.isPrimaryAdmin(user)))
+      .slice(0, 50);
+    const projects = this.db.projects.filter((p) =>
+      p.ownerUserId ? p.ownerUserId === user.id || user.id === 'VCS-CLOUD-SYNC' : this.isPrimaryAdmin(user) || user.userTier !== 'Admin'
+    );
+
     if (user.userTier === 'Admin') {
+      const blockDirectory = this.getBlocksDirectory(user);
+      const activities = this.db.activities.filter((act) => {
+        if (act.ownerUserId) return act.ownerUserId === user.id || user.id === 'VCS-CLOUD-SYNC';
+        if (act.systemId) return accessibleIds.has(act.systemId);
+        return this.isPrimaryAdmin(user) || act.actor === user.operatorId;
+      });
       return {
-        scadaSystems: this.db.scadaSystems,
-        trendHistory: this.db.trendHistory,
-        blockTrends: this.db.blockTrends,
-        valveLogs: this.listValveLogs(100),
-        alarms: this.listAlarms(50),
-        reports: this.listReports(50),
-        projects: this.db.projects,
-        activities: this.db.activities,
-        notifications: this.db.notifications,
+        scadaSystems,
+        trendHistory,
+        blockTrends,
+        valveLogs,
+        alarms,
+        reports,
+        projects,
+        activities,
+        notifications: this.isPrimaryAdmin(user)
+          ? this.db.notifications
+          : this.db.notifications.filter((n) => !n.title || this.isPrimaryAdmin(user)),
         settings: this.db.settings,
         modConfig,
         discoveredEsps,
@@ -3213,35 +3331,24 @@ export class StateStore {
       };
     }
 
-    const assignedSysId = user.assignedSystemId;
     const assignedHouseId = user.assignedHouseId;
-    const assignedSys = assignedSysId ? this.db.scadaSystems[assignedSysId] : undefined;
-    const scadaSystems = assignedSys && assignedSysId ? { [assignedSysId]: assignedSys } : {};
-    const sysTrends = assignedSysId ? (this.db.blockTrends[assignedSysId] ?? []) : [];
-    const blockTrends = assignedSysId ? { [assignedSysId]: sysTrends } : {};
-
+    const blockDirectory = this.getBlocksDirectory(user);
     return {
       scadaSystems,
-      trendHistory: sysTrends.slice(-15),
+      trendHistory,
       blockTrends,
-      valveLogs: assignedSysId
-        ? this.db.valveLogs.filter((l) => l.systemId === assignedSysId).slice(0, 100)
-        : [],
-      alarms: assignedSysId
-        ? this.db.alarms.filter((a) => a.systemId === assignedSysId).slice(0, 50)
-        : [],
-      reports: assignedSysId
-        ? this.db.reports.filter((r) => r.blockId === assignedSysId).slice(0, 50)
-        : [],
-      projects: this.db.projects,
+      valveLogs,
+      alarms,
+      reports,
+      projects,
       activities: this.db.activities.filter((act) => {
         if (act.visibility === 'PRIVATE') {
           return (
             (assignedHouseId && act.houseId === assignedHouseId) || act.actor === user.operatorId
           );
         }
-        if (assignedSysId && act.systemId) {
-          return act.systemId === assignedSysId;
+        if (act.systemId) {
+          return accessibleIds.has(act.systemId);
         }
         return act.actor === user.operatorId;
       }),
@@ -3450,15 +3557,7 @@ export class StateStore {
   public listDiscoveredEspsForUser(user: AuthUser): DiscoveredEspDevice[] {
     const list = this.db.discoveredEsps ?? [];
     const modModules = this.getModConfig().espModules;
-    const filtered =
-      user.userTier === 'Admin'
-        ? list
-        : list.filter(
-            (d) =>
-              !d.ownerUserId ||
-              d.ownerUserId === user.id ||
-              (user.assignedHouseId && d.pairedHouseId === user.assignedHouseId)
-          );
+    const filtered = list.filter((d) => this.canUserManageDevice(user, d));
     return filtered.map((d) => ({
       ...d,
       deviceName: this.resolveDeviceDisplayName(d, modModules[d.pairingCode.toUpperCase()]),
@@ -3491,7 +3590,7 @@ export class StateStore {
       this.db.discoveredEsps = list.slice(0, 64);
     }
 
-    if (device.ownerUserId && device.ownerUserId !== user.id && user.userTier !== 'Admin') {
+    if (device.ownerUserId && device.ownerUserId !== user.id && !this.isPrimaryAdmin(user)) {
       return { error: 'This controller is already paired to another user.', status: 403 };
     }
 
@@ -3499,6 +3598,9 @@ export class StateStore {
       user.userTier === 'Admin'
         ? params.systemId || user.assignedSystemId
         : user.assignedSystemId;
+    if (targetSystemId && !this.canUserAccessSystem(user, targetSystemId)) {
+      return { error: 'You cannot pair this controller to another user\'s block.', status: 403 };
+    }
     const targetHouseId =
       user.userTier === 'Admin'
         ? params.houseId
@@ -3585,8 +3687,8 @@ export class StateStore {
         status: 403,
       };
     }
-    if (device.ownerUserId && device.ownerUserId !== user.id && user.userTier !== 'Admin') {
-      return { error: 'Only the device owner or Admin can change pin functions.', status: 403 };
+    if (device.ownerUserId && device.ownerUserId !== user.id && !this.isPrimaryAdmin(user)) {
+      return { error: 'Only the device owner or primary Admin can change pin functions.', status: 403 };
     }
 
     const linkedMod = this.getModConfig().espModules[device.pairingCode.toUpperCase()];
@@ -3671,8 +3773,8 @@ export class StateStore {
         status: 403,
       };
     }
-    if (device.ownerUserId && device.ownerUserId !== user.id && user.userTier !== 'Admin') {
-      return { error: 'Only the device owner or Admin can forget Wi-Fi on this controller.', status: 403 };
+    if (device.ownerUserId && device.ownerUserId !== user.id && !this.isPrimaryAdmin(user)) {
+      return { error: 'Only the device owner or primary Admin can forget Wi-Fi on this controller.', status: 403 };
     }
 
     const previousRouter = device.wifiSsid || device.ipAddress || 'saved router';
@@ -3727,8 +3829,8 @@ export class StateStore {
     if (!target) {
       return { error: 'Controller not found.', status: 404 };
     }
-    if (target.ownerUserId && target.ownerUserId !== user.id && user.userTier !== 'Admin') {
-      return { error: 'Only the device owner or Admin can remove this controller.', status: 403 };
+    if (target.ownerUserId && target.ownerUserId !== user.id && !this.isPrimaryAdmin(user)) {
+      return { error: 'Only the device owner or primary Admin can remove this controller.', status: 403 };
     }
     const normCode = target.pairingCode.toUpperCase();
     const normId = target.deviceId.toUpperCase();

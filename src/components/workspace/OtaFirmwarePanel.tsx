@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Upload,
 } from 'lucide-react';
+import { useApp } from '../../app/AppContext';
 import { apiRequest } from '../../services/apiClient';
 import type { DiscoveredEspDevice, ModEspModuleSettings } from '../../types/domain';
 import { Badge } from '../ui/Badge';
@@ -94,6 +95,8 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
   backendStatus,
   onToast,
 }) => {
+  const { vcsCloudConnected, pushVcsRemoteCommand } = useApp();
+  const canDeployOta = backendStatus === 'connected' || vcsCloudConnected;
   const devices = React.useMemo(() => {
     const map = new Map<
       string,
@@ -367,6 +370,23 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
     const devId = activeDevice?.id || selectedDeviceId;
     setBusyKey(checkNow ? 'push-check' : 'push-cfg');
     try {
+      if (backendStatus !== 'connected') {
+        const relayed = await pushVcsRemoteCommand('OTA_CONFIG', activeDevice?.systemId, {
+          deviceId: devId,
+          otaManifestUrl: customManifestUrl,
+          otaAutoEnabled,
+          backendUrl: remoteBackendUrl.trim() || undefined,
+          checkNow,
+          force: false,
+        });
+        if (!relayed) throw new Error('Backend offline and VCS Cloud sync unreachable.');
+        onToast({
+          title: 'OTA Config Queued via VCS Cloud',
+          description: `ESP32 ${devId} will receive updated OTA settings over cloud sync.`,
+          variant: 'success',
+        });
+        return;
+      }
       await apiRequest('/api/ota/github/config', {
         method: 'POST',
         body: JSON.stringify({
@@ -416,6 +436,26 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
     setBusyKey(options?.busyId || 'deploy-url');
     try {
       const pauseAutoOta = Boolean(options?.pauseAutoOta);
+      if (backendStatus !== 'connected') {
+        const relayed = await pushVcsRemoteCommand('OTA_UPDATE', activeDevice?.systemId, {
+          deviceId: devId,
+          url,
+          manifestUrl: customManifestUrl,
+          version: targetVersion || latestRelease?.version || 'latest',
+          force: true,
+          pauseAutoOta,
+        });
+        if (!relayed) throw new Error('Backend offline and VCS Cloud sync unreachable.');
+        if (pauseAutoOta) setOtaAutoEnabled(false);
+        onToast({
+          title: pauseAutoOta
+            ? `Rollback to v${targetVersion || 'previous'} Queued (VCS Cloud)`
+            : `OTA Flash v${targetVersion || 'latest'} Queued (VCS Cloud)`,
+          description: `Relayed to ${devId} via VCS Live Cloud.`,
+          variant: 'success',
+        });
+        return;
+      }
       const res = await apiRequest<{ ok: boolean; job: OtaJobRecord; autoOtaPaused?: boolean }>(
         `/api/ota/devices/${encodeURIComponent(devId)}/deploy-url`,
         {
@@ -813,7 +853,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
                   <Button
                     size="sm"
                     variant={isRollback ? 'secondary' : 'primary'}
-                    disabled={busyKey !== null || backendStatus !== 'connected'}
+                    disabled={busyKey !== null || !canDeployOta}
                     onClick={() =>
                       void handleDeployUrl(rel.binUrl, rel.version, {
                         pauseAutoOta: isRollback,

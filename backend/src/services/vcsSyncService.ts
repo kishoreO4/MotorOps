@@ -6,11 +6,14 @@ import type {
   AuthUser,
   FlowDirection,
   HardwareCommand,
+  HardwareProtectionConfig,
+  HardwareTelemetryPacket,
   OperatingMode,
   PumpRunState,
   ValveRole,
   ValveState,
 } from '../types.js';
+import type { OtaService } from './otaService.js';
 
 interface VcsCliConfig {
   baseUrl?: string;
@@ -29,11 +32,32 @@ interface VcsCollectionRecord {
   updatedAt?: string;
 }
 
+export type VcsRemoteCommandKind =
+  | 'PUMP'
+  | 'VALVE'
+  | 'MODE'
+  | 'DIRECTION'
+  | 'AUTO_CONFIG'
+  | 'EMERGENCY_SHUTDOWN'
+  | 'FORGET_WIFI'
+  | 'CREATE_BLOCK'
+  | 'DELETE_BLOCK'
+  | 'ADD_HOUSE'
+  | 'REMOVE_HOUSE'
+  | 'TOGGLE_HOUSE_SUPPLY'
+  | 'RESET_HOUSE_LIMIT'
+  | 'RESET_BLOCK'
+  | 'UPDATE_PROTECTION'
+  | 'ALARM_ACTION'
+  | 'OTA_CONFIG'
+  | 'OTA_UPDATE';
+
 export interface VcsRemoteCommandPayload {
   id: string;
-  kind: 'PUMP' | 'VALVE' | 'MODE' | 'DIRECTION' | 'AUTO_CONFIG' | 'EMERGENCY_SHUTDOWN' | 'FORGET_WIFI';
+  kind: VcsRemoteCommandKind;
   systemId?: string;
   payload?: Record<string, unknown>;
+  ownerUsername?: string;
   operatorId?: string;
   userTier?: 'Admin' | 'User';
   createdAt: string;
@@ -42,8 +66,34 @@ export interface VcsRemoteCommandPayload {
 const DEFAULT_VCS_BASE_URL = 'https://vcs.gsvee.in';
 const DEFAULT_VCS_SITE_SLUG = 'motorops';
 const DEFAULT_VCS_COLLECTION_SLUG = 'motorops-data';
+const DEFAULT_VCS_RELAY_SLUG = 'esp-relay';
 const SNAPSHOT_KEY = 'workspace_snapshot';
 const COMMAND_PREFIX = 'cmd_';
+const HW_TEL_PREFIX = 'hw_tel_';
+const HW_CMD_PREFIX = 'hw_cmd_';
+const HW_ACK_PREFIX = 'hw_ack_';
+
+export function toVcsWorkspaceRecordKey(user: {
+  id?: string;
+  username: string;
+  userTier?: 'Admin' | 'User';
+}): string {
+  const resolvedTier: 'Admin' | 'User' = user.userTier ?? 'User';
+  if (
+    user.id === 'USR-2' ||
+    user.id === 'VCS-CLOUD-SYNC' ||
+    (user.username.trim() === '12345678' && resolvedTier === 'Admin')
+  ) {
+    return SNAPSHOT_KEY;
+  }
+  const clean = user.username
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32) || 'user';
+  return `ws_${clean}_${resolvedTier.toLowerCase()}`;
+}
 
 const VCS_SYNC_SYSTEM_USER: AuthUser = {
   id: 'VCS-CLOUD-SYNC',
@@ -63,12 +113,15 @@ export class VcsCloudSyncService {
   private readonly store: StateStore;
   private readonly vcsBaseUrl: string;
   private readonly dataUrl: string;
+  private readonly relayUrl: string;
   private readonly configFile: string;
+  private readonly otaService?: OtaService;
   private readonly onHardwareCommand: (systemId: string, command: HardwareCommand) => void;
   private readonly onStateMutated: () => void;
   private readonly onDirectForgetWifi?: (ipAddress: string) => Promise<void>;
 
   private snapshotRecordId: string | null = null;
+  private readonly snapshotRecordIds: Record<string, string> = {};
   private snapshotDirty = false;
   private lastSyncAtMs = 0;
   private lastSyncError: string | null = null;
@@ -77,20 +130,24 @@ export class VcsCloudSyncService {
   private pollInFlight = false;
   private timer: NodeJS.Timeout | null = null;
   private readonly processedCmdIds = new Set<string>();
+  private readonly publishedRelayCmdIds = new Set<string>();
 
   constructor(
     store: StateStore,
     options: {
+      otaService?: OtaService;
       onHardwareCommand: (systemId: string, command: HardwareCommand) => void;
       onStateMutated: () => void;
       onDirectForgetWifi?: (ipAddress: string) => Promise<void>;
       vcsBaseUrl?: string;
       siteSlug?: string;
       collectionSlug?: string;
+      relayCollectionSlug?: string;
       configFile?: string;
     }
   ) {
     this.store = store;
+    this.otaService = options.otaService;
     this.onHardwareCommand = options.onHardwareCommand;
     this.onStateMutated = options.onStateMutated;
     this.onDirectForgetWifi = options.onDirectForgetWifi;
@@ -105,7 +162,10 @@ export class VcsCloudSyncService {
     const siteSlug = options.siteSlug ?? process.env.VCS_SITE_SLUG ?? DEFAULT_VCS_SITE_SLUG;
     const collSlug =
       options.collectionSlug ?? process.env.VCS_COLLECTION_SLUG ?? DEFAULT_VCS_COLLECTION_SLUG;
+    const relaySlug =
+      options.relayCollectionSlug ?? process.env.VCS_RELAY_COLLECTION_SLUG ?? DEFAULT_VCS_RELAY_SLUG;
     this.dataUrl = `${this.vcsBaseUrl}/sites/${siteSlug}/data/${collSlug}`;
+    this.relayUrl = `${this.vcsBaseUrl}/sites/${siteSlug}/data/${relaySlug}`;
   }
 
   private readCliConfig(): VcsCliConfig {
@@ -218,17 +278,18 @@ export class VcsCloudSyncService {
     };
   }
 
-  private buildSanitizedSnapshot(): Record<string, unknown> {
-    const scoped = this.store.getScopedWorkspaceForUser(VCS_SYNC_SYSTEM_USER);
+  private buildSanitizedSnapshotForUser(user: AuthUser): Record<string, unknown> {
+    const scoped = this.store.getScopedWorkspaceForUser(user);
     const trimmedTrends: typeof scoped.blockTrends = {};
     for (const [sysId, list] of Object.entries(scoped.blockTrends)) {
       trimmedTrends[sysId] = list.slice(-36);
     }
-    const anyHardwareLive = Object.keys(this.store.db.scadaSystems).some((id) =>
+    const anyHardwareLive = Object.keys(scoped.scadaSystems).some((id) =>
       this.store.isHardwareLive(id)
     );
     return {
       updatedAt: new Date().toISOString(),
+      ownerKey: toVcsWorkspaceRecordKey(user),
       hardwareConnected: anyHardwareLive,
       scadaSystems: scoped.scadaSystems,
       blockTrends: trimmedTrends,
@@ -245,66 +306,119 @@ export class VcsCloudSyncService {
     };
   }
 
-  private async fetchCollectionRecords(): Promise<VcsCollectionRecord[]> {
-    const res = await fetch(this.dataUrl, {
+  private async fetchCollectionRecords(url = this.dataUrl): Promise<VcsCollectionRecord[]> {
+    const res = await fetch(url, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) {
-      throw new Error(`VCS GET ${this.dataUrl} returned ${res.status}`);
+      throw new Error(`VCS GET ${url} returned ${res.status}`);
     }
     const body = (await res.json()) as { data?: VcsCollectionRecord[] };
     return Array.isArray(body.data) ? body.data : [];
+  }
+
+  private async upsertCollectionRecord(
+    records: VcsCollectionRecord[],
+    recordKey: string,
+    payloadJson: string
+  ): Promise<string | null> {
+    if (!this.snapshotRecordIds[recordKey]) {
+      const existing = records.find((r) => r.recordKey === recordKey);
+      if (existing) {
+        this.snapshotRecordIds[recordKey] = existing.id;
+      }
+    }
+    const knownId = this.snapshotRecordIds[recordKey];
+    if (knownId) {
+      const putRes = await this.authFetch(`/api/v1/records/${knownId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ recordKey, payloadJson }),
+      });
+      if (putRes?.ok) {
+        return knownId;
+      }
+      if (putRes && putRes.status === 404) {
+        delete this.snapshotRecordIds[recordKey];
+      }
+    }
+    const postRes = await fetch(this.dataUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ recordKey, payloadJson }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (postRes.ok) {
+      const created = (await postRes.json()) as { data?: { id?: string } };
+      const id = created.data?.id ?? null;
+      if (id) {
+        this.snapshotRecordIds[recordKey] = id;
+      }
+      return id;
+    }
+    return null;
+  }
+
+  public async publishHardwareRelayCommand(
+    systemId: string,
+    command: HardwareCommand
+  ): Promise<boolean> {
+    if (!this.isConfigured()) return false;
+    if (this.publishedRelayCmdIds.has(command.id)) return true;
+    try {
+      const key = `${HW_CMD_PREFIX}${command.id}`;
+      const body = {
+        id: command.id,
+        systemId,
+        kind: command.kind,
+        payload: command.payload,
+        createdAt: command.createdAt,
+      };
+      const res = await fetch(this.relayUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ recordKey: key, payloadJson: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok) {
+        this.publishedRelayCmdIds.add(command.id);
+        if (this.publishedRelayCmdIds.size > 200) {
+          this.publishedRelayCmdIds.clear();
+        }
+      }
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   public async syncWorkspaceNow(): Promise<boolean> {
     if (this.syncInFlight || !this.isConfigured()) return false;
     this.syncInFlight = true;
     try {
-      const payloadJson = JSON.stringify(this.buildSanitizedSnapshot());
-      if (!this.snapshotRecordId) {
-        const records = await this.fetchCollectionRecords();
-        const existing = records.find((r) => r.recordKey === SNAPSHOT_KEY);
-        if (existing) {
-          this.snapshotRecordId = existing.id;
-        }
+      const records = await this.fetchCollectionRecords(this.dataUrl);
+      const primaryJson = JSON.stringify(this.buildSanitizedSnapshotForUser(VCS_SYNC_SYSTEM_USER));
+      const primaryId = await this.upsertCollectionRecord(records, SNAPSHOT_KEY, primaryJson);
+      if (primaryId) {
+        this.snapshotRecordId = primaryId;
       }
 
-      if (this.snapshotRecordId) {
-        const putRes = await this.authFetch(`/api/v1/records/${this.snapshotRecordId}`, {
-          method: 'PUT',
-          body: JSON.stringify({ recordKey: SNAPSHOT_KEY, payloadJson }),
-        });
-        if (putRes?.ok) {
-          this.lastSyncedAtIso = new Date().toISOString();
-          this.lastSyncAtMs = Date.now();
-          this.lastSyncError = null;
-          this.snapshotDirty = false;
-          return true;
-        }
-        if (putRes && putRes.status === 404) {
-          this.snapshotRecordId = null;
-        }
+      // Publish isolated per-user snapshots for every non-primary user workspace
+      const seenKeys = new Set<string>([SNAPSHOT_KEY]);
+      for (const userRec of this.store.listUsers()) {
+        const pubUser = this.store.toPublicAuthUser(userRec);
+        const key = toVcsWorkspaceRecordKey(pubUser);
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        const userSnap = this.buildSanitizedSnapshotForUser(pubUser);
+        await this.upsertCollectionRecord(records, key, JSON.stringify(userSnap));
       }
 
-      if (!this.snapshotRecordId) {
-        const postRes = await fetch(this.dataUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ recordKey: SNAPSHOT_KEY, payloadJson }),
-          signal: AbortSignal.timeout(6000),
-        });
-        if (postRes.ok) {
-          const created = (await postRes.json()) as { data?: { id?: string } };
-          this.snapshotRecordId = created.data?.id ?? null;
-          this.lastSyncedAtIso = new Date().toISOString();
-          this.lastSyncAtMs = Date.now();
-          this.lastSyncError = null;
-          this.snapshotDirty = false;
-          return true;
-        }
-      }
-      return false;
+      this.lastSyncedAtIso = new Date().toISOString();
+      this.lastSyncAtMs = Date.now();
+      this.lastSyncError = null;
+      this.snapshotDirty = false;
+      return Boolean(primaryId);
     } catch (err) {
       this.lastSyncError = err instanceof Error ? err.message : 'VCS sync failed';
       return false;
@@ -313,14 +427,134 @@ export class VcsCloudSyncService {
     }
   }
 
+  private resolveActorUser(cmd: VcsRemoteCommandPayload): AuthUser {
+    const tier: 'Admin' | 'User' = cmd.userTier === 'Admin' ? 'Admin' : 'User';
+    if (cmd.ownerUsername?.trim()) {
+      const rec = this.store.findOrCreateVcsUser({
+        username: cmd.ownerUsername.trim(),
+        operatorId: cmd.operatorId,
+        userTier: tier,
+      });
+      return this.store.toPublicAuthUser(rec);
+    }
+    if (tier === 'Admin') {
+      return VCS_SYNC_SYSTEM_USER;
+    }
+    const defaultUser = this.store.listUsers().find((u) => u.userTier === 'User');
+    return defaultUser
+      ? this.store.toPublicAuthUser(defaultUser)
+      : {
+          id: 'VCS-REMOTE-USER',
+          username: 'resident',
+          operatorId: cmd.operatorId?.trim() || 'Remote Web Operator',
+          role: 'Plant Operator',
+          userTier: 'User',
+          facilityAccess: 'MotorOps Workspace',
+        };
+  }
+
   private async executeRemoteCommand(cmd: VcsRemoteCommandPayload): Promise<boolean> {
-    const actor = cmd.operatorId?.trim() || 'Remote Web Operator';
-    const tier = cmd.userTier === 'Admin' ? 'Admin' : 'User';
+    const actorUser = this.resolveActorUser(cmd);
+    const actor = cmd.operatorId?.trim() || actorUser.operatorId;
+    const tier = actorUser.userTier;
     const pl = cmd.payload ?? {};
     const sysId = cmd.systemId || '';
 
+    const canAccess = !sysId || !this.store.db.scadaSystems[sysId]
+      ? true
+      : this.store.canUserAccessSystem(actorUser, sysId);
+
     switch (cmd.kind) {
+      case 'CREATE_BLOCK': {
+        if (tier !== 'Admin') return false;
+        const r = this.store.createBlock(
+          {
+            name: String(pl.name ?? ''),
+            controllerTag: typeof pl.controllerTag === 'string' ? pl.controllerTag : undefined,
+            tankCount: pl.tankCount === 1 || pl.tankCount === 2 || pl.tankCount === 3 ? pl.tankCount : undefined,
+            tankModel: typeof pl.tankModel === 'string' ? (pl.tankModel as never) : undefined,
+            sourceName: typeof pl.sourceName === 'string' ? pl.sourceName : undefined,
+            reserveName: typeof pl.reserveName === 'string' ? pl.reserveName : undefined,
+            destName: typeof pl.destName === 'string' ? pl.destName : undefined,
+            sourceCapacityLiters:
+              typeof pl.sourceCapacityLiters === 'number' ? pl.sourceCapacityLiters : undefined,
+            reserveCapacityLiters:
+              typeof pl.reserveCapacityLiters === 'number' ? pl.reserveCapacityLiters : undefined,
+            destCapacityLiters:
+              typeof pl.destCapacityLiters === 'number' ? pl.destCapacityLiters : undefined,
+          },
+          actor,
+          actorUser.id
+        );
+        return !('error' in r);
+      }
+      case 'DELETE_BLOCK': {
+        if (tier !== 'Admin' || !canAccess) return false;
+        return this.store.deleteBlock(sysId, actor);
+      }
+      case 'ADD_HOUSE': {
+        if (tier !== 'Admin' || !canAccess) return false;
+        const r = this.store.addHouseToBlock(
+          sysId,
+          {
+            houseName: String(pl.houseName ?? ''),
+            floorLabel: typeof pl.floorLabel === 'string' ? pl.floorLabel : undefined,
+            unitLabel: typeof pl.unitLabel === 'string' ? pl.unitLabel : undefined,
+            shortWindowLimitLiters:
+              typeof pl.shortWindowLimitLiters === 'number' ? pl.shortWindowLimitLiters : undefined,
+          },
+          actor
+        );
+        return Boolean(r && !('error' in r));
+      }
+      case 'REMOVE_HOUSE': {
+        if (tier !== 'Admin' || !canAccess) return false;
+        const houseId = String(pl.houseId ?? '');
+        if (!houseId) return false;
+        return Boolean(this.store.removeHouseFromBlock(sysId, houseId, actor));
+      }
+      case 'TOGGLE_HOUSE_SUPPLY': {
+        const houseId = String(pl.houseId ?? '');
+        const drawingWater = Boolean(pl.drawingWater);
+        if (!houseId || !canAccess) return false;
+        const r = this.store.toggleHouseWaterSupply(sysId, houseId, drawingWater, actorUser);
+        return !('error' in r);
+      }
+      case 'RESET_HOUSE_LIMIT': {
+        if (tier !== 'Admin' || !canAccess) return false;
+        const houseId = String(pl.houseId ?? '');
+        if (!houseId) return false;
+        return Boolean(this.store.resetHouseLimit(sysId, houseId, actor, tier));
+      }
+      case 'RESET_BLOCK': {
+        if (tier !== 'Admin' || !canAccess) return false;
+        return Boolean(this.store.resetDemoSystem(sysId));
+      }
+      case 'UPDATE_PROTECTION': {
+        if (tier !== 'Admin' || !canAccess) return false;
+        const r = this.store.updateProtectionConfig(
+          sysId,
+          pl as Partial<HardwareProtectionConfig>,
+          actor,
+          tier
+        );
+        if (r && !('error' in r)) {
+          this.onHardwareCommand(sysId, r.command);
+          return true;
+        }
+        return false;
+      }
+      case 'ALARM_ACTION': {
+        const alarmId = String(pl.alarmId ?? '');
+        const action = String(pl.action ?? '');
+        if (!alarmId) return false;
+        if (action === 'acknowledge') return Boolean(this.store.acknowledgeAlarm(alarmId, actor));
+        if (action === 'resolve') return Boolean(this.store.resolveAlarm(alarmId, actor));
+        if (action === 'dismiss') return Boolean(this.store.dismissAlarm(alarmId, actor));
+        return false;
+      }
       case 'PUMP': {
+        if (!canAccess) return false;
         const state: PumpRunState = pl.state === 'RUNNING' ? 'RUNNING' : 'STOPPED';
         const r = this.store.setPumpState(sysId, state, actor, tier);
         if (r && !('error' in r)) {
@@ -330,6 +564,7 @@ export class VcsCloudSyncService {
         return false;
       }
       case 'VALVE': {
+        if (!canAccess) return false;
         const role = (pl.valveRole as ValveRole) || 'outlet';
         const state: ValveState = pl.state === 'OPEN' ? 'OPEN' : 'BLOCKED';
         const r = this.store.setValveState(sysId, role, state, actor, tier);
@@ -340,6 +575,7 @@ export class VcsCloudSyncService {
         return false;
       }
       case 'MODE': {
+        if (!canAccess) return false;
         const mode: OperatingMode = pl.mode === 'AUTO' ? 'AUTO' : 'MANUAL';
         const r = this.store.setOperatingMode(sysId, mode, actor, tier);
         if (r) {
@@ -349,6 +585,7 @@ export class VcsCloudSyncService {
         return false;
       }
       case 'DIRECTION': {
+        if (!canAccess) return false;
         const dir: FlowDirection = pl.direction === 'REVERSE' ? 'REVERSE' : 'FORWARD';
         const r = this.store.setFlowDirection(sysId, dir, actor, tier);
         if (r) {
@@ -358,6 +595,7 @@ export class VcsCloudSyncService {
         return false;
       }
       case 'AUTO_CONFIG': {
+        if (!canAccess) return false;
         const r = this.store.updateAutoControl(sysId, pl, actor, tier);
         if (r && !('error' in r)) {
           this.onHardwareCommand(sysId, r.command);
@@ -366,10 +604,83 @@ export class VcsCloudSyncService {
         return false;
       }
       case 'EMERGENCY_SHUTDOWN': {
-        const res = this.store.emergencyShutdownAll(actor);
+        const res = this.store.emergencyShutdownAll(actor, actorUser);
         for (const item of res.commands) {
           this.onHardwareCommand(item.systemId, item.command);
         }
+        return true;
+      }
+      case 'OTA_CONFIG': {
+        if (tier !== 'Admin') return false;
+        const deviceId = String(pl.deviceId ?? 'STAGE7-ESP32-01');
+        const dev = (this.store.db.discoveredEsps ?? []).find(
+          (d) =>
+            d.deviceId.toUpperCase() === deviceId.toUpperCase() ||
+            d.pairingCode.toUpperCase() === deviceId.toUpperCase()
+        );
+        if (dev && !this.store.canUserManageDevice(actorUser, dev)) return false;
+        const targetSysId =
+          sysId ||
+          dev?.pairedSystemId ||
+          Object.keys(this.store.db.scadaSystems).find((id) =>
+            this.store.canUserAccessSystem(actorUser, id)
+          ) ||
+          '';
+        if (!targetSysId || !this.store.canUserAccessSystem(actorUser, targetSysId)) return false;
+        const cmdQueued = this.store.queueCommand(targetSysId, 'OTA_CONFIG', {
+          ...(typeof pl.otaManifestUrl === 'string' && pl.otaManifestUrl.trim()
+            ? { otaManifestUrl: pl.otaManifestUrl.trim() }
+            : {}),
+          ...(typeof pl.otaAutoEnabled === 'boolean' ? { otaAutoEnabled: pl.otaAutoEnabled } : {}),
+          ...(typeof pl.backendUrl === 'string' && pl.backendUrl.trim()
+            ? { backendUrl: pl.backendUrl.trim() }
+            : {}),
+          checkNow: Boolean(pl.checkNow),
+          force: Boolean(pl.force),
+        });
+        this.onHardwareCommand(targetSysId, cmdQueued);
+        return true;
+      }
+      case 'OTA_UPDATE': {
+        if (tier !== 'Admin') return false;
+        const deviceId = String(pl.deviceId ?? 'STAGE7-ESP32-01');
+        const url = String(pl.url ?? pl.manifestUrl ?? '').trim();
+        if (!url) return false;
+        const dev = (this.store.db.discoveredEsps ?? []).find(
+          (d) =>
+            d.deviceId.toUpperCase() === deviceId.toUpperCase() ||
+            d.pairingCode.toUpperCase() === deviceId.toUpperCase()
+        );
+        if (dev && !this.store.canUserManageDevice(actorUser, dev)) return false;
+        const targetSysId =
+          sysId ||
+          dev?.pairedSystemId ||
+          Object.keys(this.store.db.scadaSystems).find((id) =>
+            this.store.canUserAccessSystem(actorUser, id)
+          ) ||
+          '';
+        if (!targetSysId || !this.store.canUserAccessSystem(actorUser, targetSysId)) return false;
+        const job = this.otaService?.deployRemoteUrlRelease({
+          deviceId: dev?.deviceId ?? deviceId,
+          deviceBoardType: dev?.boardType ?? 'ESP32',
+          url,
+          targetVersion: typeof pl.version === 'string' ? pl.version : 'latest',
+        });
+        if (pl.pauseAutoOta === true) {
+          const pauseCmd = this.store.queueCommand(targetSysId, 'OTA_CONFIG', {
+            otaAutoEnabled: false,
+            checkNow: false,
+            force: false,
+          });
+          this.onHardwareCommand(targetSysId, pauseCmd);
+        }
+        const cmdQueued = this.store.queueCommand(targetSysId, 'OTA_UPDATE', {
+          ...(job ?? {}),
+          url,
+          manifestUrl: url,
+          force: pl.force ?? true,
+        });
+        this.onHardwareCommand(targetSysId, cmdQueued);
         return true;
       }
       case 'FORGET_WIFI': {
@@ -381,7 +692,7 @@ export class VcsCloudSyncService {
             d.deviceId.toUpperCase() === pairingCode.toUpperCase()
         );
         const targetIp = devBefore?.ipAddress;
-        const r = this.store.forgetEspWifi(VCS_SYNC_SYSTEM_USER, pairingCode);
+        const r = this.store.forgetEspWifi(actorUser, pairingCode);
         if (!('error' in r)) {
           if (targetIp && this.onDirectForgetWifi) {
             await this.onDirectForgetWifi(targetIp).catch(() => {});
@@ -398,15 +709,67 @@ export class VcsCloudSyncService {
     }
   }
 
+  private async pollHardwareRelay(): Promise<number> {
+    let ingested = 0;
+    try {
+      const records = await this.fetchCollectionRecords(this.relayUrl);
+      const ackIds = new Set<string>();
+      for (const rec of records) {
+        if (rec.recordKey?.startsWith(HW_ACK_PREFIX)) {
+          try {
+            const parsed = JSON.parse(rec.payloadJson) as { id?: string };
+            if (parsed.id) ackIds.add(parsed.id);
+          } catch {
+            // ignore malformed ack
+          }
+          await this.authFetch(`/api/v1/records/${rec.id}`, { method: 'DELETE' }).catch(() => null);
+        }
+      }
+
+      for (const rec of records) {
+        if (rec.recordKey?.startsWith(HW_CMD_PREFIX)) {
+          const ageMs = rec.createdAt ? Date.now() - Date.parse(rec.createdAt) : 0;
+          const cmdKeyId = rec.recordKey.slice(HW_CMD_PREFIX.length);
+          if (ackIds.has(cmdKeyId) || ageMs > 90 * 1000) {
+            await this.authFetch(`/api/v1/records/${rec.id}`, { method: 'DELETE' }).catch(() => null);
+          }
+          continue;
+        }
+        if (rec.recordKey?.startsWith(HW_TEL_PREFIX)) {
+          try {
+            const pkt = JSON.parse(rec.payloadJson) as HardwareTelemetryPacket;
+            if (typeof pkt.voltageV === 'number' && typeof pkt.currentA === 'number') {
+              const updated = this.store.ingestHardwareTelemetry(pkt);
+              if (updated) {
+                ingested += 1;
+                const drained = this.store.drainCommands(updated.systemId);
+                for (const cmd of drained) {
+                  await this.publishHardwareRelayCommand(updated.systemId, cmd);
+                }
+              }
+            }
+          } catch {
+            // ignore malformed hardware telemetry record
+          }
+          await this.authFetch(`/api/v1/records/${rec.id}`, { method: 'DELETE' }).catch(() => null);
+        }
+      }
+    } catch {
+      // Relay collection unreachable temporarily
+    }
+    return ingested;
+  }
+
   public async pollRemoteCommands(): Promise<number> {
     if (this.pollInFlight || !this.isConfigured()) return 0;
     this.pollInFlight = true;
     let processed = 0;
     try {
-      const records = await this.fetchCollectionRecords();
+      const records = await this.fetchCollectionRecords(this.dataUrl);
       const existingSnap = records.find((r) => r.recordKey === SNAPSHOT_KEY);
       if (existingSnap && !this.snapshotRecordId) {
         this.snapshotRecordId = existingSnap.id;
+        this.snapshotRecordIds[SNAPSHOT_KEY] = existingSnap.id;
       }
 
       const cmdRecords = records.filter((r) => r.recordKey?.startsWith(COMMAND_PREFIX));
@@ -428,6 +791,9 @@ export class VcsCloudSyncService {
         if (mutated) processed += 1;
         await this.authFetch(`/api/v1/records/${rec.id}`, { method: 'DELETE' }).catch(() => null);
       }
+
+      const relayIngested = await this.pollHardwareRelay();
+      processed += relayIngested;
 
       if (processed > 0) {
         this.snapshotDirty = true;

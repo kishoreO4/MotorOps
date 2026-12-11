@@ -2176,9 +2176,9 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
 
       const ok = await vcsSync.syncWorkspaceNow();
       assert.equal(ok, true);
-      assert.equal(records.length, 1);
-      assert.equal(records[0].recordKey, 'workspace_snapshot');
-      const snap = JSON.parse(records[0].payloadJson) as Record<string, unknown>;
+      const mainSnapRec = records.find((r) => r.recordKey === 'workspace_snapshot');
+      assert.ok(mainSnapRec);
+      const snap = JSON.parse(mainSnapRec.payloadJson) as Record<string, unknown>;
       assert.ok(snap.scadaSystems);
       assert.equal('users' in snap, false);
       assert.equal('authSecret' in snap, false);
@@ -2205,6 +2205,210 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       assert.ok(dispatched.some((d) => d.systemId === systemId && d.kind === 'PUMP'));
       assert.equal(store.db.scadaSystems[systemId].pumpState, 'RUNNING');
       assert.equal(records.some((r) => r.recordKey === 'cmd_test_pump'), false);
+    } finally {
+      fs.rmSync(cfgPath, { force: true });
+      await new Promise<void>((resolve, reject) => mockVcs.close((e) => (e ? reject(e) : resolve())));
+    }
+  });
+
+  it('isolates blocks per unique user account and relays hardware telemetry/commands via esp-relay', async () => {
+    // 1. Register two independent Admin accounts ('teacher_a' and 'teacher_b')
+    const regA = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'teacher_a',
+        password: 'password123',
+        displayName: 'Teacher A',
+        userTier: 'Admin',
+      }),
+    });
+    assert.equal(regA.status, 201);
+    const bodyA = (await regA.json()) as { token: string; user: { id: string } };
+
+    const regB = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'teacher_b',
+        password: 'password123',
+        displayName: 'Teacher B',
+        userTier: 'Admin',
+      }),
+    });
+    assert.equal(regB.status, 201);
+    const bodyB = (await regB.json()) as { token: string; user: { id: string } };
+
+    // Teacher A must not see primary Admin's pre-existing system or receive access to it
+    const wsA0 = (await (
+      await fetch(`${baseUrl}/api/workspace`, { headers: { Authorization: `Bearer ${bodyA.token}` } })
+    ).json()) as { scadaSystems: Record<string, { systemName: string }> };
+    assert.equal(Object.keys(wsA0.scadaSystems).includes(systemId), false);
+
+    const forbiddenControl = await fetch(`${baseUrl}/api/systems/${systemId}/pump`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${bodyA.token}`,
+      },
+      body: JSON.stringify({ state: 'RUNNING' }),
+    });
+    assert.equal(forbiddenControl.status, 403);
+
+    // Teacher A creates their own block; Teacher B must not see or delete it
+    const createA = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${bodyA.token}`,
+      },
+      body: JSON.stringify({ name: 'Lab Block A' }),
+    });
+    assert.equal(createA.status, 201);
+    const createdABody = (await createA.json()) as { system: { systemId: string; ownerUserId?: string } };
+    const teacherBlockId = createdABody.system.systemId;
+    assert.equal(createdABody.system.ownerUserId, bodyA.user.id);
+
+    const wsA1 = (await (
+      await fetch(`${baseUrl}/api/workspace`, { headers: { Authorization: `Bearer ${bodyA.token}` } })
+    ).json()) as { scadaSystems: Record<string, unknown> };
+    assert.equal(teacherBlockId in wsA1.scadaSystems, true);
+
+    const wsB = (await (
+      await fetch(`${baseUrl}/api/workspace`, { headers: { Authorization: `Bearer ${bodyB.token}` } })
+    ).json()) as { scadaSystems: Record<string, unknown> };
+    assert.equal(teacherBlockId in wsB.scadaSystems, false);
+
+    const crossDelete = await fetch(`${baseUrl}/api/systems/${teacherBlockId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${bodyB.token}` },
+    });
+    assert.equal(crossDelete.status, 403);
+
+    // 2. Test per-user VCS snapshots + esp-relay hardware telemetry & command round-trip
+    const dataRecords: Array<{ id: string; recordKey: string | null; payloadJson: string; createdAt: string }> = [];
+    const relayRecords: Array<{ id: string; recordKey: string | null; payloadJson: string; createdAt: string }> = [];
+    let nextId = 1;
+
+    const mockVcs = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(Buffer.from(c)));
+      req.on('end', () => {
+        const bodyStr = Buffer.concat(chunks).toString('utf8');
+        const url = req.url ?? '/';
+        const method = req.method ?? 'GET';
+        if (method === 'GET' && url === '/sites/motorops/data/motorops-data') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, data: dataRecords }));
+          return;
+        }
+        if (method === 'GET' && url === '/sites/motorops/data/esp-relay') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, data: relayRecords }));
+          return;
+        }
+        if (method === 'POST' && (url === '/sites/motorops/data/motorops-data' || url === '/sites/motorops/data/esp-relay')) {
+          const parsed = JSON.parse(bodyStr) as { recordKey?: string; payloadJson: string };
+          const rec = {
+            id: `rel-${nextId++}`,
+            recordKey: parsed.recordKey ?? null,
+            payloadJson: parsed.payloadJson,
+            createdAt: new Date().toISOString(),
+          };
+          (url.endsWith('/esp-relay') ? relayRecords : dataRecords).push(rec);
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, data: rec }));
+          return;
+        }
+        if (method === 'PUT' && url.startsWith('/api/v1/records/')) {
+          const id = url.split('/').pop();
+          const rec = dataRecords.find((r) => r.id === id) ?? relayRecords.find((r) => r.id === id);
+          if (!rec) {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          rec.payloadJson = (JSON.parse(bodyStr) as { payloadJson: string }).payloadJson;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, data: rec }));
+          return;
+        }
+        if (method === 'DELETE' && url.startsWith('/api/v1/records/')) {
+          const id = url.split('/').pop();
+          for (const arr of [dataRecords, relayRecords]) {
+            const idx = arr.findIndex((r) => r.id === id);
+            if (idx >= 0) arr.splice(idx, 1);
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, deleted: true }));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+    });
+
+    const cfgPath = path.join(os.tmpdir(), `vcs-relay-test-${Date.now()}.json`);
+    fs.writeFileSync(cfgPath, JSON.stringify({ accessToken: 'test-token', refreshToken: 'test-ref' }), 'utf8');
+    await new Promise<void>((resolve) => mockVcs.listen(0, '127.0.0.1', () => resolve()));
+
+    try {
+      const addr = mockVcs.address();
+      assert.ok(addr && typeof addr === 'object');
+      const vcsSync = new VcsCloudSyncService(store, {
+        vcsBaseUrl: `http://127.0.0.1:${addr.port}`,
+        configFile: cfgPath,
+        onHardwareCommand: () => {},
+        onStateMutated: () => {},
+      });
+
+      await vcsSync.syncWorkspaceNow();
+      const teacherKeyRec = dataRecords.find((r) => r.recordKey === 'ws_teacher_a_admin');
+      const peerKeyRec = dataRecords.find((r) => r.recordKey === 'ws_teacher_b_admin');
+      assert.ok(teacherKeyRec);
+      assert.ok(peerKeyRec);
+      const teacherSnap = JSON.parse(teacherKeyRec.payloadJson) as { scadaSystems: Record<string, unknown> };
+      const peerSnap = JSON.parse(peerKeyRec.payloadJson) as { scadaSystems: Record<string, unknown> };
+      assert.equal(teacherBlockId in teacherSnap.scadaSystems, true);
+      assert.equal(teacherBlockId in peerSnap.scadaSystems, false);
+
+      // Queue an OTA command for systemId, simulate ESP telemetry over esp-relay, verify relay publishes hw_cmd_
+      const queuedCmd = store.queueCommand(systemId, 'OTA_UPDATE', {
+        version: '1.1.5',
+        url: 'https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin',
+      });
+      relayRecords.push({
+        id: 'rel-tel-1',
+        recordKey: 'hw_tel_stage7_1',
+        createdAt: new Date().toISOString(),
+        payloadJson: JSON.stringify({
+          systemId,
+          deviceId: 'STAGE7-ESP32-01',
+          voltageV: 234.5,
+          currentA: 4.2,
+          firmwareVersion: '1.1.5',
+          remoteControllable: true,
+        }),
+      });
+
+      const ingested = await vcsSync.pollRemoteCommands();
+      assert.ok(ingested >= 1);
+      assert.equal(store.db.scadaSystems[systemId].supplyVoltageVolts, 234.5);
+      assert.equal(store.db.scadaSystems[systemId].dataSource, 'LIVE_HARDWARE');
+      assert.equal(relayRecords.some((r) => r.recordKey === 'hw_tel_stage7_1'), false);
+      const cmdRelayRec = relayRecords.find((r) => r.recordKey === `hw_cmd_${queuedCmd.id}`);
+      assert.ok(cmdRelayRec);
+
+      // ESP acknowledges command execution; next poll deletes both ack and cmd
+      relayRecords.push({
+        id: 'rel-ack-1',
+        recordKey: `hw_ack_${queuedCmd.id}`,
+        createdAt: new Date().toISOString(),
+        payloadJson: JSON.stringify({ id: queuedCmd.id }),
+      });
+      await vcsSync.pollRemoteCommands();
+      assert.equal(relayRecords.some((r) => r.recordKey === `hw_cmd_${queuedCmd.id}`), false);
+      assert.equal(relayRecords.some((r) => r.recordKey === `hw_ack_${queuedCmd.id}`), false);
     } finally {
       fs.rmSync(cfgPath, { force: true });
       await new Promise<void>((resolve, reject) => mockVcs.close((e) => (e ? reject(e) : resolve())));

@@ -82,6 +82,51 @@ export type BackendConnectionStatus = 'connecting' | 'connected' | 'offline';
 
 const AUTH_STORAGE_KEY = 'motorops_gsv_auth_user';
 const LAST_USER_STORAGE_KEY = 'motorops_last_user';
+const USER_WS_CACHE_PREFIX = 'motorops_user_ws_';
+
+function toUserWorkspaceKey(user: Pick<AuthUser, 'id' | 'username' | 'userTier'>): string {
+  const tier = user.userTier === 'Admin' ? 'Admin' : 'User';
+  if (user.id === 'USR-2' || (user.username.trim() === '12345678' && tier === 'Admin')) {
+    return 'workspace_snapshot';
+  }
+  const clean =
+    user.username
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32) || 'user';
+  return `ws_${clean}_${tier.toLowerCase()}`;
+}
+
+function loadUserLocalScadaCache(user: AuthUser | null): Record<string, ScadaSystemSnapshot> {
+  if (!user) return {};
+  try {
+    const raw = window.localStorage.getItem(`${USER_WS_CACHE_PREFIX}${toUserWorkspaceKey(user)}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as { scadaSystems?: Record<string, ScadaSystemSnapshot> };
+    return parsed?.scadaSystems && typeof parsed.scadaSystems === 'object'
+      ? parsed.scadaSystems
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveUserLocalScadaCache(
+  user: AuthUser | null,
+  systems: Record<string, ScadaSystemSnapshot>
+): void {
+  if (!user) return;
+  try {
+    window.localStorage.setItem(
+      `${USER_WS_CACHE_PREFIX}${toUserWorkspaceKey(user)}`,
+      JSON.stringify({ scadaSystems: systems, updatedAt: new Date().toISOString() })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function saveLastUser(user: AuthUser) {
   try {
@@ -156,6 +201,26 @@ export interface CreateHouseInput {
   shortWindowLimitLiters?: number;
 }
 
+export type VcsRemoteCommandKind =
+  | 'PUMP'
+  | 'VALVE'
+  | 'MODE'
+  | 'DIRECTION'
+  | 'AUTO_CONFIG'
+  | 'EMERGENCY_SHUTDOWN'
+  | 'FORGET_WIFI'
+  | 'CREATE_BLOCK'
+  | 'DELETE_BLOCK'
+  | 'ADD_HOUSE'
+  | 'REMOVE_HOUSE'
+  | 'TOGGLE_HOUSE_SUPPLY'
+  | 'RESET_HOUSE_LIMIT'
+  | 'RESET_BLOCK'
+  | 'UPDATE_PROTECTION'
+  | 'ALARM_ACTION'
+  | 'OTA_CONFIG'
+  | 'OTA_UPDATE';
+
 interface AppContextValue {
   currentUser: AuthUser | null;
   userTier: 'Admin' | 'User';
@@ -166,6 +231,11 @@ interface AppContextValue {
 
   backendStatus: BackendConnectionStatus;
   vcsCloudConnected: boolean;
+  pushVcsRemoteCommand: (
+    kind: VcsRemoteCommandKind,
+    systemId?: string,
+    payload?: Record<string, unknown>
+  ) => Promise<boolean>;
   hardwareConnected: boolean;
   blockDirectory: BlockDirectoryEntry[];
   discoveredEsps: DiscoveredEspDevice[];
@@ -380,13 +450,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [wifiStatus, setWifiStatus] = useState<WifiInterfaceStatus | null>(null);
 
   const [selectedFacilityId, setSelectedFacilityId] = useState<string>('');
-  const [scadaSystems, setScadaSystems] = useState<Record<string, ScadaSystemSnapshot>>(
-    INITIAL_SCADA_SYSTEMS
-  );
+  const [scadaSystems, setScadaSystems] = useState<Record<string, ScadaSystemSnapshot>>(() => {
+    const stored = loadStoredUser();
+    if (!stored) return {};
+    const cached = loadUserLocalScadaCache(stored);
+    if (Object.keys(cached).length > 0) return cached;
+    return stored.username === '12345678' && resolveUserTier(stored) === 'Admin'
+      ? INITIAL_SCADA_SYSTEMS
+      : {};
+  });
   const scadaSystemsRef = useRef(scadaSystems);
   useEffect(() => {
     scadaSystemsRef.current = scadaSystems;
-  }, [scadaSystems]);
+    if (currentUser && backendStatus !== 'connected') {
+      saveUserLocalScadaCache(currentUser, scadaSystems);
+    }
+  }, [backendStatus, currentUser, scadaSystems]);
 
   const [selectedSystemId, setSelectedSystemIdState] = useState<string>('');
   const setSelectedSystemId = useCallback((id: string) => {
@@ -712,11 +791,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const pushVcsRemoteCommand = useCallback(
     async (
-      kind: 'PUMP' | 'VALVE' | 'MODE' | 'DIRECTION' | 'AUTO_CONFIG' | 'EMERGENCY_SHUTDOWN' | 'FORGET_WIFI',
+      kind: VcsRemoteCommandKind,
       systemId?: string,
       payload?: Record<string, unknown>
     ): Promise<boolean> => {
-      if (!vcsCloudConnected) return false;
+      if (!currentUser) return false;
       try {
         const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const body = {
@@ -724,7 +803,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           kind,
           systemId,
           payload: payload ?? {},
-          operatorId: currentUser?.operatorId ?? 'Remote Web Operator',
+          ownerUsername: currentUser.username,
+          operatorId: currentUser.operatorId ?? 'Remote Web Operator',
           userTier,
           createdAt: new Date().toISOString(),
         };
@@ -738,11 +818,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [currentUser, userTier, vcsCloudConnected, vcsDataUrl]
+    [currentUser, userTier, vcsDataUrl]
   );
 
   // When running without a direct local/LAN backend (e.g. from https://vcs.gsvee.in/sites/motorops/),
-  // subscribe to the live VCS cloud collection snapshot so SCADA readings & remote ESP state stay live.
+  // subscribe to the live VCS cloud collection snapshot scoped strictly to the signed-in user.
   useEffect(() => {
     if (!currentUser || backendStatus === 'connected') {
       return;
@@ -760,7 +840,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           data?: Array<{ recordKey?: string | null; payloadJson?: string; updatedAt?: string }>;
         };
         const records = Array.isArray(json.data) ? json.data : [];
-        const snapRec = records.find((r) => r.recordKey === 'workspace_snapshot');
+        const heartbeatRec = records.find((r) => r.recordKey === 'workspace_snapshot');
+        let backendHeartbeatFresh = false;
+        if (heartbeatRec?.payloadJson) {
+          try {
+            const hb = JSON.parse(heartbeatRec.payloadJson) as { updatedAt?: string };
+            const hbAge = hb.updatedAt ? Date.now() - Date.parse(hb.updatedAt) : Number.MAX_SAFE_INTEGER;
+            backendHeartbeatFresh = Number.isFinite(hbAge) && hbAge <= 25000;
+          } catch {
+            backendHeartbeatFresh = false;
+          }
+        }
+        setVcsCloudConnected(backendHeartbeatFresh);
+
+        const targetRecordKey = toUserWorkspaceKey({
+          id: currentUser.id,
+          username: currentUser.username,
+          userTier,
+        });
+        const snapRec = records.find((r) => r.recordKey === targetRecordKey);
         if (!snapRec?.payloadJson || cancelled) return;
 
         const snap = JSON.parse(snapRec.payloadJson) as {
@@ -781,8 +879,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
 
         const ageMs = snap.updatedAt ? Date.now() - Date.parse(snap.updatedAt) : Number.MAX_SAFE_INTEGER;
-        const isFresh = Number.isFinite(ageMs) && ageMs <= 25000;
-        setVcsCloudConnected(isFresh);
+        const isFresh = (Number.isFinite(ageMs) && ageMs <= 25000) || backendHeartbeatFresh;
 
         if (snap.scadaSystems && Object.keys(snap.scadaSystems).length > 0) {
           setScadaSystems(snap.scadaSystems);
@@ -816,7 +913,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [backendStatus, currentUser, vcsDataUrl]);
+  }, [backendStatus, currentUser, userTier, vcsDataUrl]);
 
   // Deterministic local fallback ticker when backend is offline (evaluates valve schedules only, never fabricates data)
   useEffect(() => {
@@ -866,6 +963,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuthToken(null);
     setModToken(null);
     setCommandPaletteOpen(false);
+    setScadaSystems({});
+    setBlockTrends({});
+    setTrendHistory([]);
+    setDiscoveredEsps([]);
+    setAlarms([]);
+    setValveLogs([]);
+    setReports([]);
+    setActivities([]);
+    setBlockDirectory([]);
+    setSelectedSystemIdState('');
+    setSelectedFacilityId('');
+    setVcsCloudConnected(false);
+    setHardwareConnected(false);
     try {
       window.localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {
@@ -935,6 +1045,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           facilityAccess: 'Apartment Complex · Offline Mode',
         };
         setBackendStatus('offline');
+        setScadaSystems(loadUserLocalScadaCache(offlineUser));
+        setDiscoveredEsps([]);
         setCurrentUser(offlineUser);
         saveLastUser(offlineUser);
         try {
@@ -1002,6 +1114,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           facilityAccess: 'Apartment Complex · Offline Mode',
         };
         setBackendStatus('offline');
+        setScadaSystems({});
+        setBlockTrends({});
+        setDiscoveredEsps([]);
+        setAlarms([]);
+        setValveLogs([]);
+        setReports([]);
+        setActivities([]);
         setCurrentUser(offlineUser);
         saveLastUser(offlineUser);
         try {
@@ -1707,9 +1826,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               variant: 'error',
             });
           });
+      } else {
+        void pushVcsRemoteCommand('UPDATE_PROTECTION', systemId, patch as Record<string, unknown>);
       }
     },
-    [backendStatus, pushToast]
+    [backendStatus, pushToast, pushVcsRemoteCommand]
   );
 
   const assignUserHouse = useCallback(
@@ -1802,6 +1923,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           variant: 'info',
         });
       } catch (err) {
+        if (backendStatus !== 'connected') {
+          const relayed = await pushVcsRemoteCommand('TOGGLE_HOUSE_SUPPLY', systemId, {
+            houseId,
+            drawingWater,
+          });
+          if (relayed) {
+            setScadaSystems((prev) => {
+              const sys = prev[systemId];
+              if (!sys) return prev;
+              return {
+                ...prev,
+                [systemId]: {
+                  ...sys,
+                  destinationTank: {
+                    ...sys.destinationTank,
+                    floorUsers: sys.destinationTank.floorUsers.map((h) =>
+                      h.id === houseId ? { ...h, drawingWater } : h
+                    ),
+                  },
+                },
+              };
+            });
+            pushToast({
+              title: drawingWater ? 'House Water Supply ON' : 'House Water Supply OFF',
+              description: 'Synced via VCS Live Cloud.',
+              variant: 'info',
+            });
+            return;
+          }
+        }
         pushToast({
           title: 'Cannot Change Water Supply',
           description: err instanceof Error ? err.message : 'Not permitted.',
@@ -1809,7 +1960,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     },
-    [pushToast]
+    [backendStatus, pushToast, pushVcsRemoteCommand]
   );
 
   const scanForEsps = useCallback(async (): Promise<DiscoveredEspDevice[]> => {
@@ -2412,6 +2563,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             },
           },
         }));
+        void pushVcsRemoteCommand('RESET_HOUSE_LIMIT', systemId, { houseId });
       }
       pushToast({
         title: `Water Supply Restored (${houseId})`,
@@ -2422,7 +2574,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: userTier === 'Admin' ? 'success' : 'warning',
       });
     },
-    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, userTier]
+    [backendStatus, checkLocalAdminOverride, currentUser, pushToast, pushVcsRemoteCommand, userTier]
   );
 
   const addBlock = useCallback(
@@ -2479,19 +2631,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         destCapacityLiters: input.destCapacityLiters,
         initialCustomValves: input.initialCustomValves,
       });
-      setScadaSystems((prev) => ({ ...prev, [created.systemId]: created }));
+      setScadaSystems((prev) => {
+        const next = { ...prev, [created.systemId]: created };
+        saveUserLocalScadaCache(currentUser, next);
+        return next;
+      });
       setBlockTrends((prev) => ({ ...prev, [created.systemId]: [] }));
       setSelectedSystemIdState(created.systemId);
       setSelectedFacilityId(created.systemId);
       addActivity('Added block', cleanName, 'system');
+      void pushVcsRemoteCommand('CREATE_BLOCK', undefined, { ...input, name: cleanName });
       pushToast({
         title: `Block "${created.blockCode}" Added`,
-        description: 'Ready for house connections & hardware telemetry.',
+        description: vcsCloudConnected
+          ? 'Saved to your account & syncing via VCS Live Cloud.'
+          : 'Saved locally to your account across refreshes.',
         variant: 'success',
       });
       return created;
     },
-    [addActivity, backendStatus, pushToast]
+    [addActivity, backendStatus, currentUser, pushToast, pushVcsRemoteCommand, vcsCloudConnected]
   );
 
   const deleteBlock = useCallback(
@@ -2502,10 +2661,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await apiRequest(`/api/systems/${encodeURIComponent(systemId)}`, {
           method: 'DELETE',
         });
+      } else {
+        void pushVcsRemoteCommand('DELETE_BLOCK', systemId);
       }
       setScadaSystems((prev) => {
         const copy = { ...prev };
         delete copy[systemId];
+        if (backendStatus !== 'connected') saveUserLocalScadaCache(currentUser, copy);
         return copy;
       });
       setBlockTrends((prev) => {
@@ -2526,7 +2688,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'info',
       });
     },
-    [addActivity, backendStatus, pushToast, selectedSystemId]
+    [addActivity, backendStatus, currentUser, pushToast, pushVcsRemoteCommand, selectedSystemId]
   );
 
   const addHouse = useCallback(
@@ -2565,17 +2727,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           assignedLimitLiters: null,
           cutoffActive: false,
         };
-        setScadaSystems((prev) => ({
-          ...prev,
-          [systemId]: {
-            ...sys,
-            destinationTank: {
-              ...sys.destinationTank,
-              floorUsers: [...existingHouses, newHouse],
+        setScadaSystems((prev) => {
+          const next = {
+            ...prev,
+            [systemId]: {
+              ...sys,
+              destinationTank: {
+                ...sys.destinationTank,
+                floorUsers: [...existingHouses, newHouse],
+              },
             },
-          },
-        }));
+          };
+          saveUserLocalScadaCache(currentUser, next);
+          return next;
+        });
         addActivity('Added house', `${sys.blockCode} · ${cleanHouse}`, 'system');
+        void pushVcsRemoteCommand('ADD_HOUSE', systemId, { ...input, houseName: cleanHouse });
       }
 
       pushToast({
@@ -2584,7 +2751,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'success',
       });
     },
-    [addActivity, backendStatus, pushToast]
+    [addActivity, backendStatus, currentUser, pushToast, pushVcsRemoteCommand]
   );
 
   const removeHouse = useCallback(
@@ -2600,19 +2767,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
         setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
       } else {
-        setScadaSystems((prev) => ({
-          ...prev,
-          [systemId]: {
-            ...sys,
-            destinationTank: {
-              ...sys.destinationTank,
-              floorUsers: sys.destinationTank.floorUsers.filter((h) => h.id !== houseId),
+        setScadaSystems((prev) => {
+          const next = {
+            ...prev,
+            [systemId]: {
+              ...sys,
+              destinationTank: {
+                ...sys.destinationTank,
+                floorUsers: sys.destinationTank.floorUsers.filter((h) => h.id !== houseId),
+              },
             },
-          },
-        }));
+          };
+          saveUserLocalScadaCache(currentUser, next);
+          return next;
+        });
         if (target) {
           addActivity('Removed house', `${sys.blockCode} · ${target.userName}`, 'system');
         }
+        void pushVcsRemoteCommand('REMOVE_HOUSE', systemId, { houseId });
       }
 
       pushToast({
@@ -2621,7 +2793,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'info',
       });
     },
-    [addActivity, backendStatus, pushToast]
+    [addActivity, backendStatus, currentUser, pushToast, pushVcsRemoteCommand]
   );
 
   const zeroBlockReadings = useCallback(
@@ -2669,6 +2841,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             },
           };
         });
+        void pushVcsRemoteCommand('RESET_BLOCK', systemId);
       }
       pushToast({
         title: 'Block Telemetry Cleared',
@@ -2676,7 +2849,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'info',
       });
     },
-    [backendStatus, pushToast]
+    [backendStatus, pushToast, pushVcsRemoteCommand]
   );
 
   const acknowledgeAlarm = useCallback(
@@ -2687,6 +2860,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: 'POST',
           body: JSON.stringify({ operatorId: ackBy }),
         }).catch(() => {});
+      } else {
+        void pushVcsRemoteCommand('ALARM_ACTION', undefined, { alarmId, action: 'acknowledge' });
       }
       setAlarms((prev) =>
         prev.map((a) =>
@@ -2700,7 +2875,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'success',
       });
     },
-    [addActivity, backendStatus, currentUser, pushToast]
+    [addActivity, backendStatus, currentUser, pushToast, pushVcsRemoteCommand]
   );
 
   const resolveAlarm = useCallback(
@@ -2711,6 +2886,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: 'POST',
           body: JSON.stringify({ operatorId: ackBy }),
         }).catch(() => {});
+      } else {
+        void pushVcsRemoteCommand('ALARM_ACTION', undefined, { alarmId, action: 'resolve' });
       }
       const resolvedIso = new Date().toISOString();
       setAlarms((prev) =>
@@ -2732,7 +2909,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'info',
       });
     },
-    [addActivity, backendStatus, currentUser, pushToast]
+    [addActivity, backendStatus, currentUser, pushToast, pushVcsRemoteCommand]
   );
 
   const dismissAlarm = useCallback(
@@ -2743,6 +2920,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: 'POST',
           body: JSON.stringify({ operatorId: ackBy }),
         }).catch(() => {});
+      } else {
+        void pushVcsRemoteCommand('ALARM_ACTION', undefined, { alarmId, action: 'dismiss' });
       }
       const nowIso = new Date().toISOString();
       const sixMonthsIso = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString();
@@ -2766,7 +2945,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         variant: 'info',
       });
     },
-    [backendStatus, currentUser, pushToast]
+    [backendStatus, currentUser, pushToast, pushVcsRemoteCommand]
   );
 
   const createProject = useCallback(
@@ -3338,6 +3517,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logout,
     backendStatus,
     vcsCloudConnected,
+    pushVcsRemoteCommand,
     hardwareConnected,
     blockDirectory,
     discoveredEsps,

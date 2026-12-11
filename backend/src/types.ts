@@ -283,6 +283,7 @@ export type TankHydraulicModel =
 
 export interface ScadaSystemSnapshot {
   systemId: string;
+  ownerUserId?: string;
   blockCode: string;
   systemName: string;
   tankCount?: 1 | 2 | 3;
@@ -393,6 +394,7 @@ export interface ReportItem {
 
 export interface ProjectItem {
   id: string;
+  ownerUserId?: string;
   createdAt?: string;
   name: string;
   location: string;
@@ -405,6 +407,7 @@ export interface ProjectItem {
 
 export interface ActivityItem {
   id: string;
+  ownerUserId?: string;
   createdAt?: string;
   systemId?: string;
   houseId?: string;

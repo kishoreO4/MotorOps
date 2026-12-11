@@ -33,6 +33,7 @@ import { StateStore } from './store/stateStore.js';
 import type {
   AuthUser,
   FlowDirection,
+  HardwareCommand,
   HardwareProtectionConfig,
   HardwareTelemetryPacket,
   ModConfig,
@@ -121,22 +122,33 @@ export function createMotorOpsServer(
   const uiClients = new Map<WebSocket, string>();
   const hardwareClients = new Map<string, WebSocket>();
 
-  function broadcastState(): void {
-    const anyHardwareLive =
-      hardwareClients.size > 0 ||
-      Object.keys(store.db.scadaSystems).some((id) => store.isHardwareLive(id));
+  function ensureSystemAccess(req: AuthenticatedRequest, res: Response, systemId: string): boolean {
+    if (!store.db.scadaSystems[systemId]) {
+      res.status(404).json({ error: `System ${systemId} not found` });
+      return false;
+    }
+    if (!store.canUserAccessSystem(req.authUser!, systemId)) {
+      res.status(403).json({ error: 'Access denied: this block belongs to another user account.' });
+      return false;
+    }
+    return true;
+  }
 
+  function broadcastState(): void {
     for (const [client, userId] of uiClients.entries()) {
       if (client.readyState !== WebSocket.OPEN) continue;
       const userRec = store.findUserById(userId);
       if (!userRec) continue;
       const scoped = store.getScopedWorkspaceForUser(store.toPublicAuthUser(userRec));
+      const userHardwareLive =
+        hardwareClients.size > 0 ||
+        Object.keys(scoped.scadaSystems).some((id) => store.isHardwareLive(id));
       client.send(
         JSON.stringify({
           type: 'state:update',
           data: {
             ...scoped,
-            hardwareConnected: anyHardwareLive,
+            hardwareConnected: userHardwareLive,
           },
         })
       );
@@ -150,6 +162,17 @@ export function createMotorOpsServer(
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(msg);
       }
+    }
+    if (
+      vcsSync &&
+      hardwareClients.size === 0 &&
+      !store.isHardwareLive(systemId) &&
+      command &&
+      typeof command === 'object' &&
+      'id' in command &&
+      'kind' in command
+    ) {
+      void vcsSync.publishHardwareRelayCommand(systemId, command as HardwareCommand);
     }
   }
 
@@ -423,8 +446,8 @@ export function createMotorOpsServer(
     res.json({ user: store.toPublicAuthUser(result.user) });
   });
 
-  app.get('/api/blocks/directory', requireAuth, (_req, res) => {
-    res.json({ blocks: store.getBlocksDirectory() });
+  app.get('/api/blocks/directory', requireAuth, (req: AuthenticatedRequest, res) => {
+    res.json({ blocks: store.getBlocksDirectory(req.authUser!) });
   });
 
   app.get('/api/workspace', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -490,7 +513,8 @@ export function createMotorOpsServer(
           destCapacityLiters: body.destCapacityLiters,
           initialCustomValves: body.initialCustomValves,
         },
-        req.authUser!.operatorId
+        req.authUser!.operatorId,
+        req.authUser!.id
       );
       if ('error' in result) {
         res.status(result.status).json({ error: result.error });
@@ -502,6 +526,7 @@ export function createMotorOpsServer(
   );
 
   app.delete('/api/systems/:id', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
+    if (!ensureSystemAccess(req, res, req.params.id)) return;
     const ok = store.deleteBlock(req.params.id, req.authUser!.operatorId);
     if (!ok) {
       res.status(404).json({ error: 'Block not found' });
@@ -512,6 +537,7 @@ export function createMotorOpsServer(
   });
 
   app.post('/api/systems/:id/houses', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
+    if (!ensureSystemAccess(req, res, req.params.id)) return;
     const body = req.body as {
       houseName?: string;
       floorLabel?: string;
@@ -545,6 +571,7 @@ export function createMotorOpsServer(
     requireAuth,
     requireAdmin,
     (req: AuthenticatedRequest, res) => {
+      if (!ensureSystemAccess(req, res, req.params.id)) return;
       const updated = store.removeHouseFromBlock(
         req.params.id,
         req.params.houseId,
@@ -561,6 +588,7 @@ export function createMotorOpsServer(
 
   app.post('/api/systems/:id/valves', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const { valveRole, state } = req.body as {
       valveRole: ValveRole;
       state: ValveState;
@@ -587,6 +615,7 @@ export function createMotorOpsServer(
 
   app.post('/api/systems/:id/custom-valves/:valveId/state', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id, valveId } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const { state } = req.body as { state?: ValveState };
     if (state !== 'OPEN' && state !== 'BLOCKED') {
       res.status(400).json({ error: 'Valid valve state (OPEN or BLOCKED) is required.' });
@@ -610,6 +639,7 @@ export function createMotorOpsServer(
 
   app.post('/api/systems/:id/plc-io', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const body = req.body as {
       tag?: string;
       label?: string;
@@ -645,6 +675,7 @@ export function createMotorOpsServer(
 
   app.put('/api/systems/:id/plc-io/:channelId', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id, channelId } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const body = req.body as {
       active?: boolean;
       overrideMode?: 'AUTO' | 'FORCED';
@@ -680,6 +711,7 @@ export function createMotorOpsServer(
 
   app.post('/api/systems/:id/pump', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const { state } = req.body as { state: PumpRunState };
     if (!state) {
       res.status(400).json({ error: 'state is required' });
@@ -702,7 +734,7 @@ export function createMotorOpsServer(
 
   app.post('/api/emergency-shutdown', requireAuth, (req: AuthenticatedRequest, res) => {
     const actor = req.authUser!;
-    const result = store.emergencyShutdownAll(actor.operatorId);
+    const result = store.emergencyShutdownAll(actor.operatorId, actor);
     for (const item of result.commands) {
       sendHardwareCommand(item.systemId, item.command);
     }
@@ -720,6 +752,7 @@ export function createMotorOpsServer(
 
   app.post('/api/systems/:id/mode', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const { mode } = req.body as { mode: OperatingMode };
     if (!mode) {
       res.status(400).json({ error: 'mode is required' });
@@ -738,6 +771,7 @@ export function createMotorOpsServer(
 
   app.post('/api/systems/:id/direction', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const { direction } = req.body as { direction: FlowDirection };
     if (!direction) {
       res.status(400).json({ error: 'direction is required' });
@@ -756,6 +790,7 @@ export function createMotorOpsServer(
 
   app.put('/api/systems/:id/auto-control', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const { operatorId: _op, userTier: _tier, ...patch } = req.body as Record<string, unknown>;
     const actor = req.authUser!;
     const result = store.updateAutoControl(id, patch, actor.operatorId, actor.userTier);
@@ -774,6 +809,7 @@ export function createMotorOpsServer(
 
   app.put('/api/systems/:id/protection', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const patch = req.body as Partial<HardwareProtectionConfig>;
     const actor = req.authUser!;
     const result = store.updateProtectionConfig(id, patch, actor.operatorId, actor.userTier);
@@ -790,18 +826,16 @@ export function createMotorOpsServer(
     res.json(result);
   });
 
-  app.get('/api/systems/:id/telemetry', requireAuth, (req, res) => {
+  app.get('/api/systems/:id/telemetry', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
-    if (!store.db.scadaSystems[id]) {
-      res.status(404).json({ error: `System ${id} not found` });
-      return;
-    }
+    if (!ensureSystemAccess(req, res, id)) return;
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 50));
     res.json({ systemId: id, points: store.getTelemetrySeries(id, limit) });
   });
 
   app.post('/api/systems/:id/houses/:houseId/toggle-supply', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id, houseId } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const { drawingWater } = req.body as { drawingWater?: boolean };
     if (typeof drawingWater !== 'boolean') {
       res.status(400).json({ error: 'drawingWater boolean is required' });
@@ -835,6 +869,7 @@ export function createMotorOpsServer(
 
   app.post('/api/systems/:id/houses/:houseId/reset-limit', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id, houseId } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const actor = req.authUser!;
     const updated = store.resetHouseLimit(id, houseId, actor.operatorId, actor.userTier);
     if (!updated) {
@@ -845,8 +880,9 @@ export function createMotorOpsServer(
     res.json({ system: updated });
   });
 
-  app.post('/api/systems/:id/reset', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/systems/:id/reset', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
     const updated = store.resetDemoSystem(id);
     if (!updated) {
       res.status(404).json({ error: `System ${id} not found` });
@@ -859,10 +895,7 @@ export function createMotorOpsServer(
   app.get('/api/valve-logs', requireAuth, (req: AuthenticatedRequest, res) => {
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
     const logs = store.listValveLogs(limit);
-    const scoped =
-      req.authUser!.userTier === 'Admin'
-        ? logs
-        : logs.filter((l) => l.systemId === req.authUser!.assignedSystemId);
+    const scoped = logs.filter((l) => store.canUserAccessSystem(req.authUser!, l.systemId));
     res.json({ valveLogs: scoped });
   });
 
@@ -875,10 +908,9 @@ export function createMotorOpsServer(
   app.get('/api/alarms', requireAuth, (req: AuthenticatedRequest, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
     const list = store.listAlarms(limit);
-    const scoped =
-      req.authUser!.userTier === 'Admin'
-        ? list
-        : list.filter((a) => a.systemId === req.authUser!.assignedSystemId);
+    const scoped = list.filter((a) =>
+      a.systemId ? store.canUserAccessSystem(req.authUser!, a.systemId) : store.isPrimaryAdmin(req.authUser!)
+    );
     res.json({ alarms: scoped });
   });
 
@@ -917,10 +949,9 @@ export function createMotorOpsServer(
   app.get('/api/reports', requireAuth, (req: AuthenticatedRequest, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
     const list = store.listReports(limit);
-    const scoped =
-      req.authUser!.userTier === 'Admin'
-        ? list
-        : list.filter((r) => r.blockId === req.authUser!.assignedSystemId);
+    const scoped = list.filter((r) =>
+      r.blockId ? store.canUserAccessSystem(req.authUser!, r.blockId) : store.isPrimaryAdmin(req.authUser!)
+    );
     res.json({ reports: scoped });
   });
 
@@ -930,7 +961,7 @@ export function createMotorOpsServer(
       res.status(400).json({ error: 'Project name is required' });
       return;
     }
-    const next = store.createProject(body, req.authUser!.operatorId);
+    const next = store.createProject(body, req.authUser!.operatorId, req.authUser!.id);
     broadcastState();
     res.status(201).json({ project: next });
   });
@@ -2114,7 +2145,7 @@ export function createMotorOpsServer(
     })
   );
 
-  app.post('/api/ota/devices/:deviceId/deploy-url', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/ota/devices/:deviceId/deploy-url', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
     const deviceId = String(req.params.deviceId);
     const body = (req.body ?? {}) as {
       url?: string;
@@ -2136,8 +2167,23 @@ export function createMotorOpsServer(
         d.deviceId.toUpperCase() === deviceId.toUpperCase() ||
         d.pairingCode.toUpperCase() === deviceId.toUpperCase()
     );
+    if (dev && !store.canUserManageDevice(req.authUser!, dev)) {
+      res.status(403).json({ error: 'Access denied: controller belongs to another account.' });
+      return;
+    }
     const targetSystemId =
-      body.systemId ?? dev?.pairedSystemId ?? Object.keys(store.db.scadaSystems)[0] ?? '';
+      body.systemId ??
+      dev?.pairedSystemId ??
+      Object.keys(store.db.scadaSystems).find((id) => store.canUserAccessSystem(req.authUser!, id)) ??
+      '';
+    if (
+      targetSystemId &&
+      store.db.scadaSystems[targetSystemId] &&
+      !store.canUserAccessSystem(req.authUser!, targetSystemId)
+    ) {
+      res.status(403).json({ error: 'Access denied: block belongs to another account.' });
+      return;
+    }
     const job = otaService.deployRemoteUrlRelease({
       deviceId: dev?.deviceId ?? deviceId,
       deviceBoardType: dev?.boardType ?? 'ESP32',
@@ -2169,7 +2215,7 @@ export function createMotorOpsServer(
     res.json({ ok: true, job, queuedForSystemId: targetSystemId || null, autoOtaPaused });
   });
 
-  app.post('/api/ota/devices/:deviceId/config', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/ota/devices/:deviceId/config', requireAuth, requireAdmin, (req: AuthenticatedRequest, res) => {
     const deviceId = String(req.params.deviceId);
     const body = (req.body ?? {}) as {
       otaManifestUrl?: string;
@@ -2184,10 +2230,21 @@ export function createMotorOpsServer(
         d.deviceId.toUpperCase() === deviceId.toUpperCase() ||
         d.pairingCode.toUpperCase() === deviceId.toUpperCase()
     );
+    if (dev && !store.canUserManageDevice(req.authUser!, dev)) {
+      res.status(403).json({ error: 'Access denied: controller belongs to another account.' });
+      return;
+    }
     const targetSystemId =
-      body.systemId ?? dev?.pairedSystemId ?? Object.keys(store.db.scadaSystems)[0] ?? '';
+      body.systemId ??
+      dev?.pairedSystemId ??
+      Object.keys(store.db.scadaSystems).find((id) => store.canUserAccessSystem(req.authUser!, id)) ??
+      '';
     if (!targetSystemId || !store.db.scadaSystems[targetSystemId]) {
       res.status(404).json({ error: 'Target Block/Controller not found for OTA config sync.' });
+      return;
+    }
+    if (!store.canUserAccessSystem(req.authUser!, targetSystemId)) {
+      res.status(403).json({ error: 'Access denied: block belongs to another account.' });
       return;
     }
     const cmdPayload: Record<string, unknown> = {
@@ -2279,6 +2336,7 @@ export function createMotorOpsServer(
 
   if (options?.enableVcsSync) {
     vcsSync = new VcsCloudSyncService(store, {
+      otaService,
       onHardwareCommand: (sysId, cmd) => sendHardwareCommand(sysId, cmd),
       onStateMutated: () => broadcastState(),
       onDirectForgetWifi: async (targetIp) => {

@@ -18,8 +18,9 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "1.1.4"
+#define STAGE7_FW_VERSION        "1.1.5"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
+#define DEFAULT_VCS_RELAY_URL    "https://vcs.gsvee.in/sites/motorops/data/esp-relay"
 
 const char* WIFI_SSID   = "YOUR_WIFI_SSID";
 const char* WIFI_PASS   = "YOUR_WIFI_PASSWORD";
@@ -3685,10 +3686,31 @@ SemaphoreHandle_t httpSyncSem = NULL;
 volatile bool httpSyncBusy = false;
 volatile bool httpRespReady = false;
 volatile int httpRespCode = 0;
+volatile bool httpLastUsedRelay = false;
+volatile bool vcsRelayFallbackActive = false;
+volatile uint8_t localBackendFailCount = 0;
+unsigned long lastLocalProbeAtMs = 0;
+unsigned long lastRelayTelPostAtMs = 0;
+char executedCloudCmdIds[16][40];
+uint8_t executedCloudCmdHead = 0;
 char httpReqUrl[160] = "";
 char httpReqPayload[1280] = "";
 char httpRespBody[8192] = "";
 void httpSyncWorkerTask(void* param);
+
+static bool hasExecutedCloudCmd(const char* cmdId) {
+  if (!cmdId || !cmdId[0]) return true;
+  for (uint8_t i = 0; i < 16; i++) {
+    if (strcmp(executedCloudCmdIds[i], cmdId) == 0) return true;
+  }
+  return false;
+}
+
+static void markExecutedCloudCmd(const char* cmdId) {
+  if (!cmdId || !cmdId[0]) return;
+  strlcpy(executedCloudCmdIds[executedCloudCmdHead], cmdId, sizeof(executedCloudCmdIds[0]));
+  executedCloudCmdHead = (uint8_t)((executedCloudCmdHead + 1) % 16);
+}
 
 void setup() {
 #if defined(ESP8266) || defined(ESP32)
@@ -3796,7 +3818,7 @@ void setup() {
 
   httpSyncSem = xSemaphoreCreateBinary();
   if (httpSyncSem != NULL) {
-    xTaskCreatePinnedToCore(httpSyncWorkerTask, "httpSync", 10240, NULL, 1, NULL, 0);
+    xTaskCreatePinnedToCore(httpSyncWorkerTask, "httpSync", 12288, NULL, 1, NULL, 0);
   }
 
   lastInteraction = millis();
@@ -3937,10 +3959,125 @@ void sampleFlowTelemetry() {
   totalFlowLiters += (liveFlowLpm * (elMs / 60000.0f));
 }
 
+static void runVcsCloudRelayExchange() {
+  int hwTelCount = 0;
+  bool getOk = false;
+  bool postOk = false;
+  String ackIds[4];
+  int ackCount = 0;
+  JsonDocument outDoc;
+  outDoc["ok"] = true;
+  JsonArray pending = outDoc["pendingCommands"].to<JsonArray>();
+
+  {
+    WiFiClientSecure secClient;
+    HTTPClient http;
+    secClient.setInsecure();
+    http.setConnectTimeout(2500);
+    http.setTimeout(3500);
+    if (http.begin(secClient, DEFAULT_VCS_RELAY_URL)) {
+      int code = http.GET();
+      if (code == 200) {
+        getOk = true;
+        String resp = http.getString();
+        JsonDocument getDoc;
+        if (deserializeJson(getDoc, resp) == DeserializationError::Ok) {
+          JsonArray arr = getDoc["data"];
+          for (JsonObject rec : arr) {
+            const char* rkey = rec["recordKey"] | "";
+            if (strncmp(rkey, "hw_tel_", 7) == 0) {
+              hwTelCount++;
+            } else if (strncmp(rkey, "hw_cmd_", 7) == 0) {
+              const char* pj = rec["payloadJson"] | "";
+              JsonDocument cmdDoc;
+              if (deserializeJson(cmdDoc, pj) == DeserializationError::Ok) {
+                const char* cid = cmdDoc["id"] | "";
+                const char* targetSys = cmdDoc["systemId"] | "";
+                bool matchesThisEsp =
+                  (!targetSys[0]) ||
+                  (strcmp(targetSys, activeSystemId) == 0) ||
+                  (strcmp(targetSys, activeDeviceId) == 0);
+                if (matchesThisEsp && !hasExecutedCloudCmd(cid)) {
+                  markExecutedCloudCmd(cid);
+                  pending.add(cmdDoc.as<JsonObjectConst>());
+                  if (ackCount < 4) {
+                    ackIds[ackCount++] = String(cid);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      http.end();
+    }
+  }
+
+  for (int i = 0; i < ackCount; i++) {
+    WiFiClientSecure ackClient;
+    HTTPClient ackHttp;
+    ackClient.setInsecure();
+    ackHttp.setConnectTimeout(2000);
+    ackHttp.setTimeout(3000);
+    if (ackHttp.begin(ackClient, DEFAULT_VCS_RELAY_URL)) {
+      ackHttp.addHeader("Content-Type", "application/json");
+      JsonDocument ackDoc;
+      ackDoc["recordKey"] = String("hw_ack_") + ackIds[i];
+      JsonDocument ackInner;
+      ackInner["id"] = ackIds[i];
+      String ackInnerStr;
+      serializeJson(ackInner, ackInnerStr);
+      ackDoc["payloadJson"] = ackInnerStr;
+      String ackBody;
+      serializeJson(ackDoc, ackBody);
+      (void)ackHttp.POST(ackBody);
+      ackHttp.end();
+    }
+  }
+
+  unsigned long nowMs = millis();
+  bool shouldPostTel =
+    (hwTelCount < 6 && (lastRelayTelPostAtMs == 0 || (nowMs - lastRelayTelPostAtMs) >= 3500UL)) ||
+    (nowMs - lastRelayTelPostAtMs >= 20000UL);
+  if (shouldPostTel) {
+    WiFiClientSecure postClient;
+    HTTPClient postHttp;
+    postClient.setInsecure();
+    postHttp.setConnectTimeout(2500);
+    postHttp.setTimeout(3500);
+    if (postHttp.begin(postClient, DEFAULT_VCS_RELAY_URL)) {
+      postHttp.addHeader("Content-Type", "application/json");
+      uint64_t chipMac = ESP.getEfuseMac();
+      char recKey[40];
+      snprintf(recKey, sizeof(recKey), "hw_tel_%04X_%lu", (unsigned)(chipMac & 0xFFFFULL), (unsigned long)nowMs);
+      JsonDocument postDoc;
+      postDoc["recordKey"] = recKey;
+      postDoc["payloadJson"] = (const char*)httpReqPayload;
+      String postBody;
+      serializeJson(postDoc, postBody);
+      int pCode = postHttp.POST(postBody);
+      if (pCode >= 200 && pCode < 300) {
+        postOk = true;
+        lastRelayTelPostAtMs = nowMs;
+      }
+      postHttp.end();
+    }
+  }
+
+  size_t written = serializeJson(outDoc, httpRespBody, sizeof(httpRespBody) - 1);
+  httpRespBody[written] = '\0';
+  httpRespCode = (getOk || postOk) ? 200 : -1;
+}
+
 void httpSyncWorkerTask(void* param) {
   (void)param;
   for (;;) {
     if (xSemaphoreTake(httpSyncSem, portMAX_DELAY) == pdTRUE) {
+      if (httpLastUsedRelay) {
+        runVcsCloudRelayExchange();
+        httpRespReady = true;
+        continue;
+      }
       // Declare clients before HTTPClient so ~HTTPClient() always runs while plainClient/secClient are still alive
       WiFiClientSecure secClient;
       WiFiClient plainClient;
@@ -3978,10 +4115,23 @@ void httpSyncWorkerTask(void* param) {
 
 void queueMotorOpsBackendSync() {
   if (httpSyncBusy || httpRespReady || httpSyncSem == NULL) return;
-  if (WiFi.status() != WL_CONNECTED || strlen(activeBackendUrl) == 0) {
+  if (WiFi.status() != WL_CONNECTED) {
     lastMotorOpsSyncMs = millis();
     return;
   }
+
+  bool useRelay = false;
+  if (strlen(activeBackendUrl) == 0) {
+    useRelay = true;
+  } else if (vcsRelayFallbackActive) {
+    if (millis() - lastLocalProbeAtMs >= 30000UL) {
+      useRelay = false;
+      lastLocalProbeAtMs = millis();
+    } else {
+      useRelay = true;
+    }
+  }
+  httpLastUsedRelay = useRelay;
 
   char l0[40], l1[40];
   auto escJson = [](const char* s, char* dst, size_t cap) {
@@ -4009,7 +4159,7 @@ void queueMotorOpsBackendSync() {
                                 ? calculateWaterLevelPercent(curUltraIn, currentSettings.ultraTankDepthIn, 0.0f)
                                 : calculateWaterLevelPercent(curUltraIn, currentSettings.ultraStartLevelIn, currentSettings.ultraEndLevelIn));
 
-  strlcpy(httpReqUrl, activeBackendUrl, sizeof(httpReqUrl));
+  strlcpy(httpReqUrl, httpLastUsedRelay ? DEFAULT_VCS_RELAY_URL : activeBackendUrl, sizeof(httpReqUrl));
   char otaUrlEsc[220];
   char otaStatusEsc[80];
   char wifiSsidEsc[80];
@@ -4071,13 +4221,39 @@ void queueMotorOpsBackendSync() {
 void processPendingHttpSyncResponse() {
   if (!httpRespReady) return;
   int code = httpRespCode;
-  motorOpsSyncIntervalMs = (code < 0) ? 5000UL : 1000UL;
+  if (!httpLastUsedRelay) {
+    if (code == 200) {
+      localBackendFailCount = 0;
+      vcsRelayFallbackActive = false;
+      motorOpsSyncIntervalMs = 1000UL;
+    } else if (code < 0) {
+      if (localBackendFailCount < 250) localBackendFailCount++;
+      if (localBackendFailCount >= 2) {
+        if (!vcsRelayFallbackActive) {
+          lastLocalProbeAtMs = millis();
+        }
+        vcsRelayFallbackActive = true;
+        motorOpsSyncIntervalMs = 4000UL;
+      } else {
+        motorOpsSyncIntervalMs = 2000UL;
+      }
+    } else {
+      motorOpsSyncIntervalMs = 4000UL;
+    }
+  } else {
+    motorOpsSyncIntervalMs = 4000UL;
+  }
   lastMotorOpsSyncMs = millis();
 
   static int lastSyncCode = 0;
-  if (code != lastSyncCode) {
+  static bool lastSyncRelay = false;
+  if (code != lastSyncCode || httpLastUsedRelay != lastSyncRelay) {
     lastSyncCode = code;
-    Serial.printf("[MotorOps Sync] POST %s -> %d\n", activeBackendUrl, code);
+    lastSyncRelay = httpLastUsedRelay;
+    Serial.printf("[MotorOps Sync] %s %s -> %d\n",
+                  httpLastUsedRelay ? "RELAY" : "POST",
+                  httpLastUsedRelay ? DEFAULT_VCS_RELAY_URL : activeBackendUrl,
+                  code);
   }
   bool pendingOtaRun = false;
   bool pendingOtaForce = false;
