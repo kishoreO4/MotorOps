@@ -76,6 +76,25 @@ interface OtaFirmwarePanelProps {
   }) => void;
 }
 
+function normalizeVerParts(v?: string): [number, number, number] {
+  const clean = (v ?? '').trim().replace(/^v/i, '').split('-')[0] ?? '';
+  const parts = clean.split('.').map((p) => Number.parseInt(p, 10));
+  return [
+    Number.isFinite(parts[0]) ? parts[0] : 0,
+    Number.isFinite(parts[1]) ? parts[1] : 0,
+    Number.isFinite(parts[2]) ? parts[2] : 0,
+  ];
+}
+
+function compareSemver(a?: string, b?: string): number {
+  const pa = normalizeVerParts(a);
+  const pb = normalizeVerParts(b);
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
+}
+
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -155,6 +174,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
   const [remoteBackendUrl, setRemoteBackendUrl] = useState('');
   const [otaAutoEnabled, setOtaAutoEnabled] = useState(true);
   const [latestRelease, setLatestRelease] = useState<RemoteFirmwareSummary | null>(null);
+  const [updateCheckMessage, setUpdateCheckMessage] = useState<string | null>(null);
   const [githubReleases, setGithubReleases] = useState<RemoteFirmwareSummary[]>([]);
   const [releases, setReleases] = useState<OtaReleaseRecord[]>([]);
   const [jobs, setJobs] = useState<OtaJobRecord[]>([]);
@@ -329,7 +349,82 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
 
   const handleCheckRemote = async (overrideUrl?: string) => {
     setBusyKey('check');
+    setUpdateCheckMessage(null);
+    const currentVer = activeDevice?.firmwareVersion;
+    const summarizeOutcome = (found: RemoteFirmwareSummary) => {
+      if (currentVer && compareSemver(found.version, currentVer) <= 0) {
+        setUpdateCheckMessage(`Device is up to date (v${currentVer}). Latest available: v${found.version}.`);
+        onToast({
+          title: `Firmware Up to Date (v${currentVer})`,
+          description: `Newest available release is v${found.version} via ${found.source}.`,
+          variant: 'success',
+        });
+      } else {
+        setUpdateCheckMessage(
+          `Update available: v${found.version}${currentVer ? ` (currently on v${currentVer})` : ''}.`
+        );
+        onToast({
+          title: `Update Available: v${found.version}`,
+          description: `Newest firmware found via ${found.source}. Ready to install.`,
+          variant: 'info',
+        });
+      }
+    };
+
     try {
+      if (backendStatus !== 'connected') {
+        const targetManifest = (overrideUrl || customManifestUrl || vcsManifestUrl).trim();
+        let manifestCandidate: RemoteFirmwareSummary | null = null;
+        if (targetManifest && !targetManifest.includes('api.github.com')) {
+          try {
+            const sep = targetManifest.includes('?') ? '&' : '?';
+            const mRes = await fetch(`${targetManifest}${sep}t=${Date.now()}`, {
+              cache: 'no-store',
+              headers: { Accept: 'application/json' },
+            });
+            if (mRes.ok) {
+              const raw = (await mRes.json()) as {
+                version?: string;
+                binUrl?: string;
+                sha256?: string;
+                sizeBytes?: number;
+                notes?: string;
+                publishedAt?: string;
+              };
+              if (raw.version && raw.binUrl) {
+                manifestCandidate = {
+                  source: targetManifest.includes('vcs.gsvee.in') ? 'VCS_HTTPS' : 'CUSTOM_URL',
+                  sourceUrl: targetManifest,
+                  version: String(raw.version).replace(/^v/i, ''),
+                  binUrl: raw.binUrl,
+                  sha256: raw.sha256,
+                  sizeBytes: raw.sizeBytes,
+                  releaseNotes: raw.notes,
+                  publishedAt: raw.publishedAt,
+                };
+              }
+            }
+          } catch {
+            // Fall through to GitHub release list check
+          }
+        }
+        const ghList = await fetchPublicGitHubReleases(repo);
+        if (ghList.length > 0) setGithubReleases(ghList);
+        const ghLatest = ghList[0] ?? null;
+        const chosen =
+          manifestCandidate && ghLatest
+            ? compareSemver(ghLatest.version, manifestCandidate.version) > 0
+              ? ghLatest
+              : manifestCandidate
+            : manifestCandidate ?? ghLatest;
+        if (!chosen) {
+          throw new Error('Could not reach VCS manifest or GitHub releases.');
+        }
+        setLatestRelease(chosen);
+        summarizeOutcome(chosen);
+        return;
+      }
+
       await apiRequest('/api/ota/github/config', {
         method: 'POST',
         body: JSON.stringify({
@@ -350,14 +445,10 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
       );
       setLatestRelease(res.release);
       await loadGitHubReleases(repo);
-      onToast({
-        title: `Online Firmware v${res.release.version}`,
-        description: `Found via ${res.release.source}: ${res.release.binUrl}`,
-        variant: 'success',
-      });
+      summarizeOutcome(res.release);
     } catch (err) {
       onToast({
-        title: 'OTA Manifest Check Failed',
+        title: 'OTA Update Check Failed',
         description: err instanceof Error ? err.message : 'Unable to reach GitHub/Cloud manifest.',
         variant: 'error',
       });
@@ -554,10 +645,19 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
             <CloudDownload className="h-4 w-4 text-[#2D6E15]" />
             <h2 className="gsv-heading">GitHub &amp; Remote Cross-Building OTA Firmware Updates</h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge tone={backendStatus === 'connected' ? 'green' : 'orange'} dot>
               {backendStatus === 'connected' ? 'Backend Connected' : 'Backend Offline'}
             </Badge>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busyKey !== null}
+              onClick={() => void handleCheckRemote()}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${busyKey === 'check' ? 'animate-spin' : ''}`} />
+              {busyKey === 'check' ? 'Checking…' : 'Check for Updates'}
+            </Button>
             <Button size="sm" variant="secondary" onClick={() => void loadOtaData()}>
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
@@ -610,6 +710,53 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
             </div>
           </div>
         </div>
+
+        {(latestRelease || updateCheckMessage) && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#C8DFBD] bg-[#F4FAF1] px-3 py-2.5 text-xs">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-[#1E2B30]">
+                  {latestRelease &&
+                  activeDevice?.firmwareVersion &&
+                  compareSemver(latestRelease.version, activeDevice.firmwareVersion) > 0
+                    ? `Update Available: v${latestRelease.version}`
+                    : latestRelease
+                      ? `Newest Available: v${latestRelease.version}`
+                      : 'Update Check'}
+                </span>
+                {latestRelease &&
+                  activeDevice?.firmwareVersion &&
+                  compareSemver(latestRelease.version, activeDevice.firmwareVersion) <= 0 && (
+                    <Badge tone="green">Up to Date</Badge>
+                  )}
+                {latestRelease &&
+                  activeDevice?.firmwareVersion &&
+                  compareSemver(latestRelease.version, activeDevice.firmwareVersion) > 0 && (
+                    <Badge tone="orange">New Version Ready</Badge>
+                  )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-[#55625C]">
+                {updateCheckMessage ||
+                  (latestRelease?.releaseNotes ?? `Source: ${latestRelease?.source ?? 'Cloud'}`)}
+              </p>
+            </div>
+            {latestRelease &&
+              (!activeDevice?.firmwareVersion ||
+                compareSemver(latestRelease.version, activeDevice.firmwareVersion) > 0) && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busyKey !== null || !canDeployOta}
+                  onClick={() =>
+                    void handleDeployUrl(latestRelease.binUrl, latestRelease.version)
+                  }
+                >
+                  <Rocket className="h-3.5 w-3.5" />
+                  Install v{latestRelease.version}
+                </Button>
+              )}
+          </div>
+        )}
       </section>
 
       {/* GitHub Repository & Cloud Manifest Config */}
@@ -739,7 +886,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
             onClick={() => void handleCheckRemote()}
           >
             <Globe className="h-3.5 w-3.5" />
-            {busyKey === 'check' ? 'Checking GitHub/VCS…' : 'Check Latest Online Release'}
+            {busyKey === 'check' ? 'Checking Updates…' : 'Check for Updates'}
           </Button>
           <Button
             size="sm"
