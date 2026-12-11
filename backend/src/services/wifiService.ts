@@ -757,7 +757,11 @@ export class WindowsWifiDriver implements WifiDriver {
             const res = await fetch(`${baseUrl}/info`, { signal: controller.signal });
             if (res.ok) {
               const data = (await res.json()) as EspApInfoResponse;
-              return { ...data, protocol: 'motorops' };
+              const cleanMac =
+                data.macAddress && !/^0{2}([:-]0{2}){5}$/i.test(data.macAddress.trim())
+                  ? data.macAddress.trim().toUpperCase()
+                  : undefined;
+              return { ...data, macAddress: cleanMac, protocol: 'motorops' };
             }
             lastErr = new Error(`Device AP /info returned HTTP ${res.status}`);
           } catch (err) {
@@ -781,13 +785,15 @@ export class WindowsWifiDriver implements WifiDriver {
                 firmware_version?: string;
                 wifi_ssid?: string;
               };
-              const macHex = (dev.mac_address ?? '').replace(/[^A-Fa-f0-9]/g, '').toUpperCase();
+              const rawMac = (dev.mac_address ?? '').trim().toUpperCase();
+              const cleanMac = rawMac && !/^0{2}([:-]0{2}){5}$/i.test(rawMac) ? rawMac : undefined;
+              const macHex = (cleanMac ?? '').replace(/[^A-Fa-f0-9]/g, '');
               const suffix = macHex.length >= 4 ? macHex.slice(-4) : 'VARM';
               return {
                 brand: dev.device_name || 'V-VARMA Controller',
                 deviceId: dev.device_id || `CTRL-${suffix}`,
                 pairingCode: `GSV-${suffix}`,
-                macAddress: dev.mac_address,
+                macAddress: cleanMac,
                 mdnsHost: 'vvarma-rfid.local',
                 firmwareVersion: dev.firmware_version,
                 apSsid: dev.wifi_ssid || undefined,

@@ -54,10 +54,17 @@ const EspAdminDetailsGrid: React.FC<{
   device,
   eepromVersion,
 }) => {
-  const effectiveMac = macAddress || device?.macAddress || 'Pending LAN /info read';
+  const rawMac = (macAddress || device?.macAddress || '').trim();
+  const hasRealMac = Boolean(rawMac) && !/^0{2}([:-]0{2}){5}$/i.test(rawMac);
   const effectiveVer = firmwareVersion || device?.firmwareVersion || 'Unknown';
   const effectiveSerial = serialId || device?.deviceId || pairingCode || '—';
   const effectivePairing = pairingCode || device?.pairingCode || '—';
+  const chipMatch = effectivePairing.match(/-([0-9A-F]{4})$/i);
+  const effectiveMac = hasRealMac
+    ? rawMac.toUpperCase()
+    : chipMatch
+      ? `Pending LAN /info read (Chip ID: ${chipMatch[1].toUpperCase()})`
+      : 'Pending LAN /info read';
   const effectiveIp = ipAddress || device?.ipAddress || '—';
 
   const rows: Array<{ label: string; value: string; mono?: boolean }> = [

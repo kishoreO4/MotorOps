@@ -1254,11 +1254,12 @@ export function createMotorOpsServer(
     res.json({ ok: true, modToken, admin: authUser });
   });
 
-  app.get('/api/mod/state', requireAuth, requireModUnlocked, (_req, res) => {
+  app.get('/api/mod/state', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const scoped = store.getScopedWorkspaceForUser(req.authUser!);
     res.json({
-      modConfig: store.getModConfig(),
-      discoveredEsps: store.db.discoveredEsps ?? [],
-      systems: Object.values(store.db.scadaSystems),
+      modConfig: scoped.modConfig,
+      discoveredEsps: scoped.discoveredEsps,
+      systems: Object.values(scoped.scadaSystems),
     });
   });
 

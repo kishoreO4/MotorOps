@@ -1172,11 +1172,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [currentUser]);
 
-  const logout = useCallback(() => {
-    setCurrentUser(null);
-    setAuthToken(null);
-    setModToken(null);
-    setCommandPaletteOpen(false);
+  const resetWorkspaceInMemory = useCallback(() => {
     setScadaSystems({});
     setBlockTrends({});
     setTrendHistory([]);
@@ -1184,10 +1180,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAlarms([]);
     setValveLogs([]);
     setReports([]);
+    setProjects([]);
     setActivities([]);
+    setNotifications([]);
+    setModConfig(DEFAULT_MOD_CONFIG);
     setBlockDirectory([]);
     setSelectedSystemIdState('');
     setSelectedFacilityId('');
+  }, []);
+
+  const logout = useCallback(() => {
+    setCurrentUser(null);
+    setAuthToken(null);
+    setModToken(null);
+    setCommandPaletteOpen(false);
+    resetWorkspaceInMemory();
     setVcsCloudConnected(false);
     setHardwareConnected(false);
     try {
@@ -1195,7 +1202,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // ignore storage errors
     }
-  }, []);
+  }, [resetWorkspaceInMemory]);
 
   const signInWithCredentials = useCallback(
     async (username: string, password: string, userTier?: 'Admin' | 'User') => {
@@ -1206,6 +1213,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         setAuthToken(res.token);
         setModToken(null);
+        resetWorkspaceInMemory();
         const normalized: AuthUser = {
           ...res.user,
           userTier: resolveUserTier(res.user),
@@ -1330,8 +1338,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           assignedHouseId: matchedAcc.assignedHouseId,
         };
         setBackendStatus('offline');
+        resetWorkspaceInMemory();
         setScadaSystems(loadUserLocalScadaCache(cloudUser));
-        setDiscoveredEsps([]);
         setCurrentUser(cloudUser);
         saveLastUser(cloudUser);
         try {
@@ -1346,7 +1354,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     },
-    [pushToast, vcsDataUrl]
+    [pushToast, resetWorkspaceInMemory, vcsDataUrl]
   );
 
   const registerAccount = useCallback(
@@ -1388,6 +1396,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         setAuthToken(res.token);
         setModToken(null);
+        resetWorkspaceInMemory();
         const normalized: AuthUser = {
           ...res.user,
           userTier: resolveUserTier(res.user),
@@ -1491,13 +1500,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           facilityAccess: 'MotorOps Cloud Workspace',
         };
         setBackendStatus('offline');
-        setScadaSystems({});
-        setBlockTrends({});
-        setDiscoveredEsps([]);
-        setAlarms([]);
-        setValveLogs([]);
-        setReports([]);
-        setActivities([]);
+        resetWorkspaceInMemory();
         setCurrentUser(cloudUser);
         saveLastUser(cloudUser);
         try {
@@ -1514,7 +1517,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     },
-    [pushToast, vcsDataUrl]
+    [pushToast, resetWorkspaceInMemory, vcsDataUrl]
   );
 
   const requestPasswordResetOtp = useCallback(

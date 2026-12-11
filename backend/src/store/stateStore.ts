@@ -187,6 +187,21 @@ function formatStage7LcdLines(
   };
 }
 
+export function sanitizeMacAddress(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim().toUpperCase();
+  if (!trimmed) return undefined;
+  const hexOnly = trimmed.replace(/[^0-9A-F]/g, '');
+  if (hexOnly.length === 12) {
+    if (hexOnly === '000000000000' || hexOnly === 'FFFFFFFFFFFF') return undefined;
+    return hexOnly.match(/.{2}/g)!.join(':');
+  }
+  if (/^0{2}([:-]0{2}){5}$/.test(trimmed) || /^F{2}([:-]F{2}){5}$/.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 /** Match firmware `calculateWaterLevelPercent` from calibration_code.ino. */
 export function calculateWaterLevelPercent(curM: number, level1: number, level2: number): number {
   const dEmpty = Math.max(level1, level2);
@@ -465,6 +480,24 @@ export class StateStore {
   public async init(): Promise<void> {
     await this.repo.init();
     this.db = await this.repo.getSnapshot();
+    let scrubbed = false;
+    for (const dev of this.db.discoveredEsps ?? []) {
+      const clean = sanitizeMacAddress(dev.macAddress);
+      if (dev.macAddress && clean !== dev.macAddress) {
+        dev.macAddress = clean;
+        scrubbed = true;
+      }
+    }
+    for (const mod of Object.values(this.db.modConfig?.espModules ?? {})) {
+      const clean = sanitizeMacAddress(mod.macAddress);
+      if (mod.macAddress && clean !== mod.macAddress) {
+        mod.macAddress = clean;
+        scrubbed = true;
+      }
+    }
+    if (scrubbed) {
+      this.persist();
+    }
   }
 
   public async close(): Promise<void> {
@@ -2934,7 +2967,7 @@ export class StateStore {
         deviceId: pkt.deviceId,
         deviceName: pkt.deviceName,
         apSsid: pkt.apSsid,
-        macAddress: pkt.macAddress,
+        macAddress: sanitizeMacAddress(pkt.macAddress),
         mdnsHost: pkt.mdnsHost,
         rssiDbm: pkt.rssiDbm,
         boardType: pkt.boardType,
@@ -2974,7 +3007,12 @@ export class StateStore {
       linkedDevice.lastTelemetryAt = nowIso;
       if (pkt.deviceName) linkedDevice.deviceName = pkt.deviceName;
       if (pkt.apSsid) linkedDevice.apSsid = pkt.apSsid;
-      if (pkt.macAddress) linkedDevice.macAddress = pkt.macAddress;
+      const cleanTelMac = sanitizeMacAddress(pkt.macAddress);
+      if (cleanTelMac) {
+        linkedDevice.macAddress = cleanTelMac;
+      } else {
+        linkedDevice.macAddress = sanitizeMacAddress(linkedDevice.macAddress);
+      }
       if (pkt.mdnsHost) linkedDevice.mdnsHost = pkt.mdnsHost;
       if (typeof pkt.rssiDbm === 'number') linkedDevice.rssiDbm = pkt.rssiDbm;
       if (pkt.boardType) linkedDevice.boardType = pkt.boardType;
@@ -3480,11 +3518,30 @@ export class StateStore {
     discoveredEsps: DiscoveredEspDevice[];
     blockDirectory: ReturnType<StateStore['getBlocksDirectory']>;
   } {
-    const modConfig = this.getModConfig();
+    const rawModConfig = this.getModConfig();
     const discoveredEsps = this.listDiscoveredEspsForUser(user);
     const accessibleIds = new Set(
       Object.keys(this.db.scadaSystems).filter((id) => this.canUserAccessSystem(user, id))
     );
+    const accessibleDeviceKeys = new Set<string>();
+    for (const d of discoveredEsps) {
+      accessibleDeviceKeys.add(d.pairingCode.toUpperCase());
+      accessibleDeviceKeys.add(d.deviceId.toUpperCase());
+    }
+    const scopedEspModules: ModConfig['espModules'] = {};
+    for (const [key, mod] of Object.entries(rawModConfig.espModules)) {
+      const ownedBySystem = mod.systemId ? accessibleIds.has(mod.systemId) : false;
+      const ownedByDevice =
+        accessibleDeviceKeys.has(key.toUpperCase()) ||
+        accessibleDeviceKeys.has(mod.moduleId.toUpperCase());
+      if (ownedBySystem || ownedByDevice || (!mod.systemId && this.isPrimaryAdmin(user))) {
+        scopedEspModules[key] = mod;
+      }
+    }
+    const modConfig: ModConfig = {
+      ...rawModConfig,
+      espModules: scopedEspModules,
+    };
     const scadaSystems: Record<string, ScadaSystemSnapshot> = {};
     const blockTrends: Record<string, TelemetryTrendPoint[]> = {};
     for (const sysId of accessibleIds) {
@@ -3511,6 +3568,14 @@ export class StateStore {
       p.ownerUserId ? p.ownerUserId === user.id || user.id === 'VCS-CLOUD-SYNC' : this.isPrimaryAdmin(user) || user.userTier !== 'Admin'
     );
 
+    const blockCodes = Object.values(scadaSystems).map((s) => s.blockCode.toLowerCase());
+    const notifications = this.isPrimaryAdmin(user)
+      ? this.db.notifications
+      : this.db.notifications.filter((n) => {
+          const hay = `${n.title} ${n.detail}`.toLowerCase();
+          return blockCodes.some((code) => code && hay.includes(code));
+        });
+
     if (user.userTier === 'Admin') {
       const blockDirectory = this.getBlocksDirectory(user);
       const activities = this.db.activities.filter((act) => {
@@ -3527,9 +3592,7 @@ export class StateStore {
         reports,
         projects,
         activities,
-        notifications: this.isPrimaryAdmin(user)
-          ? this.db.notifications
-          : this.db.notifications.filter((n) => !n.title || this.isPrimaryAdmin(user)),
+        notifications,
         settings: this.db.settings,
         modConfig,
         discoveredEsps,
@@ -3558,7 +3621,7 @@ export class StateStore {
         }
         return act.actor === user.operatorId;
       }),
-      notifications: this.db.notifications,
+      notifications,
       settings: this.db.settings,
       modConfig,
       discoveredEsps,
@@ -3721,7 +3784,9 @@ export class StateStore {
       deviceName: params.deviceName ?? list[existingIdx]?.deviceName,
       apSsid: params.apSsid ?? list[existingIdx]?.apSsid,
       pairingCode: existingIdx >= 0 ? list[existingIdx].pairingCode : derivedCode,
-      macAddress: params.macAddress ?? list[existingIdx]?.macAddress,
+      macAddress:
+        sanitizeMacAddress(params.macAddress) ??
+        sanitizeMacAddress(list[existingIdx]?.macAddress),
       mdnsHost: params.mdnsHost ?? list[existingIdx]?.mdnsHost,
       connectionMode: params.connectionMode ?? list[existingIdx]?.connectionMode ?? 'STA',
       ipAddress: params.ipAddress ?? list[existingIdx]?.ipAddress,
@@ -4157,7 +4222,8 @@ export class StateStore {
       enabled: input.enabled ?? prevMod?.enabled ?? true,
       systemId: cleanSystemId || undefined,
       ipAddress: input.ipAddress?.trim() || prevMod?.ipAddress,
-      macAddress: input.macAddress?.trim() || prevMod?.macAddress,
+      macAddress:
+        sanitizeMacAddress(input.macAddress) ?? sanitizeMacAddress(prevMod?.macAddress),
       features: {
         ultrasonic: input.features?.ultrasonic ?? prevMod?.features.ultrasonic ?? true,
         flowSensor: input.features?.flowSensor ?? prevMod?.features.flowSensor ?? true,
