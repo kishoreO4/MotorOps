@@ -573,7 +573,7 @@ interface AppContextValue {
 
   modConfig: ModConfig;
   modUnlocked: boolean;
-  unlockMod: (username: string, password: string) => Promise<void>;
+  unlockMod: (password: string) => Promise<void>;
   lockMod: (silent?: boolean) => void;
   loadModState: () => Promise<{ modConfig: ModConfig; discoveredEsps: DiscoveredEspDevice[] }>;
   updateModConfig: (patch: {
@@ -3544,19 +3544,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const unlockMod = useCallback(
-    async (username: string, password: string) => {
+    async (password: string) => {
       try {
         const res = await apiRequest<{ ok: boolean; modToken: string; admin: AuthUser }>(
           '/api/mod/unlock',
           {
             method: 'POST',
-            body: JSON.stringify({ username: username.trim(), password }),
+            body: JSON.stringify({ password }),
           }
         );
         setModToken(res.modToken);
         pushToast({
-          title: 'Admin Mod Unlocked',
-          description: `Verified ${res.admin.operatorId} · Full system & controller controls active.`,
+          title: 'Developer Options Unlocked',
+          description: `Verified ${res.admin.operatorId} · ESP, GPIO, OTA & Integration controls active.`,
           variant: 'success',
         });
       } catch (err) {
@@ -3571,10 +3571,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
         const backendMissing = !(err instanceof ApiError) || err.status === 404;
-        if (backendMissing && username.trim() === '12345678' && password === '87654321') {
+        if (backendMissing && password === '2VGSV2EMO') {
           setModToken('offline-mod-token');
           pushToast({
-            title: 'Admin Mod Unlocked (Offline Mode)',
+            title: 'Developer Options Unlocked (Offline Mode)',
             description: 'Running standalone UI without a remote MotorOps API backend.',
             variant: 'info',
           });

@@ -275,12 +275,12 @@ export function createMotorOpsServer(
   function requireModUnlocked(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
     const rawModToken = req.headers['x-mod-token'];
     if (typeof rawModToken !== 'string' || !rawModToken.trim()) {
-      res.status(403).json({ error: 'Admin Mod authentication required. Enter Admin User ID and password.' });
+      res.status(403).json({ error: 'Developer Options authentication required. Enter the Developer Options password.' });
       return;
     }
     const claims = verifyJwt(rawModToken.trim(), store.getJwtSecret());
     if (!claims || claims.modUnlocked !== true || claims.userTier !== 'Admin') {
-      res.status(403).json({ error: 'Mod session expired or unauthorized. Re-enter Admin User ID and password.' });
+      res.status(403).json({ error: 'Developer Options session expired or unauthorized. Re-enter the password.' });
       return;
     }
     const adminRec = store.findUserById(claims.sub);
@@ -1218,49 +1218,40 @@ export function createMotorOpsServer(
     res.json({ ok: true, pairingCode: result.pairingCode });
   });
 
-  // ======================== ADMIN MOD CONSOLE ENDPOINTS ========================
+  // ======================== DEVELOPER OPTIONS (ADMIN MOD) ENDPOINTS ========================
+  const developerOptionsPassword = process.env.DEVELOPER_OPTIONS_PASSWORD || '2VGSV2EMO';
 
   app.post('/api/mod/unlock', requireAuth, (req: AuthenticatedRequest, res) => {
-    const body = req.body as { username?: string; userId?: string; password?: string };
-    const lookupName = (body.username ?? body.userId ?? '').trim();
-    if (!lookupName || !body.password) {
-      res.status(400).json({ error: 'Admin User ID and password are required.' });
+    const authUser = req.authUser!;
+    if (authUser.userTier !== 'Admin') {
+      res.status(403).json({ error: 'Only Admin accounts can unlock Developer Options.' });
       return;
     }
-    const adminRecord = store.authenticateUser({
-      username: lookupName,
-      password: body.password,
-      userTier: 'Admin',
-    });
-    if (!adminRecord) {
-      const nonAdminMatch = store.authenticateUser({
-        username: lookupName,
-        password: body.password,
-        userTier: 'User',
-      });
-      if (nonAdminMatch) {
-        res.status(403).json({ error: 'Only Admin credentials can unlock the Mod section.' });
-        return;
-      }
-      res.status(401).json({ error: 'Invalid User ID or password.' });
+    const body = req.body as { password?: string };
+    const provided = typeof body.password === 'string' ? body.password : '';
+    if (!provided) {
+      res.status(400).json({ error: 'Developer Options password is required.' });
       return;
     }
-    const record = adminRecord;
+    if (provided !== developerOptionsPassword) {
+      res.status(401).json({ error: 'Invalid Developer Options password.' });
+      return;
+    }
     const modToken = signJwt(
       {
-        sub: record.id,
-        username: record.username,
-        operatorId: record.operatorId,
-        userTier: record.userTier,
-        role: record.role,
+        sub: authUser.id ?? authUser.username,
+        username: authUser.username,
+        operatorId: authUser.operatorId,
+        userTier: authUser.userTier,
+        role: authUser.role,
         modUnlocked: true,
       },
       store.getJwtSecret(),
       2 * 60 * 60
     );
-    store.addActivity(record.operatorId, 'Unlocked Admin Mod console', 'Security Gate', 'system');
+    store.addActivity(authUser.operatorId, 'Unlocked Developer Options console', 'Security Gate', 'system');
     store.persist();
-    res.json({ ok: true, modToken, admin: store.toPublicAuthUser(record) });
+    res.json({ ok: true, modToken, admin: authUser });
   });
 
   app.get('/api/mod/state', requireAuth, requireModUnlocked, (_req, res) => {

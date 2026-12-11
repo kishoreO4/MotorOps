@@ -48,10 +48,9 @@ export const ModPage: React.FC = () => {
 
   const blocks = Object.values(scadaSystems);
 
-  // Admin unlock form state — always requires fresh authentication each time Service Personnel mounts
+  // Developer Options unlock state — always requires fresh password entry when mounted
   const [unlockedThisVisit, setUnlockedThisVisit] = useState(false);
-  const [adminUserId, setAdminUserId] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
+  const [devPassword, setDevPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState('');
@@ -128,13 +127,12 @@ export const ModPage: React.FC = () => {
     setUnlockError('');
     setUnlocking(true);
     try {
-      await unlockMod(adminUserId, adminPassword);
+      await unlockMod(devPassword);
       setUnlockedThisVisit(true);
-      setAdminUserId('');
-      setAdminPassword('');
+      setDevPassword('');
     } catch (err) {
       setUnlockError(
-        err instanceof Error ? err.message : 'Only an Admin User ID and password can unlock Mod.'
+        err instanceof Error ? err.message : 'Invalid Developer Options password.'
       );
     } finally {
       setUnlocking(false);
@@ -222,46 +220,31 @@ export const ModPage: React.FC = () => {
           <div className="gsv-section-head flex items-center justify-between px-4 py-3">
             <div className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">Admin Authentication Required</h2>
+              <h2 className="gsv-heading">Developer Password Required</h2>
             </div>
             <Badge tone="neutral">Admin Only</Badge>
           </div>
 
           <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-3.5 p-5">
             <p className="text-xs leading-relaxed text-[#55625C]">
-              Sign in with an <strong className="text-[#1E2B30]">Admin User ID and Password</strong>{' '}
-              to unlock mode switching, flow menu, 16×2 LCD display mirror, service monitor, section toggles, ESP modules, and pin assignments.
+              Enter the <strong className="text-[#1E2B30]">Developer Options Password</strong>{' '}
+              and submit to unlock ESP modules, GPIO pin mapping, firmware OTA, and integrations.
             </p>
 
             <div>
-              <label htmlFor="mod-admin-userid" className="block text-xs font-semibold text-[#26343A]">
-                Admin User ID
-              </label>
-              <input
-                id="mod-admin-userid"
-                type="text"
-                required
-                autoComplete="off"
-                value={adminUserId}
-                onChange={(e) => setAdminUserId(e.target.value)}
-                placeholder="Enter Admin User ID"
-                className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="mod-admin-password" className="block text-xs font-semibold text-[#26343A]">
-                Admin Password
+              <label htmlFor="mod-dev-password" className="block text-xs font-semibold text-[#26343A]">
+                Password
               </label>
               <div className="relative mt-1">
                 <input
-                  id="mod-admin-password"
+                  id="mod-dev-password"
                   type={showPass ? 'text' : 'password'}
                   required
+                  autoFocus
                   autoComplete="new-password"
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  placeholder="Enter Admin Password"
+                  value={devPassword}
+                  onChange={(e) => setDevPassword(e.target.value)}
+                  placeholder="Enter Developer Options password"
                   className="h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] pl-3 pr-9 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                 />
                 <button
@@ -283,7 +266,7 @@ export const ModPage: React.FC = () => {
 
             <Button type="submit" variant="primary" className="w-full" disabled={unlocking}>
               <Unlock className="h-3.5 w-3.5" />
-              {unlocking ? 'Verifying Admin…' : 'Unlock Developer Options'}
+              {unlocking ? 'Verifying Password…' : 'Enter Developer Options'}
             </Button>
           </form>
         </div>
