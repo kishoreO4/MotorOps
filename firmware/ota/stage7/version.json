@@ -1,10 +1,10 @@
-﻿{
+{
     "version":  "1.1.6",
-    "rawFallbackUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "binUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.6/motorops_esp32_stage7.bin",
-    "publishedAt":  "2026-12-11T10:24:11Z",
-    "sizeBytes":  1177008,
-    "notes":  "Stage 7 v1.1.6: latch Emergency Stop halt for all ESP functions except live voltage readings",
     "boardType":  "ESP32",
-    "sha256":  "772a0a45abab62b6d88545c9949a40c2e984b8131173defe1a31e680042341ee"
+    "binUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.6/motorops_esp32_stage7.bin",
+    "rawFallbackUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "772a0a45abab62b6d88545c9949a40c2e984b8131173defe1a31e680042341ee",
+    "sizeBytes":  1177008,
+    "publishedAt":  "2026-12-11T10:25:28Z",
+    "notes":  "Stage 7 v1.1.6: latch Emergency Stop halt for all ESP functions except live voltage readings"
 }
