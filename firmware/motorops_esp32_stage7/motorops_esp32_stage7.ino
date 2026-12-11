@@ -18,7 +18,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "1.1.6"
+#define STAGE7_FW_VERSION        "1.1.7"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 #define DEFAULT_VCS_RELAY_URL    "https://vcs.gsvee.in/sites/motorops/data/esp-relay"
 
@@ -3305,13 +3305,33 @@ bool performOtaBinaryUpdate(const String& binUrl, const String& targetVersion, c
   setRelayPin(relay4, false);
   saveSettings();
 
-  printLcdLine16(0, "OTA UPDATING...");
-  printLcdLine16(1, targetVersion.length() ? ("v" + targetVersion).c_str() : "Downloading .bin");
+  int lastShownPct = -1;
+  String verTitle = targetVersion.length() ? ("OTA v" + targetVersion) : String("OTA UPDATING");
+  printLcdLine16(0, verTitle.c_str());
+  printLcdLine16(1, "[          ]  1%");
 
-  reportOtaJobProgress(jobId, "DOWNLOADING", 25, "");
+  reportOtaJobProgress(jobId, "DOWNLOADING", 1, "");
 
   httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   httpUpdate.rebootOnUpdate(false);
+  httpUpdate.onProgress([&](int cur, int total) {
+    if (total <= 0) return;
+    int pct = constrain((int)(((int64_t)cur * 100LL) / (int64_t)total), 1, 100);
+    if (pct == lastShownPct) return;
+    if (lastShownPct < 0 || pct == 100 || (pct - lastShownPct) >= 2) {
+      lastShownPct = pct;
+      snprintf(lastOtaStatus, sizeof(lastOtaStatus), "FLASHING %d%%", pct);
+      int filled = pct / 10;
+      char bar[11];
+      for (int i = 0; i < 10; i++) {
+        bar[i] = (i < filled) ? '#' : ' ';
+      }
+      bar[10] = '\0';
+      char line1[17];
+      snprintf(line1, sizeof(line1), "[%s]%3d%%", bar, pct);
+      printLcdLine16(1, line1);
+    }
+  });
 
   t_httpUpdate_return ret;
   if (binUrl.startsWith("https://")) {
@@ -3322,13 +3342,14 @@ bool performOtaBinaryUpdate(const String& binUrl, const String& targetVersion, c
     WiFiClient client;
     ret = httpUpdate.update(client, binUrl);
   }
+  httpUpdate.onProgress(nullptr);
 
   if (ret == HTTP_UPDATE_OK) {
     String verifiedVer = targetVersion.length() ? targetVersion : String(STAGE7_FW_VERSION);
     snprintf(lastOtaStatus, sizeof(lastOtaStatus), "VERIFIED v%s", verifiedVer.c_str());
     reportOtaJobProgress(jobId, "VERIFIED", 100, "", verifiedVer);
-    printLcdLine16(0, "OTA OK! REBOOT");
-    printLcdLine16(1, ("FW v" + verifiedVer).c_str());
+    printLcdLine16(0, "OTA OK! REBOOT  ");
+    printLcdLine16(1, "[##########]100%");
     Serial.printf("[MotorOps OTA] Flash success (v%s), restarting...\n", verifiedVer.c_str());
     delay(1400);
     ESP.restart();

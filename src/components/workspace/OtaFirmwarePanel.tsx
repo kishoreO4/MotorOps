@@ -457,15 +457,20 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
     }
   };
 
-  const handlePushConfigToEsp = async (checkNow: boolean) => {
+  const handlePushConfigToEsp = async (checkNow: boolean, forceAutoEnabled?: boolean) => {
     const devId = activeDevice?.id || selectedDeviceId;
+    const nextAutoEnabled =
+      typeof forceAutoEnabled === 'boolean' ? forceAutoEnabled : otaAutoEnabled;
+    if (typeof forceAutoEnabled === 'boolean') {
+      setOtaAutoEnabled(forceAutoEnabled);
+    }
     setBusyKey(checkNow ? 'push-check' : 'push-cfg');
     try {
       if (backendStatus !== 'connected') {
         const relayed = await pushVcsRemoteCommand('OTA_CONFIG', activeDevice?.systemId, {
           deviceId: devId,
           otaManifestUrl: customManifestUrl,
-          otaAutoEnabled,
+          otaAutoEnabled: nextAutoEnabled,
           backendUrl: remoteBackendUrl.trim() || undefined,
           checkNow,
           force: false,
@@ -492,7 +497,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
         method: 'POST',
         body: JSON.stringify({
           otaManifestUrl: customManifestUrl,
-          otaAutoEnabled,
+          otaAutoEnabled: nextAutoEnabled,
           backendUrl: remoteBackendUrl.trim() || undefined,
           checkNow,
           force: false,
@@ -706,8 +711,28 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
               <span>Wi-Fi: {activeDevice?.wifiSsid || '—'}</span>
               <span>IP: {activeDevice?.ipAddress || '—'}</span>
               <span>OTA: {activeDevice?.otaStatus || 'IDLE'}</span>
-              <span>Auto-GitHub: {activeDevice?.otaAutoEnabled === false ? 'OFF' : 'ON (3m)'}</span>
+              <span>
+                Auto-Update (Boot + 3m):{' '}
+                <strong className={activeDevice?.otaAutoEnabled === false ? 'text-[#C82820]' : 'text-[#2D6E15]'}>
+                  {activeDevice?.otaAutoEnabled === false ? 'PAUSED' : 'ON'}
+                </strong>
+              </span>
             </div>
+            {activeDevice?.otaAutoEnabled === false && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#F3C4C1] bg-[#FDECEA] px-2.5 py-1.5 text-[11px] text-[#8F1F18]">
+                <span>
+                  Auto-OTA is currently paused on this ESP (from a previous rollback), so it won&apos;t auto-update on reboot or every 3 minutes until re-enabled.
+                </span>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busyKey !== null}
+                  onClick={() => void handlePushConfigToEsp(true, true)}
+                >
+                  Enable Auto-Updates &amp; Check Now
+                </Button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1090,28 +1115,44 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
         ) : (
           <div className="divide-y divide-[#EEF2EE] rounded border border-[#E3E9E4] text-xs">
             {jobs.slice(0, 10).map((job) => (
-              <div key={job.jobId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <div>
-                  <span className="font-mono font-bold text-[#1E2B30]">{job.jobId}</span>{' '}
-                  <span className="text-[#55625C]">→ {job.deviceId}</span>{' '}
-                  <span className="font-mono text-[#2D6E15]">v{job.targetVersion}</span>
-                  {job.errorMessage && (
-                    <div className="text-[11px] text-[#A82019]">{job.errorMessage}</div>
-                  )}
+              <div key={job.jobId} className="space-y-1.5 px-3 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-bold text-[#1E2B30]">{job.jobId}</span>{' '}
+                    <span className="text-[#55625C]">→ {job.deviceId}</span>{' '}
+                    <span className="font-mono text-[#2D6E15]">v{job.targetVersion}</span>
+                    {job.errorMessage && (
+                      <div className="text-[11px] text-[#A82019]">{job.errorMessage}</div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-semibold text-[#26343A]">
+                      {job.progressPct}%
+                    </span>
+                    <Badge
+                      tone={
+                        job.status === 'VERIFIED'
+                          ? 'green'
+                          : job.status === 'FAILED'
+                            ? 'red'
+                            : 'orange'
+                      }
+                    >
+                      {job.status}
+                    </Badge>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-[#74817B]">{job.progressPct}%</span>
-                  <Badge
-                    tone={
-                      job.status === 'VERIFIED'
-                        ? 'green'
-                        : job.status === 'FAILED'
-                          ? 'red'
-                          : 'orange'
-                    }
-                  >
-                    {job.status}
-                  </Badge>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EEF2EE]">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      job.status === 'FAILED'
+                        ? 'bg-[#C82820]'
+                        : job.status === 'VERIFIED'
+                          ? 'bg-[#4E9B2A]'
+                          : 'bg-[#D1602D]'
+                    }`}
+                    style={{ width: `${Math.max(0, Math.min(100, job.progressPct))}%` }}
+                  />
                 </div>
               </div>
             ))}

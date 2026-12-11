@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.6",
+    "version":  "1.1.7",
     "boardType":  "ESP32",
-    "binUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.6/motorops_esp32_stage7.bin",
+    "binUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.7/motorops_esp32_stage7.bin",
     "rawFallbackUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "772a0a45abab62b6d88545c9949a40c2e984b8131173defe1a31e680042341ee",
-    "sizeBytes":  1177008,
-    "publishedAt":  "2026-12-11T10:25:28Z",
-    "notes":  "Stage 7 v1.1.6: latch Emergency Stop halt for all ESP functions except live voltage readings"
+    "sha256":  "409a25d8582301132b3c9944ead339b672fbf9d3461f91f0037ed636e6419662",
+    "sizeBytes":  1177536,
+    "publishedAt":  "2026-12-11T10:40:47Z",
+    "notes":  "Stage 7 v1.1.7: live 1-100% LCD OTA progress bar during download \u0026 flash + boot/3m auto-update"
 }
