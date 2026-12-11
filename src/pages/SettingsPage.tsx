@@ -1,16 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Bell,
   Camera,
-  Droplets,
-  LayoutGrid,
-  Palette,
   Save,
-  Sliders,
   Trash2,
   User,
-  Wrench,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { Badge } from '../components/ui/Badge';
@@ -64,20 +58,19 @@ export const SettingsPage: React.FC = () => {
     backendStatus,
   } = useApp();
 
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const tabMeta: Array<{
     id: SettingsSection;
     label: string;
-    icon: React.ComponentType<{ className?: string }>;
     adminOnly?: boolean;
   }> = [
-    { id: 'Profile', label: 'Profile', icon: User },
-    { id: 'Appearance', label: 'Appearance', icon: Palette },
-    { id: 'Equipment', label: 'Devices', icon: Wrench, adminOnly: true },
-    { id: 'Sections', label: 'Disable Sections', icon: LayoutGrid, adminOnly: true },
-    { id: 'Options', label: 'Hide Options', icon: Sliders, adminOnly: true },
-    { id: 'Valves', label: 'Valves & Flow', icon: Droplets, adminOnly: true },
-    { id: 'Notifications', label: 'Notification Settings', icon: Bell },
+    { id: 'Profile', label: 'Profile' },
+    { id: 'Appearance', label: 'Appearance' },
+    { id: 'Equipment', label: 'Devices', adminOnly: true },
+    { id: 'Sections', label: 'Disable Sections', adminOnly: true },
+    { id: 'Options', label: 'Hide Options', adminOnly: true },
+    { id: 'Valves', label: 'Valves & Flow', adminOnly: true },
+    { id: 'Notifications', label: 'Notification Settings' },
   ];
   const visibleTabs = tabMeta.filter((t) => !t.adminOnly || userTier === 'Admin');
   const sections = visibleTabs.map((t) => t.id);
@@ -187,29 +180,6 @@ export const SettingsPage: React.FC = () => {
           </Badge>
         }
       />
-
-      {/* Settings Tabs Strip */}
-      <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5">
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSearchParams({ tab: tab.id }, { replace: true })}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-[#4E9B2A] text-white shadow-xs'
-                  : 'text-[#55625C] hover:bg-[#F3FAF0] hover:text-[#1E2B30]'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
 
       {isAdminPanelTab ? (
         <SettingsAdminPanels tab={activeTab} />
