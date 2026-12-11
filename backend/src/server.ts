@@ -164,10 +164,13 @@ export function createMotorOpsServer(
         ws.send(msg);
       }
     }
+    const isUrgentEstop =
+      Boolean(command && typeof command === 'object' && 'kind' in command) &&
+      (command as { kind?: string }).kind === 'EMERGENCY_SHUTDOWN';
     if (
       vcsSync &&
       hardwareClients.size === 0 &&
-      !store.isHardwareLive(systemId) &&
+      (isUrgentEstop || !store.isHardwareLive(systemId)) &&
       command &&
       typeof command === 'object' &&
       'id' in command &&

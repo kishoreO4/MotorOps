@@ -18,7 +18,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "1.1.5"
+#define STAGE7_FW_VERSION        "1.1.6"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 #define DEFAULT_VCS_RELAY_URL    "https://vcs.gsvee.in/sites/motorops/data/esp-relay"
 
@@ -47,6 +47,7 @@ char stage7ApSsid[32]        = "KVIP-VARMAN-CTRL";
 char stage7PairingCode[20]   = "GSV-CTRL";
 bool stage7ApActive          = false;
 bool stage7WebStarted        = false;
+bool emergencyHalted         = false;
 unsigned long lastWifiMaintainMs = 0;
 unsigned long lastStaRetryMs     = 0;
 
@@ -1396,8 +1397,8 @@ void handleModes() {
   bool isStarterOp    = (currentSettings.operationMode == 1);
   bool storageWaterOk = isDualOp ? readStorageProbeOk() : true;
 
-  // If NO INPUT, TRIP, or DUAL Storage Tank LOW, force all 3 motors OFF
-  if (systemState != SYS_NORMAL || (isDualOp && !storageWaterOk)) {
+  // If EMERGENCY STOP, NO INPUT, TRIP, or DUAL Storage Tank LOW, force all 3 motors OFF
+  if (emergencyHalted || systemState != SYS_NORMAL || (isDualOp && !storageWaterOk)) {
     starterStage = 0;
     if (currentSettings.normalSubMode == NORMAL_SEMI || currentSettings.normalSubMode == NORMAL_SEMI_TIMER) {
       semiActive = false;
@@ -2825,6 +2826,22 @@ void renderIdleDisplay() {
   static int prevSecKey = -1;
   static byte prevTripReason = 255;
 
+  if (emergencyHalted) {
+    if (lastDispKey != 0xEE) {
+      lcd.clear();
+      lcdPrintAt(0, 0, F("EMERGENCY STOP! "));
+      lastDispKey = 0xEE;
+      prevV = -1;
+    }
+    if (lcdShownVoltage != prevV) {
+      char buf[17];
+      snprintf(buf, sizeof(buf), "V:%3dV  HALTED  ", lcdShownVoltage);
+      printLcdLine16(1, buf);
+      prevV = lcdShownVoltage;
+    }
+    return;
+  }
+
   byte dispKey = (!showHoldNormal && systemState == SYS_NO_INPUT) ? 0x30 :
                  (!showHoldNormal && systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) ? 0x40 :
                  (currentSettings.operationMode == 2 && screenPage == 1) ? (0x20 | (lastDualProbeWet ? 1 : 0)) :
@@ -3954,6 +3971,11 @@ void sampleFlowTelemetry() {
   flowPulseWindow = 0;
   portEXIT_CRITICAL(&flowMux);
   float hz = (pulses * 1000.0f) / (float)elMs;
+  if (emergencyHalted) {
+    lastFlowHz = 0;
+    liveFlowLpm = 0.0f;
+    return;
+  }
   lastFlowHz = (uint32_t)(hz + 0.5f);
   liveFlowLpm = (pulses == 0) ? 0.0f : (hz / 7.5f);
   totalFlowLiters += (liveFlowLpm * (elMs / 60000.0f));
@@ -4145,9 +4167,9 @@ void queueMotorOpsBackendSync() {
   escJson(lcd.getLine(0), l0, sizeof(l0));
   escJson(lcd.getLine(1), l1, sizeof(l1));
 
-  // Reuse recent ultrasonic reading; only sample if stale (>2s)
-  float curUltraIn = lastUltraDistanceIn;
-  if (millis() - lastUltraPollAtMs >= 2000UL) {
+  // Reuse recent ultrasonic reading; halt ultrasonic polling during Emergency Stop
+  float curUltraIn = emergencyHalted ? 0.0f : lastUltraDistanceIn;
+  if (!emergencyHalted && millis() - lastUltraPollAtMs >= 2000UL) {
     curUltraIn = getUltrasonicDistance();
     lastUltraDistanceIn = curUltraIn;
     lastUltraPollAtMs = millis();
@@ -4276,16 +4298,23 @@ void processPendingHttpSyncResponse() {
         Serial.printf("[MotorOps Cmd] kind=%s\n", kind);
 
         if (strcmp(kind, "EMERGENCY_SHUTDOWN") == 0) {
+          emergencyHalted = true;
           semiActive = false;
           wlcPumpState = false;
           starterStage = 0;
           setRelayPin(relay2, false);
           setRelayPin(relay3, false);
           setRelayPin(relay4, false);
+          menuState = IDLE_DISPLAY;
+          autoAlternateScreens = false;
+          modeScreenHolding = false;
+          remoteBannerUntilMs = 0;
           saveSettings();
+          lcd.clear();
           printLcdLine16(0, "EMERGENCY STOP!");
-          printLcdLine16(1, "ALL MOTORS OFF");
-          remoteBannerUntilMs = millis() + 1200UL;
+          char vBuf[17];
+          snprintf(vBuf, sizeof(vBuf), "V:%3dV  HALTED  ", lcdShownVoltage);
+          printLcdLine16(1, vBuf);
           hasBanner = true;
           updatedFromWeb = true;
         } else if (strcmp(kind, "OTA_CONFIG") == 0) {
@@ -4316,6 +4345,7 @@ void processPendingHttpSyncResponse() {
           else if (pl["downloadPath"].is<const char*>()) pendingOtaUrl = pl["downloadPath"].as<const char*>();
         } else if (strcmp(kind, "PUMP") == 0) {
           bool run = (strcmp(pl["state"] | "", "RUNNING") == 0) || (pl["pumpEnabled"] | false);
+          if (run) emergencyHalted = false;
           wlcPumpState = run;
           if (currentSettings.normalSubMode == NORMAL_SEMI || currentSettings.normalSubMode == NORMAL_SEMI_TIMER) {
             handleSemiManualControl(run);
@@ -4327,11 +4357,15 @@ void processPendingHttpSyncResponse() {
           }
           updatedFromWeb = true;
         } else if (strcmp(kind, "MODE") == 0 || strcmp(kind, "AUTO_CONFIG") == 0 || strcmp(kind, "PROTECTION_CONFIG") == 0) {
+          if (strcmp(kind, "MODE") == 0 && strcmp(pl["mode"] | "", "AUTO") == 0) {
+            emergencyHalted = false;
+          }
           applyRemoteStage7Bundle(bundle, false);
           updatedFromWeb = true;
         } else if (strcmp(kind, "SERVICE_CMD") == 0) {
           const char* sAct = pl["action"] | "";
           if (strcmp(sAct, "opMode") == 0) {
+            emergencyHalted = false;
             const char* v = pl["value"] | "NORMAL";
             currentSettings.operationMode = (strcmp(v, "STARTER") == 0) ? 1 : (strcmp(v, "DUAL") == 0 ? 2 : 0);
             starterStage = 0;
@@ -4348,6 +4382,7 @@ void processPendingHttpSyncResponse() {
             updatedFromWeb = true;
           } else if (strcmp(sAct, "semiControl") == 0) {
             bool on = pl["value"] | false;
+            if (on) emergencyHalted = false;
             wlcPumpState = on;
             if (currentSettings.normalSubMode == NORMAL_SEMI || currentSettings.normalSubMode == NORMAL_SEMI_TIMER) {
               handleSemiManualControl(on);
@@ -4359,6 +4394,7 @@ void processPendingHttpSyncResponse() {
             }
             updatedFromWeb = true;
           } else if (strcmp(sAct, "triggerStarter") == 0) {
+            emergencyHalted = false;
             currentSettings.operationMode = 1;
             currentSettings.normalSubMode = NORMAL_SEMI;
             starterStage = 0;
@@ -4427,6 +4463,23 @@ void processPendingHttpSyncResponse() {
 }
 
 void loop() {
+  if (emergencyHalted) {
+    // Emergency Stop halt: keep live voltage monitoring, LCD halted display, relay cutoff & cloud telemetry/OTA sync active
+    sampleFlowTelemetry();
+    updatePowerScreen();
+    renderIdleDisplay();
+    handleModes();
+    maintainStage7WifiPolicy();
+    processPendingHttpSyncResponse();
+    if (!httpSyncBusy) {
+      maintainStage7OtaPolicy();
+    }
+    if (millis() - lastMotorOpsSyncMs >= motorOpsSyncIntervalMs) {
+      queueMotorOpsBackendSync();
+    }
+    return;
+  }
+
   sampleFlowTelemetry();
   bool upLow    = (digitalRead(btnUp) == LOW);
   bool downLow  = (digitalRead(btnDown) == LOW);

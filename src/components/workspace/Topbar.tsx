@@ -42,13 +42,26 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [confirmStopOpen, setConfirmStopOpen] = useState(false);
   const [shuttingDown, setShuttingDown] = useState(false);
+
+  React.useEffect(() => {
+    if (!confirmStopOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !shuttingDown) {
+        setConfirmStopOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmStopOpen, shuttingDown]);
 
   const handleEmergencyShutdown = async () => {
     if (shuttingDown) return;
     setShuttingDown(true);
     try {
       await emergencyShutdown();
+      setConfirmStopOpen(false);
     } finally {
       setShuttingDown(false);
     }
@@ -117,7 +130,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
         {userTier === 'Admin' && (
         <button
           type="button"
-          onClick={() => void handleEmergencyShutdown()}
+          onClick={() => setConfirmStopOpen(true)}
           disabled={shuttingDown}
           aria-label="Emergency Shutdown"
           title="Emergency Stop — press to immediately stop all pumps, close all valves, and turn off all relays"
@@ -489,6 +502,95 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
           </AnimatePresence>
         </div>
       </div>
+
+      {/* Emergency Stop Confirmation Modal — styled in matching housing/yellow/red Emergency button theme */}
+      <AnimatePresence>
+        {confirmStopOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => {
+              if (!shuttingDown) setConfirmStopOpen(false);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/70 p-4 backdrop-blur-[2px]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="estop-confirm-title"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 6 }}
+              transition={{ duration: 0.15 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md overflow-hidden rounded-2xl border-[3px] border-[#111827] bg-[#1F2937] p-1.5 shadow-[0_24px_60px_rgba(17,24,39,0.85)]"
+            >
+              <div className="relative overflow-hidden rounded-xl border-2 border-[#A16207] bg-gradient-to-b from-[#FDE047] via-[#FACC15] to-[#CA8A04]">
+                {/* Header in hazard yellow matching mushroom plate */}
+                <div className="flex items-center justify-between border-b-2 border-[#A16207] px-4 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#030712] bg-[#1F2937] shadow-inner">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#DC2626]" />
+                    </span>
+                    <h2
+                      id="estop-confirm-title"
+                      className="text-xs font-black uppercase tracking-[0.14em] text-[#111827]"
+                    >
+                      Emergency Stop Confirmation
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={shuttingDown}
+                    onClick={() => setConfirmStopOpen(false)}
+                    aria-label="Close"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#A16207] bg-[#1F2937] text-[11px] font-bold text-[#FEF08A] hover:bg-[#111827] disabled:opacity-50"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Inner crimson body matching the red mushroom cap */}
+                <div className="m-2 overflow-hidden rounded-xl border-2 border-[#7F1D1D] bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] shadow-inner">
+                  <div className="space-y-2.5 px-5 py-4 text-center text-white">
+                    <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-[#FCA5A5]/50 bg-[#7F1D1D]/70 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#FEF08A]">
+                      E-Stop Warning
+                    </div>
+                    <p className="text-[13px] font-semibold leading-snug text-white">
+                      Clicking Emergency Stop immediately halts all ESP functions (motors, pumps, valves, relays, and timers) except live voltage readings.
+                    </p>
+                    <p className="text-xs font-bold text-[#FEF08A]">
+                      Are you sure you want to trigger Emergency Stop?
+                    </p>
+                  </div>
+
+                  {/* Action footer inside dark switch housing */}
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 border-t-2 border-[#7F1D1D] bg-[#1F2937] px-4 py-3">
+                    <button
+                      type="button"
+                      disabled={shuttingDown}
+                      onClick={() => setConfirmStopOpen(false)}
+                      className="cursor-pointer rounded-lg border border-[#CA8A04]/70 bg-[#111827] px-3.5 py-2 text-xs font-semibold text-[#FEF08A] transition-colors hover:bg-[#374151] disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={shuttingDown}
+                      onClick={() => void handleEmergencyShutdown()}
+                      className="cursor-pointer rounded-lg border border-[#FCA5A5]/70 bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] px-4 py-2 text-xs font-extrabold uppercase tracking-wide text-white shadow-[0_3px_10px_rgba(127,29,29,0.75)] transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65"
+                    >
+                      {shuttingDown ? 'Halting ESP…' : 'Yes, Trigger Emergency Stop'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 };
