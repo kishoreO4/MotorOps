@@ -1224,6 +1224,55 @@ export function createMotorOpsServer(
   // ======================== DEVELOPER OPTIONS (ADMIN MOD) ENDPOINTS ========================
   const developerOptionsPassword = process.env.DEVELOPER_OPTIONS_PASSWORD || '2VGSV2EMO';
 
+  // Standalone Hardware Admin Login (can unlock directly from Login screen without a user session)
+  app.post('/api/admin/unlock', (req, res) => {
+    const body = req.body as { password?: string };
+    const provided = typeof body.password === 'string' ? body.password : '';
+    if (!provided) {
+      res.status(400).json({ error: 'Admin password is required.' });
+      return;
+    }
+    if (provided !== developerOptionsPassword) {
+      res.status(401).json({ error: 'Invalid Admin password.' });
+      return;
+    }
+    const adminRec =
+      store.findUserById('USR-2') ??
+      store.listUsers().find((u) => u.userTier === 'Admin') ??
+      store.listUsers()[0];
+    if (!adminRec) {
+      res.status(500).json({ error: 'No admin workspace record available.' });
+      return;
+    }
+    const adminUser = store.toPublicAuthUser(adminRec);
+    const authToken = signJwt(
+      {
+        sub: adminRec.id,
+        username: adminRec.username,
+        operatorId: adminRec.operatorId,
+        userTier: 'Admin',
+        role: adminRec.role,
+      },
+      store.getJwtSecret(),
+      2 * 60 * 60
+    );
+    const modToken = signJwt(
+      {
+        sub: adminRec.id,
+        username: adminRec.username,
+        operatorId: adminRec.operatorId,
+        userTier: 'Admin',
+        role: adminRec.role,
+        modUnlocked: true,
+      },
+      store.getJwtSecret(),
+      2 * 60 * 60
+    );
+    store.addActivity(adminUser.operatorId, 'Opened Standalone Admin Console', 'Security Gate', 'system');
+    store.persist();
+    res.json({ ok: true, authToken, modToken, admin: adminUser });
+  });
+
   app.post('/api/mod/unlock', requireAuth, (req: AuthenticatedRequest, res) => {
     const authUser = req.authUser!;
     if (authUser.userTier !== 'Admin') {

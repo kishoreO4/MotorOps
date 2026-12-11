@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Phone, User, UserPlus } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Phone, ShieldAlert, User, UserPlus } from 'lucide-react';
 import { useApp, type PasswordOtpRequestResult } from '../app/AppContext';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
@@ -37,6 +38,7 @@ async function promptBrowserPasswordSave(username: string, password: string, dis
 }
 
 export const LoginPage: React.FC = () => {
+  const navigate = useNavigate();
   const {
     signInWithCredentials,
     registerAccount,
@@ -549,6 +551,17 @@ export const LoginPage: React.FC = () => {
                         : 'Send 6-Digit Reset OTP'}
               </Button>
             </form>
+
+            <div className="mt-4 border-t border-[#E5EDE2] pt-3 text-center">
+              <button
+                type="button"
+                onClick={() => navigate('/admin')}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#55625C] transition-colors hover:text-[#2D6E15]"
+              >
+                <ShieldAlert className="h-3.5 w-3.5 text-[#D1602D]" />
+                Hardware Admin Login
+              </button>
+            </div>
           </div>
         </motion.div>
       </div>

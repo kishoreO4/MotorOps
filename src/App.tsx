@@ -77,16 +77,34 @@ const AppRoutes: React.FC = () => {
   const { currentUser, modUnlocked, lockMod } = useApp();
   const location = useLocation();
 
-  // Immediately lock Developer Options synchronously before paint whenever navigating to any other route
+  // Immediately lock Admin Console synchronously before paint whenever navigating to any user route
   React.useLayoutEffect(() => {
     const onDeveloperRoute =
       location.pathname === '/mod' ||
+      location.pathname === '/admin' ||
       location.pathname === '/service-personnel' ||
       location.pathname === '/developer-options';
     if (!onDeveloperRoute && modUnlocked) {
       lockMod(true);
     }
   }, [location.pathname, modUnlocked, lockMod]);
+
+  const onStandaloneAdminRoute =
+    location.pathname === '/mod' ||
+    location.pathname === '/admin' ||
+    location.pathname === '/service-personnel' ||
+    location.pathname === '/developer-options';
+
+  if (onStandaloneAdminRoute) {
+    return (
+      <div className="gsv-bg-gradient flex min-h-[100dvh] w-full flex-col text-[#26343A]">
+        <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-3 py-4 sm:px-5 lg:px-6">
+          <ModPage />
+        </main>
+        <ToastContainer />
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (
@@ -196,30 +214,10 @@ const AppRoutes: React.FC = () => {
         />
         <Route path="/documents" element={<Navigate to="/reports" replace />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route
-          path="/mod"
-          element={
-            <AdminGuard title="Developer Options">
-              <ModPage />
-            </AdminGuard>
-          }
-        />
-        <Route
-          path="/service-personnel"
-          element={
-            <AdminGuard title="Developer Options">
-              <ModPage />
-            </AdminGuard>
-          }
-        />
-        <Route
-          path="/developer-options"
-          element={
-            <AdminGuard title="Developer Options">
-              <ModPage />
-            </AdminGuard>
-          }
-        />
+        <Route path="/admin" element={<ModPage />} />
+        <Route path="/mod" element={<ModPage />} />
+        <Route path="/service-personnel" element={<ModPage />} />
+        <Route path="/developer-options" element={<ModPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

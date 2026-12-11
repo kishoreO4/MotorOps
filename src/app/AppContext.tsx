@@ -11,7 +11,7 @@ import {
   INITIAL_TREND_POINTS,
   INITIAL_VALVE_LOGS,
 } from '../data/demoData';
-import { ApiError, apiRequest, getWsUrl, setAuthToken } from '../services/apiClient';
+import { ApiError, apiRequest, getAuthToken, getWsUrl, setAuthToken } from '../services/apiClient';
 import { hashPasswordBrowser, verifyPasswordBrowser } from '../utils/passwordCrypto';
 import {
   nextSeqId,
@@ -3862,17 +3862,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const unlockMod = useCallback(
     async (password: string) => {
       try {
-        const res = await apiRequest<{ ok: boolean; modToken: string; admin: AuthUser }>(
-          '/api/mod/unlock',
+        const hasSession = Boolean(getAuthToken());
+        const res = await apiRequest<{ ok: boolean; authToken?: string; modToken: string; admin: AuthUser }>(
+          hasSession ? '/api/mod/unlock' : '/api/admin/unlock',
           {
             method: 'POST',
             body: JSON.stringify({ password }),
           }
         );
+        if (!hasSession && res.authToken) {
+          setAuthToken(res.authToken);
+        }
         setModToken(res.modToken);
         pushToast({
-          title: 'Developer Options Unlocked',
-          description: `Verified ${res.admin.operatorId} · ESP, GPIO, OTA & Integration controls active.`,
+          title: 'Admin Console Unlocked',
+          description: `Verified Hardware Admin · Single-window ESP & Database controls active.`,
           variant: 'success',
         });
       } catch (err) {

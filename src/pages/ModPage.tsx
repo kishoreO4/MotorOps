@@ -22,8 +22,8 @@ import { useApp } from '../app/AppContext';
 import { getApiBaseUrl, setApiBaseUrlOverride } from '../services/apiClient';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
+import { BrandMark } from '../components/workspace/BrandMark';
 import { AdminDatabasePanel } from '../components/workspace/AdminDatabasePanel';
 import { OtaFirmwarePanel } from '../components/workspace/OtaFirmwarePanel';
 import type { DiscoveredEspDevice, ModEspModuleSettings } from '../types/domain';
@@ -407,38 +407,27 @@ export const ModPage: React.FC = () => {
 
   if (!isConsoleUnlocked) {
     return (
-      <div className="space-y-4">
-        <PageHeader
-          eyebrow="Admin-Only Console"
-          title="Developer Options"
-          subtitle="Single-window Admin console for ESP MAC, serial port, version, database & accounts, OTA, and server settings."
-          infoTitle="Admin Console Access"
-          infoText="Enter the Admin password to open the standalone single-window Admin Console with ESP MAC/serial/version editing, database & accounts, OTA updates, and server API URL."
-          right={
-            <Badge tone="orange" dot>
-              Locked
-            </Badge>
-          }
-        />
-
-        <div className="mx-auto max-w-md overflow-hidden rounded-xl border border-[#C8DFBD] bg-white shadow-[0_6px_20px_rgba(38,52,58,0.08)]">
-          <div className="gsv-section-head flex items-center justify-between px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Lock className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">Hardware Admin Password Required</h2>
-            </div>
+      <div className="flex flex-1 flex-col items-center justify-center py-8">
+        <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#C8DFBD] bg-white shadow-[0_12px_32px_rgba(38,52,58,0.1)]">
+          <div className="flex items-center justify-between border-b border-[#DCE9D6] bg-gradient-to-r from-[#EBF5E6] via-[#F4FAF0] to-white px-5 py-3.5">
+            <BrandMark size="lg" />
             <Badge tone="neutral">Admin Mode</Badge>
           </div>
 
           <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-3.5 p-5">
-            <p className="text-xs leading-relaxed text-[#55625C]">
-              Enter the <strong className="text-[#1E2B30]">Developer Options Password</strong>{' '}
-              to launch the single-window Admin View (ESP MAC, serial port, version, database, OTA &amp; server).
-            </p>
+            <div>
+              <h1 className="flex items-center gap-2 text-base font-bold text-[#1E2B30]">
+                <Lock className="h-4 w-4 text-[#2D6E15]" />
+                Hardware Admin Login
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-[#55625C]">
+                Enter the Admin password to view &amp; edit ESP MAC address, serial port, device ID, version, database &amp; accounts, OTA updates, and server config in a single window.
+              </p>
+            </div>
 
             <div>
               <label htmlFor="mod-dev-password" className="block text-xs font-semibold text-[#26343A]">
-                Password
+                Admin Password
               </label>
               <div className="relative mt-1">
                 <input
@@ -449,7 +438,7 @@ export const ModPage: React.FC = () => {
                   autoComplete="new-password"
                   value={devPassword}
                   onChange={(e) => setDevPassword(e.target.value)}
-                  placeholder="Enter Developer Options password"
+                  placeholder="Enter Admin password"
                   className="h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] pl-3 pr-9 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                 />
                 <button
@@ -471,8 +460,19 @@ export const ModPage: React.FC = () => {
 
             <Button type="submit" variant="primary" className="w-full" disabled={unlocking}>
               <Unlock className="h-3.5 w-3.5" />
-              {unlocking ? 'Verifying Password…' : 'Enter Developer Options'}
+              {unlocking ? 'Verifying Password…' : 'Open Admin View'}
             </Button>
+
+            <div className="border-t border-[#E5EDE2] pt-3 text-center">
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#55625C] hover:text-[#2D6E15]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to User App
+              </button>
+            </div>
           </form>
         </div>
       </div>
