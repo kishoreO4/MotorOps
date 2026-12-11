@@ -1,21 +1,16 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
 import {
-  ArrowLeft,
   Check,
   CloudDownload,
   Copy,
   Cpu,
   Database,
-  Eye,
-  EyeOff,
   Globe,
-  Lock,
+  LogOut,
   RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
-  Unlock,
   WifiOff,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
@@ -23,7 +18,6 @@ import { getApiBaseUrl, setApiBaseUrlOverride } from '../services/apiClient';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
-import { BrandMark } from '../components/workspace/BrandMark';
 import { AdminDatabasePanel } from '../components/workspace/AdminDatabasePanel';
 import { OtaFirmwarePanel } from '../components/workspace/OtaFirmwarePanel';
 import type { DiscoveredEspDevice, ModEspModuleSettings } from '../types/domain';
@@ -340,12 +334,10 @@ const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
 };
 
 export const ModPage: React.FC = () => {
-  const navigate = useNavigate();
   const {
     modConfig,
     modUnlocked,
-    unlockMod,
-    lockMod,
+    logout,
     loadModState,
     updateModDeviceMetadata,
     sendModDeviceCommand,
@@ -357,127 +349,19 @@ export const ModPage: React.FC = () => {
   } = useApp();
 
   const blocks = Object.values(scadaSystems);
-
-  // Admin Console unlock state — always requires password entry when mounted
-  const [unlockedThisVisit, setUnlockedThisVisit] = useState(false);
-  const [devPassword, setDevPassword] = useState('');
-  const [showPass, setShowPass] = useState(false);
-  const [unlocking, setUnlocking] = useState(false);
-  const [unlockError, setUnlockError] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
 
-  const isConsoleUnlocked = modUnlocked && unlockedThisVisit;
-
   useEffect(() => {
-    if (!isConsoleUnlocked) return;
+    if (!modUnlocked) return;
     void loadModState().catch((err) => {
       pushToast({
         title: 'Unable to Load Admin State',
-        description: err instanceof Error ? err.message : 'Please enter Developer Options password again.',
+        description: err instanceof Error ? err.message : 'Please sign in as Admin again.',
         variant: 'error',
       });
     });
-  }, [isConsoleUnlocked, loadModState, pushToast]);
-
-  // Synchronously clear unlock token on mount/unmount so re-entering always prompts for password
-  useLayoutEffect(() => {
-    lockMod(true);
-    return () => {
-      lockMod(true);
-    };
-  }, [lockMod]);
-
-  const handleUnlockSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setUnlockError('');
-    setUnlocking(true);
-    try {
-      await unlockMod(devPassword);
-      setUnlockedThisVisit(true);
-      setDevPassword('');
-    } catch (err) {
-      setUnlockError(
-        err instanceof Error ? err.message : 'Invalid Developer Options password.'
-      );
-    } finally {
-      setUnlocking(false);
-    }
-  };
-
-  if (!isConsoleUnlocked) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center py-8">
-        <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#C8DFBD] bg-white shadow-[0_12px_32px_rgba(38,52,58,0.1)]">
-          <div className="flex items-center justify-between border-b border-[#DCE9D6] bg-gradient-to-r from-[#EBF5E6] via-[#F4FAF0] to-white px-5 py-3.5">
-            <BrandMark size="lg" />
-            <Badge tone="neutral">Admin Mode</Badge>
-          </div>
-
-          <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-3.5 p-5">
-            <div>
-              <h1 className="flex items-center gap-2 text-base font-bold text-[#1E2B30]">
-                <Lock className="h-4 w-4 text-[#2D6E15]" />
-                Hardware Admin Login
-              </h1>
-              <p className="mt-1 text-xs leading-relaxed text-[#55625C]">
-                Enter the Admin password to view &amp; edit ESP MAC address, serial port, device ID, version, database &amp; accounts, OTA updates, and server config in a single window.
-              </p>
-            </div>
-
-            <div>
-              <label htmlFor="mod-dev-password" className="block text-xs font-semibold text-[#26343A]">
-                Admin Password
-              </label>
-              <div className="relative mt-1">
-                <input
-                  id="mod-dev-password"
-                  type={showPass ? 'text' : 'password'}
-                  required
-                  autoFocus
-                  autoComplete="new-password"
-                  value={devPassword}
-                  onChange={(e) => setDevPassword(e.target.value)}
-                  placeholder="Enter Admin password"
-                  className="h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] pl-3 pr-9 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  aria-label={showPass ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#74817B] hover:text-[#26343A]"
-                >
-                  {showPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                </button>
-              </div>
-            </div>
-
-            {unlockError && (
-              <div className="rounded-md border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
-                {unlockError}
-              </div>
-            )}
-
-            <Button type="submit" variant="primary" className="w-full" disabled={unlocking}>
-              <Unlock className="h-3.5 w-3.5" />
-              {unlocking ? 'Verifying Password…' : 'Open Admin View'}
-            </Button>
-
-            <div className="border-t border-[#E5EDE2] pt-3 text-center">
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#55625C] hover:text-[#2D6E15]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to User App
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    );
-  }
+  }, [modUnlocked, loadModState, pushToast]);
 
   // Merge discoveredEsps + any module-only entries so every controller shows cleanly
   const espCards: Array<{ device: DiscoveredEspDevice; moduleSettings?: ModEspModuleSettings }> = [];
@@ -546,25 +430,10 @@ export const ModPage: React.FC = () => {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => {
-                setUnlockedThisVisit(false);
-                lockMod(true);
-                navigate('/');
-              }}
+              onClick={logout}
             >
-              <ArrowLeft className="h-3.5 w-3.5 text-[#2D6E15]" />
-              Back to User App
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setUnlockedThisVisit(false);
-                lockMod();
-              }}
-            >
-              <Lock className="h-3.5 w-3.5 text-[#D1602D]" />
-              Lock Console
+              <LogOut className="h-3.5 w-3.5 text-[#D1602D]" />
+              Sign Out Admin
             </Button>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, HashRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { AppProvider, useApp } from './app/AppContext';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
@@ -74,28 +74,9 @@ const AdminGuard: React.FC<{
 };
 
 const AppRoutes: React.FC = () => {
-  const { currentUser, modUnlocked, lockMod } = useApp();
-  const location = useLocation();
+  const { currentUser, modUnlocked } = useApp();
 
-  // Immediately lock Admin Console synchronously before paint whenever navigating to any user route
-  React.useLayoutEffect(() => {
-    const onDeveloperRoute =
-      location.pathname === '/mod' ||
-      location.pathname === '/admin' ||
-      location.pathname === '/service-personnel' ||
-      location.pathname === '/developer-options';
-    if (!onDeveloperRoute && modUnlocked) {
-      lockMod(true);
-    }
-  }, [location.pathname, modUnlocked, lockMod]);
-
-  const onStandaloneAdminRoute =
-    location.pathname === '/mod' ||
-    location.pathname === '/admin' ||
-    location.pathname === '/service-personnel' ||
-    location.pathname === '/developer-options';
-
-  if (onStandaloneAdminRoute) {
+  if (modUnlocked) {
     return (
       <div className="gsv-bg-gradient flex min-h-[100dvh] w-full flex-col text-[#26343A]">
         <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-3 py-4 sm:px-5 lg:px-6">
@@ -214,10 +195,6 @@ const AppRoutes: React.FC = () => {
         />
         <Route path="/documents" element={<Navigate to="/reports" replace />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/admin" element={<ModPage />} />
-        <Route path="/mod" element={<ModPage />} />
-        <Route path="/service-personnel" element={<ModPage />} />
-        <Route path="/developer-options" element={<ModPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
