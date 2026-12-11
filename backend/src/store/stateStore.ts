@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { hashPassword, isValidPasswordHash, verifyPassword } from '../services/authService.js';
+import { maskMobileNumber, normalizeMobileNumber } from '../services/smsOtpService.js';
 import {
   inferAssignmentDirection,
   normalizeBoardPins,
@@ -441,6 +442,19 @@ export class StateStore {
   public pendingCommands: HardwareCommand[] = [];
   private readonly hardwareTimeoutMs: number;
   private readonly repo: MotorOpsRepository;
+  private readonly resetOtps = new Map<
+    string,
+    {
+      userId: string;
+      username: string;
+      userTier: 'Admin' | 'User';
+      phoneNumber: string;
+      otpHash: string;
+      expiresAtMs: number;
+      attempts: number;
+      requestedAtMs: number;
+    }
+  >();
 
   constructor(repo?: MotorOpsRepository, hardwareTimeoutMs = 15000) {
     this.repo = repo ?? new JsonMotorOpsRepository();
@@ -482,6 +496,7 @@ export class StateStore {
       facilityAccess: rec.facilityAccess,
       assignedSystemId: rec.assignedSystemId,
       assignedHouseId: rec.assignedHouseId,
+      phoneNumber: rec.phoneNumber,
       avatarUrl: rec.avatarUrl,
     };
   }
@@ -553,6 +568,7 @@ export class StateStore {
   public registerVcsSyncedUser(params: {
     username: string;
     displayName?: string;
+    phoneNumber?: string;
     userTier?: 'Admin' | 'User';
     passwordHash: string;
   }): { user: StoredUserRecord; changed: boolean } | null {
@@ -560,24 +576,31 @@ export class StateStore {
     if (cleanUsername.length < 2 || !isValidPasswordHash(params.passwordHash)) {
       return null;
     }
+    const cleanPhone = params.phoneNumber ? normalizeMobileNumber(params.phoneNumber) ?? undefined : undefined;
     const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
     const existing = this.db.users.find(
       (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userTier === tier
     );
     if (existing) {
+      let modified = false;
       if (existing.passwordHash.startsWith('vcs-pending$')) {
         existing.passwordHash = params.passwordHash;
         if (params.displayName?.trim()) {
           existing.operatorId = params.displayName.trim().slice(0, 48);
         }
-        this.persist();
-        return { user: existing, changed: true };
+        modified = true;
       }
-      return { user: existing, changed: false };
+      if (cleanPhone && !existing.phoneNumber) {
+        existing.phoneNumber = cleanPhone;
+        modified = true;
+      }
+      if (modified) this.persist();
+      return { user: existing, changed: modified };
     }
     const res = this.registerUser({
       username: cleanUsername,
       displayName: params.displayName,
+      phoneNumber: cleanPhone,
       password: '',
       passwordHash: params.passwordHash,
       userTier: tier,
@@ -589,6 +612,7 @@ export class StateStore {
   public registerUser(params: {
     username: string;
     displayName?: string;
+    phoneNumber?: string;
     password: string;
     passwordHash?: string;
     userTier?: 'Admin' | 'User';
@@ -602,6 +626,14 @@ export class StateStore {
     const hasPreHash = Boolean(params.passwordHash && isValidPasswordHash(params.passwordHash));
     if (!hasPreHash && params.password.length < 4) {
       return { error: 'Password must be at least 4 characters.', status: 400 };
+    }
+    let normalizedPhone: string | undefined;
+    if (typeof params.phoneNumber === 'string' && params.phoneNumber.trim().length > 0) {
+      const parsed = normalizeMobileNumber(params.phoneNumber);
+      if (!parsed) {
+        return { error: 'Enter a valid 10 to 15 digit mobile number.', status: 400 };
+      }
+      normalizedPhone = parsed;
     }
     const tier: 'Admin' | 'User' = params.userTier === 'Admin' ? 'Admin' : 'User';
     const exists = this.db.users.find(
@@ -627,6 +659,7 @@ export class StateStore {
       facilityAccess: sys ? `${sys.blockCode} Block${house ? ` · ${house.userName}` : ''}` : 'MotorOps Workspace',
       assignedSystemId: sys?.systemId,
       assignedHouseId: house?.id,
+      phoneNumber: normalizedPhone,
       createdAt: nowIso,
       lastLoginAt: nowIso,
     };
@@ -666,7 +699,7 @@ export class StateStore {
 
   public updateUserProfile(
     userId: string,
-    patch: { displayName?: string; username?: string; avatarUrl?: string | null }
+    patch: { displayName?: string; username?: string; phoneNumber?: string | null; avatarUrl?: string | null }
   ): { user: StoredUserRecord } | { error: string; status: number } {
     const user = this.db.users.find((u) => u.id === userId);
     if (!user) return { error: 'User not found.', status: 404 };
@@ -678,6 +711,18 @@ export class StateStore {
         return { error: 'Display name must be between 2 and 48 characters.', status: 400 };
       }
       user.operatorId = cleanName;
+    }
+
+    if (patch.phoneNumber !== undefined) {
+      if (patch.phoneNumber === null || patch.phoneNumber.trim() === '') {
+        user.phoneNumber = undefined;
+      } else {
+        const parsed = normalizeMobileNumber(patch.phoneNumber);
+        if (!parsed) {
+          return { error: 'Enter a valid 10 to 15 digit mobile number.', status: 400 };
+        }
+        user.phoneNumber = parsed;
+      }
     }
 
     if (patch.avatarUrl !== undefined) {
@@ -725,6 +770,121 @@ export class StateStore {
 
   public findUserById(id: string): StoredUserRecord | null {
     return this.db.users.find((u) => u.id === id) ?? null;
+  }
+
+  private resolveAccountForOtp(params: {
+    phoneNumber: string;
+    username?: string;
+    userTier?: 'Admin' | 'User';
+  }): { user: StoredUserRecord; phoneNumber: string } | { error: string; status: number } {
+    const normalizedPhone = normalizeMobileNumber(params.phoneNumber);
+    if (!normalizedPhone) {
+      return { error: 'Enter a valid 10 to 15 digit mobile number.', status: 400 };
+    }
+    const cleanUser = params.username?.trim().toLowerCase();
+    const candidates = this.db.users.filter((u) => {
+      if (normalizeMobileNumber(u.phoneNumber) !== normalizedPhone) return false;
+      if (params.userTier && u.userTier !== params.userTier) return false;
+      if (cleanUser) {
+        return (
+          u.username.toLowerCase() === cleanUser || u.operatorId.toLowerCase() === cleanUser
+        );
+      }
+      return true;
+    });
+    if (candidates.length === 0) {
+      return {
+        error: 'No account found with that mobile number (check Account Role or User ID).',
+        status: 404,
+      };
+    }
+    if (candidates.length > 1) {
+      return {
+        error: 'Multiple accounts use this mobile number. Please enter your User ID as well.',
+        status: 409,
+      };
+    }
+    return { user: candidates[0], phoneNumber: normalizedPhone };
+  }
+
+  public createPasswordResetOtp(params: {
+    phoneNumber: string;
+    username?: string;
+    userTier?: 'Admin' | 'User';
+  }): { user: StoredUserRecord; phoneNumber: string; maskedPhone: string; otpCode: string } | { error: string; status: number } {
+    const found = this.resolveAccountForOtp(params);
+    if ('error' in found) return found;
+    const { user, phoneNumber } = found;
+
+    const nowMs = Date.now();
+    const prev = this.resetOtps.get(user.id);
+    if (prev && nowMs - prev.requestedAtMs < 20_000) {
+      return { error: 'Please wait a few seconds before requesting another OTP.', status: 429 };
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    this.resetOtps.set(user.id, {
+      userId: user.id,
+      username: user.username,
+      userTier: user.userTier,
+      phoneNumber,
+      otpHash: hashPassword(otpCode),
+      expiresAtMs: nowMs + 10 * 60 * 1000,
+      attempts: 0,
+      requestedAtMs: nowMs,
+    });
+    return {
+      user,
+      phoneNumber,
+      maskedPhone: maskMobileNumber(phoneNumber),
+      otpCode,
+    };
+  }
+
+  public verifyAndResetPassword(params: {
+    phoneNumber: string;
+    otpCode: string;
+    newPassword: string;
+    username?: string;
+    userTier?: 'Admin' | 'User';
+  }): { user: StoredUserRecord } | { error: string; status: number } {
+    if (!params.newPassword || params.newPassword.length < 4) {
+      return { error: 'New password must be at least 4 characters.', status: 400 };
+    }
+    const cleanOtp = params.otpCode.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      return { error: 'Enter the 6-digit OTP code.', status: 400 };
+    }
+    const found = this.resolveAccountForOtp(params);
+    if ('error' in found) return found;
+    const { user } = found;
+
+    const entry = this.resetOtps.get(user.id);
+    if (!entry) {
+      return { error: 'No active OTP found. Request a new OTP first.', status: 400 };
+    }
+    if (Date.now() > entry.expiresAtMs) {
+      this.resetOtps.delete(user.id);
+      return { error: 'OTP expired. Request a new OTP.', status: 401 };
+    }
+    if (entry.attempts >= 5) {
+      this.resetOtps.delete(user.id);
+      return { error: 'Too many invalid OTP attempts. Request a new OTP.', status: 429 };
+    }
+    if (!verifyPassword(cleanOtp, entry.otpHash)) {
+      entry.attempts += 1;
+      return { error: 'Invalid OTP code.', status: 401 };
+    }
+
+    this.resetOtps.delete(user.id);
+    user.passwordHash = hashPassword(params.newPassword);
+    this.addActivity(user.operatorId, 'Reset password via mobile OTP', `${user.userTier} Access`, 'system', {
+      systemId: user.assignedSystemId,
+      houseId: user.assignedHouseId,
+      visibility: 'PRIVATE',
+    });
+    this.persist();
+    return { user };
   }
 
   public isHardwareLive(systemId: string): boolean {

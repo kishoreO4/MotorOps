@@ -14,6 +14,7 @@ import type {
   ValveState,
 } from '../types.js';
 import type { OtaService } from './otaService.js';
+import { isSmsGatewayConfigured, maskMobileNumber, sendPasswordResetOtpSms } from './smsOtpService.js';
 
 interface VcsCliConfig {
   baseUrl?: string;
@@ -51,7 +52,9 @@ export type VcsRemoteCommandKind =
   | 'ALARM_ACTION'
   | 'OTA_CONFIG'
   | 'OTA_UPDATE'
-  | 'REGISTER_USER';
+  | 'REGISTER_USER'
+  | 'REQUEST_PASSWORD_OTP'
+  | 'RESET_PASSWORD_OTP';
 
 export interface VcsRemoteCommandPayload {
   id: string;
@@ -71,6 +74,7 @@ const DEFAULT_VCS_RELAY_SLUG = 'esp-relay';
 const SNAPSHOT_KEY = 'workspace_snapshot';
 const AUTH_DIRECTORY_KEY = 'auth_directory';
 const ACCT_PREFIX = 'acct_';
+const OTP_RES_PREFIX = 'otp_res_';
 const COMMAND_PREFIX = 'cmd_';
 const HW_TEL_PREFIX = 'hw_tel_';
 const HW_CMD_PREFIX = 'hw_cmd_';
@@ -417,7 +421,7 @@ export class VcsCloudSyncService {
         await this.upsertCollectionRecord(records, key, JSON.stringify(userSnap));
       }
 
-      // Publish sanitized account directory (salted PBKDF2/scrypt verifiers only; never plaintext passwords)
+      // Publish sanitized account directory (salted PBKDF2/scrypt verifiers & masked phones only)
       const authAccounts = this.store
         .listUsers()
         .filter((u) => !u.passwordHash.startsWith('vcs-pending$'))
@@ -428,6 +432,8 @@ export class VcsCloudSyncService {
           userTier: u.userTier,
           role: u.role,
           passwordHash: u.passwordHash,
+          phoneMask: u.phoneNumber ? maskMobileNumber(u.phoneNumber) : undefined,
+          hasPhone: Boolean(u.phoneNumber),
           facilityAccess: u.facilityAccess,
           assignedSystemId: u.assignedSystemId,
           assignedHouseId: u.assignedHouseId,
@@ -711,15 +717,91 @@ export class VcsCloudSyncService {
         const username = String(pl.username ?? cmd.ownerUsername ?? '').trim();
         const passwordHash = String(pl.passwordHash ?? '').trim();
         const displayName = typeof pl.displayName === 'string' ? pl.displayName.trim() : undefined;
+        const phoneNumber = typeof pl.phoneNumber === 'string' ? pl.phoneNumber.trim() : undefined;
         const regTier: 'Admin' | 'User' =
           pl.userTier === 'Admin' || cmd.userTier === 'Admin' ? 'Admin' : 'User';
         const res = this.store.registerVcsSyncedUser({
           username,
           displayName,
+          phoneNumber,
           userTier: regTier,
           passwordHash,
         });
         return Boolean(res?.changed);
+      }
+      case 'REQUEST_PASSWORD_OTP': {
+        const requestId = String(pl.requestId ?? cmd.id ?? '').trim();
+        const phoneNumber = String(pl.phoneNumber ?? '').trim();
+        const username = typeof pl.username === 'string' ? pl.username.trim() : undefined;
+        const tierOpt = pl.userTier === 'Admin' || pl.userTier === 'User' ? pl.userTier : undefined;
+        const otpRes = this.store.createPasswordResetOtp({
+          phoneNumber,
+          username,
+          userTier: tierOpt,
+        });
+        let statusPayload: Record<string, unknown>;
+        if ('error' in otpRes) {
+          statusPayload = { ok: false, error: otpRes.error };
+        } else {
+          const smsRes = await sendPasswordResetOtpSms({
+            phoneNumber: otpRes.phoneNumber,
+            otpCode: otpRes.otpCode,
+            username: otpRes.user.username,
+          });
+          statusPayload = {
+            ok: true,
+            maskedPhone: otpRes.maskedPhone,
+            deliveryMode: smsRes.delivered ? 'SMS_SENT' : 'SERVER_LOG_ONLY',
+            smsProvider: smsRes.provider,
+            smsConfigured: isSmsGatewayConfigured(),
+            message: smsRes.delivered
+              ? `6-digit OTP sent via SMS to ${otpRes.maskedPhone}.`
+              : 'No external SMS gateway configured in backend/.env — OTP logged on backend console only.',
+          };
+        }
+        if (requestId) {
+          await fetch(this.dataUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              recordKey: `${OTP_RES_PREFIX}${requestId}`,
+              payloadJson: JSON.stringify(statusPayload),
+            }),
+            signal: AbortSignal.timeout(5000),
+          }).catch(() => null);
+        }
+        return false;
+      }
+      case 'RESET_PASSWORD_OTP': {
+        const requestId = String(pl.requestId ?? cmd.id ?? '').trim();
+        const phoneNumber = String(pl.phoneNumber ?? '').trim();
+        const otpCode = String(pl.otpCode ?? '').trim();
+        const newPassword = String(pl.newPassword ?? '');
+        const username = typeof pl.username === 'string' ? pl.username.trim() : undefined;
+        const tierOpt = pl.userTier === 'Admin' || pl.userTier === 'User' ? pl.userTier : undefined;
+        const resetRes = this.store.verifyAndResetPassword({
+          phoneNumber,
+          otpCode,
+          newPassword,
+          username,
+          userTier: tierOpt,
+        });
+        const statusPayload =
+          'error' in resetRes
+            ? { ok: false, error: resetRes.error }
+            : { ok: true, message: `Password updated for ${resetRes.user.username}.` };
+        if (requestId) {
+          await fetch(this.dataUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              recordKey: `${OTP_RES_PREFIX}${requestId}`,
+              payloadJson: JSON.stringify(statusPayload),
+            }),
+            signal: AbortSignal.timeout(5000),
+          }).catch(() => null);
+        }
+        return !('error' in resetRes);
       }
       case 'FORGET_WIFI': {
         const pairingCode = String(pl.pairingCode ?? '').trim();
@@ -852,6 +934,15 @@ export class VcsCloudSyncService {
           }
         } catch {
           // ignore malformed account record
+        }
+      }
+
+      for (const rec of records) {
+        if (rec.recordKey?.startsWith(OTP_RES_PREFIX)) {
+          const ageMs = rec.createdAt ? Date.now() - Date.parse(rec.createdAt) : 0;
+          if (ageMs > 2 * 60 * 1000) {
+            await this.authFetch(`/api/v1/records/${rec.id}`, { method: 'DELETE' }).catch(() => null);
+          }
         }
       }
 

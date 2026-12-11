@@ -5,6 +5,7 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { signJwt, verifyJwt } from './services/authService.js';
+import { isSmsGatewayConfigured, sendPasswordResetOtpSms } from './services/smsOtpService.js';
 import {
   isSupabaseConfigured,
   syncAlarmToSupabase,
@@ -336,6 +337,7 @@ export function createMotorOpsServer(
     const body = req.body as {
       username?: string;
       displayName?: string;
+      phoneNumber?: string;
       password?: string;
       userTier?: 'Admin' | 'User';
       assignedSystemId?: string;
@@ -348,6 +350,7 @@ export function createMotorOpsServer(
     const result = store.registerUser({
       username: body.username,
       displayName: body.displayName,
+      phoneNumber: body.phoneNumber,
       password: body.password,
       userTier: body.userTier,
       assignedSystemId: body.assignedSystemId,
@@ -434,10 +437,16 @@ export function createMotorOpsServer(
   });
 
   app.put('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res) => {
-    const body = req.body as { displayName?: string; username?: string; avatarUrl?: string | null };
+    const body = req.body as {
+      displayName?: string;
+      username?: string;
+      phoneNumber?: string | null;
+      avatarUrl?: string | null;
+    };
     const result = store.updateUserProfile(req.authUser!.id!, {
       displayName: body.displayName,
       username: body.username,
+      phoneNumber: body.phoneNumber,
       avatarUrl: body.avatarUrl,
     });
     if ('error' in result) {
@@ -446,6 +455,75 @@ export function createMotorOpsServer(
     }
     broadcastState();
     res.json({ user: store.toPublicAuthUser(result.user) });
+  });
+
+  app.post('/api/auth/forgot-password/request-otp', async (req, res) => {
+    const body = req.body as {
+      phoneNumber?: string;
+      username?: string;
+      userTier?: 'Admin' | 'User';
+    };
+    if (!body.phoneNumber) {
+      res.status(400).json({ error: 'Mobile number is required.' });
+      return;
+    }
+    const tier = body.userTier === 'Admin' || body.userTier === 'User' ? body.userTier : undefined;
+    const otpRes = store.createPasswordResetOtp({
+      phoneNumber: body.phoneNumber,
+      username: body.username,
+      userTier: tier,
+    });
+    if ('error' in otpRes) {
+      res.status(otpRes.status).json({ error: otpRes.error });
+      return;
+    }
+    const smsRes = await sendPasswordResetOtpSms({
+      phoneNumber: otpRes.phoneNumber,
+      otpCode: otpRes.otpCode,
+      username: otpRes.user.username,
+    });
+    const remoteIp = req.socket.remoteAddress ?? '';
+    const isLoopback =
+      remoteIp === '127.0.0.1' || remoteIp === '::1' || remoteIp === '::ffff:127.0.0.1';
+    const showDevOtp = isLoopback && !isSmsGatewayConfigured();
+    res.json({
+      ok: true,
+      maskedPhone: otpRes.maskedPhone,
+      deliveryMode: smsRes.delivered ? 'SMS_SENT' : 'SERVER_LOG_ONLY',
+      smsProvider: smsRes.provider,
+      message: smsRes.delivered
+        ? `6-digit OTP sent via SMS to ${otpRes.maskedPhone}.`
+        : 'No SMS gateway configured in backend/.env — OTP logged on backend console.',
+      ...(showDevOtp ? { devOtp: otpRes.otpCode } : {}),
+    });
+  });
+
+  app.post('/api/auth/forgot-password/reset', (req, res) => {
+    const body = req.body as {
+      phoneNumber?: string;
+      otpCode?: string;
+      newPassword?: string;
+      username?: string;
+      userTier?: 'Admin' | 'User';
+    };
+    if (!body.phoneNumber || !body.otpCode || !body.newPassword) {
+      res.status(400).json({ error: 'Mobile number, OTP code, and new password are required.' });
+      return;
+    }
+    const tier = body.userTier === 'Admin' || body.userTier === 'User' ? body.userTier : undefined;
+    const resetRes = store.verifyAndResetPassword({
+      phoneNumber: body.phoneNumber,
+      otpCode: body.otpCode,
+      newPassword: body.newPassword,
+      username: body.username,
+      userTier: tier,
+    });
+    if ('error' in resetRes) {
+      res.status(resetRes.status).json({ error: resetRes.error });
+      return;
+    }
+    broadcastState();
+    res.json({ ok: true, user: store.toPublicAuthUser(resetRes.user) });
   });
 
   app.get('/api/blocks/directory', requireAuth, (req: AuthenticatedRequest, res) => {

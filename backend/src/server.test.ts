@@ -2454,4 +2454,78 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       await new Promise<void>((resolve, reject) => mockVcs.close((e) => (e ? reject(e) : resolve())));
     }
   });
+
+  it('stores mobile numbers privately and completes 6-digit OTP password reset cleanly', async () => {
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'otp_resident',
+        displayName: 'OTP Resident',
+        phoneNumber: '9876543210',
+        password: 'oldpass123',
+        userTier: 'User',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const regBody = (await regRes.json()) as { user: { phoneNumber?: string } };
+    assert.equal(regBody.user.phoneNumber, '+919876543210');
+
+    // Request OTP over loopback (no external SMS gateway set in test env)
+    const reqOtpRes = await fetch(`${baseUrl}/api/auth/forgot-password/request-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phoneNumber: '9876543210', userTier: 'User' }),
+    });
+    assert.equal(reqOtpRes.status, 200);
+    const reqOtpBody = (await reqOtpRes.json()) as {
+      ok: boolean;
+      maskedPhone: string;
+      devOtp?: string;
+    };
+    assert.equal(reqOtpBody.ok, true);
+    assert.ok(reqOtpBody.maskedPhone.endsWith('3210'));
+    assert.ok(reqOtpBody.devOtp && /^\d{6}$/.test(reqOtpBody.devOtp));
+
+    // Reject wrong OTP
+    const badReset = await fetch(`${baseUrl}/api/auth/forgot-password/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phoneNumber: '+919876543210',
+        otpCode: '000000',
+        newPassword: 'newpass456',
+        userTier: 'User',
+      }),
+    });
+    assert.equal(badReset.status, 401);
+
+    // Accept valid OTP and update password
+    const goodReset = await fetch(`${baseUrl}/api/auth/forgot-password/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phoneNumber: '9876543210',
+        otpCode: reqOtpBody.devOtp,
+        newPassword: 'newpass456',
+        userTier: 'User',
+      }),
+    });
+    assert.equal(goodReset.status, 200);
+
+    // Old password rejected, new password works
+    const oldLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'otp_resident', password: 'oldpass123', userTier: 'User' }),
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'otp_resident', password: 'newpass456', userTier: 'User' }),
+    });
+    assert.equal(newLogin.status, 200);
+  });
 });

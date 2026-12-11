@@ -29,6 +29,7 @@ export interface AuthUser {
   facilityAccess: string;
   assignedSystemId?: string;
   assignedHouseId?: string;
+  phoneNumber?: string;
   avatarUrl?: string;
 }
 
@@ -42,6 +43,7 @@ export interface StoredUserRecord {
   facilityAccess: string;
   assignedSystemId?: string;
   assignedHouseId?: string;
+  phoneNumber?: string;
   avatarUrl?: string;
   createdAt: string;
   lastLoginAt?: string;

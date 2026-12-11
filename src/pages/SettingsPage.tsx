@@ -67,6 +67,9 @@ export const SettingsPage: React.FC = () => {
   const [profileName, setProfileName] = useState(
     () => currentUser?.operatorId ?? currentUser?.username ?? ''
   );
+  const [profilePhone, setProfilePhone] = useState(
+    () => currentUser?.phoneNumber ?? ''
+  );
   const [profileAvatar, setProfileAvatar] = useState<string | null>(
     () => currentUser?.avatarUrl ?? null
   );
@@ -111,9 +114,11 @@ export const SettingsPage: React.FC = () => {
     try {
       const updated = await updateUserProfile({
         displayName: profileName,
+        phoneNumber: profilePhone,
         avatarUrl: profileAvatar ?? '',
       });
       setProfileName(updated.operatorId || updated.username);
+      setProfilePhone(updated.phoneNumber ?? '');
       setProfileAvatar(updated.avatarUrl ?? null);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Could not update profile.');
@@ -250,6 +255,19 @@ export const SettingsPage: React.FC = () => {
                   />
                 </div>
                 <div>
+                  <label htmlFor="profile-phone-number" className="block text-xs font-medium text-[#26343A]">
+                    Mobile Number <span className="font-normal text-[#74817B]">(OTP password recovery)</span>
+                  </label>
+                  <input
+                    id="profile-phone-number"
+                    type="tel"
+                    value={profilePhone}
+                    onChange={(e) => setProfilePhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-[#26343A]">
                     Account Access &amp; Assignment
                   </label>

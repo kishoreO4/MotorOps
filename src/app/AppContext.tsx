@@ -168,9 +168,52 @@ interface CachedAuthAccount {
   userTier: 'Admin' | 'User';
   role: AuthUser['role'];
   passwordHash: string;
+  phoneMask?: string;
+  hasPhone?: boolean;
   facilityAccess?: string;
   assignedSystemId?: string;
   assignedHouseId?: string;
+}
+
+function normalizeClientPhone(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const hasPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/\D/g, '');
+  if (!hasPlus && digits.length === 10) return `+91${digits}`;
+  if (!hasPlus && digits.length === 11 && digits.startsWith('0')) return `+91${digits.slice(1)}`;
+  if (digits.length >= 10 && digits.length <= 15) return `+${digits}`;
+  return null;
+}
+
+function maskClientPhone(normalized: string): string {
+  const digits = normalized.replace(/\D/g, '');
+  if (digits.length < 4) return '••••';
+  return `••••••${digits.slice(-4)}`;
+}
+
+async function pollVcsOtpResponse(
+  vcsUrl: string,
+  requestId: string
+): Promise<Record<string, unknown> | null> {
+  const key = `otp_res_${requestId}`;
+  for (let attempt = 0; attempt < 9; attempt++) {
+    await new Promise((resolve) => window.setTimeout(resolve, 900));
+    try {
+      const res = await fetch(vcsUrl, { headers: { Accept: 'application/json' } });
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        data?: Array<{ recordKey?: string | null; payloadJson?: string }>;
+      };
+      const match = (json.data ?? []).find((r) => r.recordKey === key);
+      if (match?.payloadJson) {
+        return JSON.parse(match.payloadJson) as Record<string, unknown>;
+      }
+    } catch {
+      // keep polling until timeout
+    }
+  }
+  return null;
 }
 
 const OFFLINE_ACCOUNTS_V2_KEY = 'motorops_offline_accounts_v2';
@@ -355,7 +398,18 @@ export type VcsRemoteCommandKind =
   | 'ALARM_ACTION'
   | 'OTA_CONFIG'
   | 'OTA_UPDATE'
-  | 'REGISTER_USER';
+  | 'REGISTER_USER'
+  | 'REQUEST_PASSWORD_OTP'
+  | 'RESET_PASSWORD_OTP';
+
+export interface PasswordOtpRequestResult {
+  ok: boolean;
+  maskedPhone: string;
+  deliveryMode: 'SMS_SENT' | 'SERVER_LOG_ONLY';
+  smsProvider: string;
+  message: string;
+  devOtp?: string;
+}
 
 interface AppContextValue {
   currentUser: AuthUser | null;
@@ -365,9 +419,27 @@ interface AppContextValue {
     username: string,
     password: string,
     userTier: 'Admin' | 'User',
-    displayName?: string
+    displayName?: string,
+    phoneNumber?: string
   ) => Promise<void>;
-  updateUserProfile: (patch: { displayName?: string; username?: string; avatarUrl?: string | null }) => Promise<AuthUser>;
+  requestPasswordResetOtp: (params: {
+    phoneNumber: string;
+    username?: string;
+    userTier?: 'Admin' | 'User';
+  }) => Promise<PasswordOtpRequestResult>;
+  resetPasswordWithOtp: (params: {
+    phoneNumber: string;
+    otpCode: string;
+    newPassword: string;
+    username?: string;
+    userTier?: 'Admin' | 'User';
+  }) => Promise<void>;
+  updateUserProfile: (patch: {
+    displayName?: string;
+    username?: string;
+    phoneNumber?: string | null;
+    avatarUrl?: string | null;
+  }) => Promise<AuthUser>;
   logout: () => void;
 
   backendStatus: BackendConnectionStatus;
@@ -1281,7 +1353,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       username: string,
       password: string,
       tier: 'Admin' | 'User',
-      displayName?: string
+      displayName?: string,
+      phoneNumber?: string
     ) => {
       const clean = username.trim();
       const cleanDisplay = displayName?.trim() || clean;
@@ -1291,6 +1364,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (password.length < 4) {
         throw new Error('Password must be at least 4 characters.');
       }
+      const cleanPhoneRaw = phoneNumber?.trim() ?? '';
+      let normalizedPhone: string | undefined;
+      if (cleanPhoneRaw.length > 0) {
+        const parsed = normalizeClientPhone(cleanPhoneRaw);
+        if (!parsed) {
+          throw new Error('Enter a valid 10 to 15 digit mobile number.');
+        }
+        normalizedPhone = parsed;
+      }
 
       try {
         const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/register', {
@@ -1298,6 +1380,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           body: JSON.stringify({
             username: clean,
             displayName: cleanDisplay,
+            phoneNumber: normalizedPhone,
             password,
             userTier: tier,
           }),
@@ -1316,6 +1399,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           userTier: tier,
           role: normalized.role,
           passwordHash: passHash,
+          phoneMask: normalizedPhone ? maskClientPhone(normalizedPhone) : undefined,
+          hasPhone: Boolean(normalizedPhone),
           facilityAccess: normalized.facilityAccess,
         });
         setCurrentUser(normalized);
@@ -1356,6 +1441,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           userTier: tier,
           role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
           passwordHash: passHash,
+          phoneMask: normalizedPhone ? maskClientPhone(normalizedPhone) : undefined,
+          hasPhone: Boolean(normalizedPhone),
           facilityAccess: 'MotorOps Cloud Workspace',
         };
         saveLocalCachedAccount(newAcct);
@@ -1375,6 +1462,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             payload: {
               username: clean,
               displayName: cleanDisplay,
+              phoneNumber: normalizedPhone,
               userTier: tier,
               passwordHash: passHash,
             },
@@ -1398,6 +1486,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           operatorId: cleanDisplay,
           role: newAcct.role,
           userTier: tier,
+          phoneNumber: normalizedPhone,
           facilityAccess: 'MotorOps Cloud Workspace',
         };
         setBackendStatus('offline');
@@ -1418,11 +1507,161 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast({
           title: `Account Created (${cloudUser.operatorId})`,
           description: cloudSaved
-            ? `${tier} account & password saved to VCS Cloud.`
+            ? `${tier} account, mobile & password saved to VCS Cloud.`
             : `${tier} account saved locally in this browser.`,
           variant: cloudSaved ? 'success' : 'warning',
         });
       }
+    },
+    [pushToast, vcsDataUrl]
+  );
+
+  const requestPasswordResetOtp = useCallback(
+    async (params: {
+      phoneNumber: string;
+      username?: string;
+      userTier?: 'Admin' | 'User';
+    }): Promise<PasswordOtpRequestResult> => {
+      const normalized = normalizeClientPhone(params.phoneNumber);
+      if (!normalized) {
+        throw new Error('Enter a valid 10 to 15 digit mobile number.');
+      }
+      try {
+        return await apiRequest<PasswordOtpRequestResult>('/api/auth/forgot-password/request-otp', {
+          method: 'POST',
+          body: JSON.stringify({
+            phoneNumber: normalized,
+            username: params.username?.trim() || undefined,
+            userTier: params.userTier,
+          }),
+        });
+      } catch (err) {
+        if (err instanceof ApiError && [400, 401, 403, 404, 409, 429].includes(err.status)) {
+          // 404 on /api/auth/forgot-password/request-otp can come from static VCS host; only stop on JSON API errors
+          if (err.status !== 404 || !err.message.startsWith('API 404')) {
+            throw err;
+          }
+        }
+        const requestId = `otp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const cmdRes = await fetch(vcsDataUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            recordKey: cmdId,
+            payloadJson: JSON.stringify({
+              id: cmdId,
+              kind: 'REQUEST_PASSWORD_OTP' as VcsRemoteCommandKind,
+              payload: {
+                requestId,
+                phoneNumber: normalized,
+                username: params.username?.trim() || undefined,
+                userTier: params.userTier,
+              },
+              userTier: params.userTier ?? 'User',
+              createdAt: new Date().toISOString(),
+            }),
+          }),
+        });
+        if (!cmdRes.ok) {
+          throw new Error('Unable to reach server or VCS Cloud for OTP request.');
+        }
+        const ack = await pollVcsOtpResponse(vcsDataUrl, requestId);
+        if (!ack) {
+          throw new Error(
+            'Backend bridge did not respond in time. Ensure the MotorOps backend is running.'
+          );
+        }
+        if (ack.ok !== true) {
+          throw new Error(String(ack.error ?? 'Could not request OTP.'));
+        }
+        return {
+          ok: true,
+          maskedPhone: String(ack.maskedPhone ?? maskClientPhone(normalized)),
+          deliveryMode:
+            ack.deliveryMode === 'SMS_SENT' ? 'SMS_SENT' : 'SERVER_LOG_ONLY',
+          smsProvider: String(ack.smsProvider ?? 'NONE'),
+          message: String(ack.message ?? 'OTP generated.'),
+        };
+      }
+    },
+    [vcsDataUrl]
+  );
+
+  const resetPasswordWithOtp = useCallback(
+    async (params: {
+      phoneNumber: string;
+      otpCode: string;
+      newPassword: string;
+      username?: string;
+      userTier?: 'Admin' | 'User';
+    }): Promise<void> => {
+      const normalized = normalizeClientPhone(params.phoneNumber);
+      if (!normalized) {
+        throw new Error('Enter a valid 10 to 15 digit mobile number.');
+      }
+      if (!/^\d{6}$/.test(params.otpCode.trim())) {
+        throw new Error('Enter the 6-digit OTP code.');
+      }
+      if (params.newPassword.length < 4) {
+        throw new Error('New password must be at least 4 characters.');
+      }
+      try {
+        await apiRequest<{ ok: boolean }>('/api/auth/forgot-password/reset', {
+          method: 'POST',
+          body: JSON.stringify({
+            phoneNumber: normalized,
+            otpCode: params.otpCode.trim(),
+            newPassword: params.newPassword,
+            username: params.username?.trim() || undefined,
+            userTier: params.userTier,
+          }),
+        });
+      } catch (err) {
+        if (err instanceof ApiError && [400, 401, 403, 404, 409, 429].includes(err.status)) {
+          if (err.status !== 404 || !err.message.startsWith('API 404')) {
+            throw err;
+          }
+        }
+        const requestId = `rst_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const cmdRes = await fetch(vcsDataUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            recordKey: cmdId,
+            payloadJson: JSON.stringify({
+              id: cmdId,
+              kind: 'RESET_PASSWORD_OTP' as VcsRemoteCommandKind,
+              payload: {
+                requestId,
+                phoneNumber: normalized,
+                otpCode: params.otpCode.trim(),
+                newPassword: params.newPassword,
+                username: params.username?.trim() || undefined,
+                userTier: params.userTier,
+              },
+              userTier: params.userTier ?? 'User',
+              createdAt: new Date().toISOString(),
+            }),
+          }),
+        });
+        if (!cmdRes.ok) {
+          throw new Error('Unable to reach server or VCS Cloud to reset password.');
+        }
+        const ack = await pollVcsOtpResponse(vcsDataUrl, requestId);
+        if (!ack) {
+          throw new Error('Backend bridge did not confirm the password reset in time.');
+        }
+        if (ack.ok !== true) {
+          throw new Error(String(ack.error ?? 'OTP verification failed.'));
+        }
+      }
+      pushToast({
+        title: 'Password Reset Complete',
+        description: 'Sign in using your User ID and new password.',
+        variant: 'success',
+      });
     },
     [pushToast, vcsDataUrl]
   );
@@ -2146,7 +2385,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateUserProfile = useCallback(
-    async (patch: { displayName?: string; username?: string; avatarUrl?: string | null }): Promise<AuthUser> => {
+    async (patch: {
+      displayName?: string;
+      username?: string;
+      phoneNumber?: string | null;
+      avatarUrl?: string | null;
+    }): Promise<AuthUser> => {
       let updated: AuthUser;
       const requestedDisplay = patch.displayName ?? patch.username;
       if (backendStatus === 'connected') {
@@ -2154,6 +2398,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: 'PUT',
           body: JSON.stringify({
             displayName: requestedDisplay,
+            phoneNumber: patch.phoneNumber,
             avatarUrl: patch.avatarUrl,
           }),
         });
@@ -2162,6 +2407,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const cleanName = typeof requestedDisplay === 'string' ? requestedDisplay.trim() : undefined;
         if (cleanName !== undefined && (cleanName.length < 2 || cleanName.length > 48)) {
           throw new Error('Display name must be between 2 and 48 characters.');
+        }
+        const normalizedPhone =
+          patch.phoneNumber === undefined
+            ? undefined
+            : patch.phoneNumber === null || patch.phoneNumber.trim() === ''
+              ? null
+              : normalizeClientPhone(patch.phoneNumber);
+        if (normalizedPhone === null && patch.phoneNumber && patch.phoneNumber.trim() !== '') {
+          throw new Error('Enter a valid 10 to 15 digit mobile number.');
         }
         updated = {
           ...(currentUser ?? {
@@ -2172,6 +2426,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             facilityAccess: 'MotorOps Workspace',
           }),
           ...(cleanName ? { operatorId: cleanName } : {}),
+          ...(patch.phoneNumber !== undefined
+            ? { phoneNumber: normalizedPhone || undefined }
+            : {}),
           ...(patch.avatarUrl !== undefined
             ? { avatarUrl: patch.avatarUrl || undefined }
             : {}),
@@ -3802,6 +4059,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     userTier,
     signInWithCredentials,
     registerAccount,
+    requestPasswordResetOtp,
+    resetPasswordWithOtp,
     updateUserProfile,
     logout,
     backendStatus,

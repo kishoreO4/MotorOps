@@ -44,6 +44,7 @@ export interface AuthUser {
   facilityAccess: string;
   assignedSystemId?: string;
   assignedHouseId?: string;
+  phoneNumber?: string;
   avatarUrl?: string;
 }
 
