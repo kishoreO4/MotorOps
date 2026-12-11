@@ -1,20 +1,20 @@
 import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  Check,
   CloudDownload,
+  Copy,
   Cpu,
+  Database,
   Eye,
   EyeOff,
   Globe,
   Lock,
-  Plus,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
-  Trash2,
+  Save,
   Unlock,
   WifiOff,
-  Wrench,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { getApiBaseUrl, setApiBaseUrlOverride } from '../services/apiClient';
@@ -22,128 +22,313 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
-import { EspPlcIoAssignmentPanel } from '../components/workspace/EspPlcIoAssignmentPanel';
+import { AdminDatabasePanel } from '../components/workspace/AdminDatabasePanel';
 import { OtaFirmwarePanel } from '../components/workspace/OtaFirmwarePanel';
 import type { DiscoveredEspDevice, ModEspModuleSettings } from '../types/domain';
 
-type ModTab = 'esp' | 'pins' | 'ota' | 'integrations';
+type ModTab = 'esp' | 'database' | 'ota' | 'server';
 
 function formatDeviceTimestamp(iso?: string): string {
   if (!iso) return 'Not reported yet';
   const parsed = Date.parse(iso);
-  if (Number.isNaN(parsed)) return iso;
-  return new Date(parsed).toLocaleString();
+  return Number.isNaN(parsed) ? iso : new Date(parsed).toLocaleString();
 }
 
-const EspAdminDetailsGrid: React.FC<{
-  serialId?: string;
-  pairingCode?: string;
-  macAddress?: string;
-  firmwareVersion?: string;
-  boardType?: string;
-  ipAddress?: string;
-  device?: DiscoveredEspDevice;
-  eepromVersion?: number;
-}> = ({
-  serialId,
-  pairingCode,
-  macAddress,
-  firmwareVersion,
-  boardType,
-  ipAddress,
-  device,
-  eepromVersion,
-}) => {
-  const rawMac = (macAddress || device?.macAddress || '').trim();
-  const hasRealMac = Boolean(rawMac) && !/^0{2}([:-]0{2}){5}$/i.test(rawMac);
-  const effectiveVer = firmwareVersion || device?.firmwareVersion || 'Unknown';
-  const effectiveSerial = serialId || device?.deviceId || pairingCode || '—';
-  const effectivePairing = pairingCode || device?.pairingCode || '—';
-  const chipMatch = effectivePairing.match(/-([0-9A-F]{4})$/i);
-  const effectiveMac = hasRealMac
-    ? rawMac.toUpperCase()
-    : chipMatch
-      ? `Pending LAN /info read (Chip ID: ${chipMatch[1].toUpperCase()})`
-      : 'Pending LAN /info read';
-  const effectiveIp = ipAddress || device?.ipAddress || '—';
+function formatMacReadOnly(macAddress?: string, pairingCode?: string): string {
+  const raw = (macAddress || '').trim();
+  const hasReal = Boolean(raw) && !/^0{2}([:-]0{2}){5}$/i.test(raw);
+  if (hasReal) return raw.toUpperCase();
+  const chipMatch = (pairingCode || '').match(/-([0-9A-F]{4})$/i);
+  return chipMatch
+    ? `Pending LAN /info read (Chip ID: ${chipMatch[1].toUpperCase()})`
+    : 'Pending LAN /info read';
+}
 
-  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
-    { label: 'MAC Address', value: effectiveMac, mono: true },
-    { label: 'Serial / Device ID', value: effectiveSerial, mono: true },
-    { label: 'Pairing Code', value: effectivePairing, mono: true },
-    {
-      label: 'Firmware Version',
-      value: effectiveVer.startsWith('v') ? effectiveVer : `v${effectiveVer}`,
-      mono: true,
-    },
-    {
-      label: 'Board & Host',
-      value: [boardType || device?.boardType || 'ESP32', device?.mdnsHost].filter(Boolean).join(' · '),
-      mono: true,
-    },
-    {
-      label: 'IP & Mode',
-      value: [effectiveIp, device?.connectionMode ? `${device.connectionMode} Mode` : undefined]
-        .filter(Boolean)
-        .join(' · '),
-      mono: true,
-    },
-    {
-      label: 'Wi-Fi / AP SSID',
-      value:
-        [device?.wifiSsid ? `Router: ${device.wifiSsid}` : undefined, device?.apSsid ? `AP: ${device.apSsid}` : undefined]
-          .filter(Boolean)
-          .join(' · ') || '—',
-    },
-    {
-      label: 'Signal & GPIO',
-      value: [
-        typeof device?.rssiDbm === 'number' ? `${device.rssiDbm} dBm` : 'RSSI n/a',
-        device?.supportsGpioIo ? `GPIO v${device.gpioProtocolVersion ?? 1}` : 'Fixed Pin Profile',
-      ].join(' · '),
-      mono: true,
-    },
-    {
-      label: 'OTA & Update Channel',
-      value: [
-        device?.otaStatus || 'IDLE',
-        typeof device?.otaAutoEnabled === 'boolean'
-          ? device.otaAutoEnabled
-            ? 'Auto-OTA ON'
-            : 'Auto-OTA OFF'
-          : undefined,
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    },
-    {
-      label: 'Remote & EEPROM Sync',
-      value: [
-        device?.remoteControllable ? 'Remote Ready' : 'Standby',
-        eepromVersion ? `EEPROM v${eepromVersion}` : undefined,
-        device?.lastTelemetryAt || device?.lastSeenAt
-          ? `Last: ${formatDeviceTimestamp(device.lastTelemetryAt ?? device.lastSeenAt)}`
-          : undefined,
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    },
-  ];
+interface EditableEspCardProps {
+  device: DiscoveredEspDevice;
+  moduleSettings?: ModEspModuleSettings;
+  blocks: Array<{ systemId: string; blockCode: string; label: string }>;
+  eepromVersion?: number;
+  busyKey: string | null;
+  onSave: (
+    pairingCode: string,
+    patch: {
+      deviceName: string;
+      deviceId: string;
+      firmwareVersion: string;
+      boardType: string;
+      mdnsHost: string;
+      ipAddress: string;
+      connectionMode: 'STA' | 'AP';
+      wifiSsid: string;
+      apSsid: string;
+      pairedSystemId: string | null;
+      enabled: boolean;
+    }
+  ) => Promise<void>;
+  onCommand: (pairingCode: string, action: 'REBOOT' | 'SYNC_CONFIG' | 'FORGET_WIFI', ip?: string) => Promise<void>;
+  onOpenOta: () => void;
+}
+
+const EditableEspHardwareCard: React.FC<EditableEspCardProps> = ({
+  device,
+  moduleSettings,
+  blocks,
+  eepromVersion,
+  busyKey,
+  onSave,
+  onCommand,
+  onOpenOta,
+}) => {
+  const [deviceName, setDeviceName] = useState(device.deviceName || moduleSettings?.name || device.deviceId);
+  const [deviceId, setDeviceId] = useState(device.deviceId);
+  const [firmwareVersion, setFirmwareVersion] = useState((device.firmwareVersion || '1.0.0').replace(/^v/i, ''));
+  const [boardType, setBoardType] = useState(device.boardType || moduleSettings?.boardType || 'ESP32');
+  const [mdnsHost, setMdnsHost] = useState(device.mdnsHost || '');
+  const [ipAddress, setIpAddress] = useState(device.ipAddress || moduleSettings?.ipAddress || '');
+  const [connectionMode, setConnectionMode] = useState<'STA' | 'AP'>(device.connectionMode === 'AP' ? 'AP' : 'STA');
+  const [wifiSsid, setWifiSsid] = useState(device.wifiSsid || '');
+  const [apSsid, setApSsid] = useState(device.apSsid || '');
+  const [pairedSystemId, setPairedSystemId] = useState(device.pairedSystemId || moduleSettings?.systemId || '');
+  const [enabled, setEnabled] = useState(moduleSettings?.enabled ?? true);
+  const [copiedMac, setCopiedMac] = useState(false);
+
+  const macLabel = formatMacReadOnly(device.macAddress ?? moduleSettings?.macAddress, device.pairingCode);
+
+  const handleCopyMac = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(macLabel);
+      setCopiedMac(true);
+      window.setTimeout(() => setCopiedMac(false), 1600);
+    }
+  };
 
   return (
-    <dl className="mt-2.5 grid grid-cols-1 gap-x-4 gap-y-1.5 rounded-md border border-[#E5EDE2] bg-white px-3 py-2.5 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
-      {rows.map((row) => (
-        <div key={row.label} className="flex items-baseline justify-between gap-2 border-b border-[#F2F6F0] pb-1 last:border-b-0 sm:border-b-0 sm:pb-0">
-          <dt className="shrink-0 font-medium text-[#74817B]">{row.label}</dt>
-          <dd
-            title={row.value}
-            className={`truncate text-right text-[#1E2B30] ${row.mono ? 'font-mono' : ''}`}
-          >
-            {row.value}
-          </dd>
+    <div
+      className={`rounded-lg border p-4 space-y-3 ${
+        enabled ? 'border-[#C8DFBD] bg-[#FAFBF9]' : 'border-[#F3C4C1] bg-[#FDECEA]/45'
+      }`}
+    >
+      {/* Header Row: Pairing Code + MAC (Read-Only) + Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3ECE0] pb-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded border border-[#DCE3DD] bg-white px-2 py-0.5 font-mono text-xs font-bold text-[#1E2B30]">
+            {device.pairingCode}
+          </span>
+          <span className="text-xs font-bold text-[#1E2B30]">
+            {device.deviceName || device.deviceId}
+          </span>
+          <Badge tone={device.remoteControllable ? 'green' : 'neutral'} dot>
+            {device.remoteControllable ? 'Online / Remote Ready' : 'Standby'}
+          </Badge>
+          <Badge tone={enabled ? 'green' : 'red'}>{enabled ? 'Enabled' : 'Held / Disabled'}</Badge>
         </div>
-      ))}
-    </dl>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busyKey === `cmd:${device.pairingCode}:REBOOT`}
+            onClick={() => void onCommand(device.pairingCode, 'REBOOT', ipAddress || undefined)}
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-[#3C7B1F]" />
+            Reboot ESP
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busyKey === `cmd:${device.pairingCode}:FORGET_WIFI`}
+            onClick={() => void onCommand(device.pairingCode, 'FORGET_WIFI', ipAddress || undefined)}
+            className="text-[#C82820]"
+          >
+            <WifiOff className="h-3.5 w-3.5" />
+            Forget Wi-Fi
+          </Button>
+          <Button size="sm" variant="secondary" onClick={onOpenOta}>
+            <CloudDownload className="h-3.5 w-3.5 text-[#3C7B1F]" />
+            OTA
+          </Button>
+        </div>
+      </div>
+
+      {/* Read-Only Hardware Identity & Telemetry Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#DCE5DA] bg-white px-3 py-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-[#55625C]">MAC Address (Fixed Hardware ID):</span>
+          <span className="font-mono font-bold text-[#1E2B30]">{macLabel}</span>
+          <button
+            type="button"
+            onClick={handleCopyMac}
+            title="Copy MAC address"
+            className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#DCE3DD] bg-[#FAFBF9] px-1.5 py-0.5 text-[10px] font-medium text-[#55625C] hover:text-[#1E2B30]"
+          >
+            {copiedMac ? <Check className="h-3 w-3 text-[#4E9B2A]" /> : <Copy className="h-3 w-3" />}
+            {copiedMac ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[10.5px] text-[#66756F]">
+          <span>RSSI: {typeof device.rssiDbm === 'number' ? `${device.rssiDbm} dBm` : 'n/a'}</span>
+          <span>OTA: {device.otaStatus || 'IDLE'}</span>
+          {eepromVersion ? <span>EEPROM v{eepromVersion}</span> : null}
+          <span>Last: {formatDeviceTimestamp(device.lastTelemetryAt ?? device.lastSeenAt)}</span>
+        </div>
+      </div>
+
+      {/* All Editable Hardware Info Fields */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void onSave(device.pairingCode, {
+            deviceName,
+            deviceId,
+            firmwareVersion,
+            boardType,
+            mdnsHost,
+            ipAddress,
+            connectionMode,
+            wifiSsid,
+            apSsid,
+            pairedSystemId: pairedSystemId || null,
+            enabled,
+          });
+        }}
+        className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Controller Name</label>
+          <input
+            type="text"
+            value={deviceName}
+            onChange={(e) => setDeviceName(e.target.value)}
+            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Serial / Device ID</label>
+          <input
+            type="text"
+            value={deviceId}
+            onChange={(e) => setDeviceId(e.target.value)}
+            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Firmware Version</label>
+          <input
+            type="text"
+            value={firmwareVersion}
+            onChange={(e) => setFirmwareVersion(e.target.value)}
+            placeholder="e.g. 1.1.7"
+            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Board Type</label>
+          <Select
+            value={boardType}
+            onChange={(e) => setBoardType(e.target.value)}
+            className="mt-1 h-8 text-xs"
+          >
+            <option value="ESP32">ESP32</option>
+            <option value="ESP8266">ESP8266</option>
+            <option value="RP2040-W">RP2040-W</option>
+            <option value="Arduino UNO">Arduino UNO</option>
+            <option value="Arduino Mega">Arduino Mega</option>
+            <option value="Arduino Nano">Arduino Nano</option>
+          </Select>
+        </div>
+
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">mDNS Hostname</label>
+          <input
+            type="text"
+            value={mdnsHost}
+            onChange={(e) => setMdnsHost(e.target.value)}
+            placeholder="e.g. kvip-varman.local"
+            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">IP Address</label>
+          <input
+            type="text"
+            value={ipAddress}
+            onChange={(e) => setIpAddress(e.target.value)}
+            placeholder="192.168.0.x or 192.168.4.1"
+            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Network Mode</label>
+          <Select
+            value={connectionMode}
+            onChange={(e) => setConnectionMode(e.target.value === 'AP' ? 'AP' : 'STA')}
+            className="mt-1 h-8 text-xs"
+          >
+            <option value="STA">STA (Router Wi-Fi)</option>
+            <option value="AP">AP (Hotspot)</option>
+          </Select>
+        </div>
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Assigned Block</label>
+          <Select
+            value={pairedSystemId}
+            onChange={(e) => setPairedSystemId(e.target.value)}
+            className="mt-1 h-8 text-xs"
+          >
+            <option value="">Unlinked</option>
+            {blocks.map((b) => (
+              <option key={b.systemId} value={b.systemId}>
+                {b.blockCode} · {b.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">Router Wi-Fi SSID</label>
+          <input
+            type="text"
+            value={wifiSsid}
+            onChange={(e) => setWifiSsid(e.target.value)}
+            placeholder="Connected Wi-Fi SSID"
+            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-[10.5px] font-semibold text-[#55625C]">ESP Hotspot AP SSID</label>
+          <input
+            type="text"
+            value={apSsid}
+            onChange={(e) => setApSsid(e.target.value)}
+            placeholder="KVIP-VARMAN-XXXX"
+            className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs text-[#1E2B30] focus:border-[#4E9B2A] focus:outline-none"
+          />
+        </div>
+        <div className="flex items-end sm:col-span-2">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-[#D4E2CE] bg-white px-3 text-xs text-[#1E2B30]">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+                className="accent-[#4E9B2A]"
+              />
+              Controller Enabled
+            </label>
+            <Button
+              type="submit"
+              size="sm"
+              variant="primary"
+              disabled={busyKey === `save:${device.pairingCode}`}
+            >
+              <Save className="h-3.5 w-3.5" />
+              {busyKey === `save:${device.pairingCode}` ? 'Saving…' : 'Save ESP Changes'}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </div>
   );
 };
 
@@ -154,9 +339,7 @@ export const ModPage: React.FC = () => {
     unlockMod,
     lockMod,
     loadModState,
-    upsertModEspModule,
-    removeModEspModule,
-    updateModDevicePins,
+    updateModDeviceMetadata,
     sendModDeviceCommand,
     discoveredEsps,
     scadaSystems,
@@ -177,12 +360,7 @@ export const ModPage: React.FC = () => {
   // Unlocked console state
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
-  const validTabs: ModTab[] = [
-    'esp',
-    'pins',
-    'ota',
-    'integrations',
-  ];
+  const validTabs: ModTab[] = ['esp', 'database', 'ota', 'server'];
   const activeTab: ModTab =
     requestedTab && validTabs.includes(requestedTab as ModTab)
       ? (requestedTab as ModTab)
@@ -193,53 +371,26 @@ export const ModPage: React.FC = () => {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
 
-  // Add/Edit ESP Module draft
-  const [modModuleId, setModModuleId] = useState('');
-  const [modName, setModName] = useState('');
-  const [modBoardType, setModBoardType] = useState<ModEspModuleSettings['boardType']>('ESP32');
-  const [modSystemId, setModSystemId] = useState(blocks[0]?.systemId ?? '');
-  const [modIpAddress, setModIpAddress] = useState('');
-  const [modMacAddress, setModMacAddress] = useState('');
-  const [modEnabled, setModEnabled] = useState(true);
-  const [savingModule, setSavingModule] = useState(false);
-
-  const [selectedPinDeviceCode, setSelectedPinDeviceCode] = useState<string>('');
-
   const isConsoleUnlocked = modUnlocked && unlockedThisVisit;
 
   useEffect(() => {
     if (!isConsoleUnlocked) return;
     void loadModState().catch((err) => {
       pushToast({
-        title: 'Unable to Load Mod State',
-        description: err instanceof Error ? err.message : 'Please unlock Mod with Admin credentials.',
+        title: 'Unable to Load Admin State',
+        description: err instanceof Error ? err.message : 'Please enter Developer Options password again.',
         variant: 'error',
       });
     });
   }, [isConsoleUnlocked, loadModState, pushToast]);
 
-  // Ensure Service Personnel locks synchronously on entry/leave (even across rapid route switches)
+  // Synchronously clear unlock token on mount/unmount so re-entering always prompts for password
   useLayoutEffect(() => {
     lockMod(true);
     return () => {
       lockMod(true);
     };
   }, [lockMod]);
-
-  const runModAction = async (busy: string, fn: () => Promise<unknown>) => {
-    setBusyKey(busy);
-    try {
-      await fn();
-    } catch (err) {
-      pushToast({
-        title: 'Mod Action Failed',
-        description: err instanceof Error ? err.message : 'Could not update Mod settings.',
-        variant: 'error',
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -258,78 +409,15 @@ export const ModPage: React.FC = () => {
     }
   };
 
-  const handleSaveModule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!modName.trim() && !modModuleId.trim()) return;
-    setSavingModule(true);
-    try {
-      const res = await upsertModEspModule({
-        moduleId: modModuleId.trim() || undefined,
-        name: modName.trim() || modModuleId.trim(),
-        boardType: modBoardType,
-        enabled: modEnabled,
-        systemId: modSystemId || undefined,
-        ipAddress: modIpAddress.trim() || undefined,
-        macAddress: modMacAddress.trim() || undefined,
-      });
-      setSelectedPinDeviceCode(res.module.moduleId);
-      setModModuleId('');
-      setModName('');
-      setModIpAddress('');
-      setModMacAddress('');
-      setModEnabled(true);
-    } catch (err) {
-      pushToast({
-        title: 'Save ESP Module Failed',
-        description: err instanceof Error ? err.message : 'Could not save module.',
-        variant: 'error',
-      });
-    } finally {
-      setSavingModule(false);
-    }
-  };
-
-  const handleToggleModuleEnabled = (mod: ModEspModuleSettings) =>
-    runModAction(`mod:${mod.moduleId}`, () =>
-      upsertModEspModule({
-        moduleId: mod.moduleId,
-        name: mod.name,
-        boardType: mod.boardType,
-        enabled: !mod.enabled,
-        systemId: mod.systemId,
-        ipAddress: mod.ipAddress,
-        macAddress: mod.macAddress,
-        features: mod.features,
-      })
-    );
-
-  const handleToggleModuleFeature = (
-    mod: ModEspModuleSettings,
-    feat: keyof ModEspModuleSettings['features']
-  ) =>
-    runModAction(`feat:${mod.moduleId}:${feat}`, () =>
-      upsertModEspModule({
-        moduleId: mod.moduleId,
-        name: mod.name,
-        boardType: mod.boardType,
-        enabled: mod.enabled,
-        systemId: mod.systemId,
-        features: {
-          ...mod.features,
-          [feat]: !mod.features[feat],
-        },
-      })
-    );
-
   if (!isConsoleUnlocked) {
     return (
       <div className="space-y-4">
         <PageHeader
-          eyebrow="ESP Hardware Admin"
+          eyebrow="ESP Hardware & Database Admin"
           title="Developer Options"
-          subtitle="Password-protected ESP MAC address, serial no, firmware version, GPIO pins & OTA updates."
+          subtitle="Password-protected ESP MAC, editable hardware info, database accounts, OTA updates & server URL."
           infoTitle="Developer Options Access"
-          infoText="Enter the Hardware Admin password to view ESP32 MAC address, serial/device ID, firmware version, GPIO pin mapping, wireless OTA updates, and backend server URLs."
+          infoText="Enter the Developer Options password to edit ESP32 serial, firmware version, Wi-Fi/IP details, inspect MAC addresses, manage saved database accounts/blocks, or push OTA updates."
           right={
             <Badge tone="orange" dot>
               Locked
@@ -349,7 +437,7 @@ export const ModPage: React.FC = () => {
           <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-3.5 p-5">
             <p className="text-xs leading-relaxed text-[#55625C]">
               Enter the <strong className="text-[#1E2B30]">Developer Options Password</strong>{' '}
-              to unlock ESP MAC address, serial no, version details, GPIO pin mapping, firmware OTA, and integrations.
+              to view &amp; edit ESP hardware info (MAC, serial no, version), inspect database accounts, and manage OTA/server settings.
             </p>
 
             <div>
@@ -395,23 +483,54 @@ export const ModPage: React.FC = () => {
     );
   }
 
-  const espModulesList = Object.values(modConfig.espModules);
+  // Merge discoveredEsps + any module-only entries so every controller shows in one editable list
+  const espCards: Array<{ device: DiscoveredEspDevice; moduleSettings?: ModEspModuleSettings }> = [];
+  const seenCodes = new Set<string>();
+  for (const dev of discoveredEsps) {
+    const codeKey = dev.pairingCode.toUpperCase();
+    seenCodes.add(codeKey);
+    espCards.push({
+      device: dev,
+      moduleSettings: modConfig.espModules[codeKey],
+    });
+  }
+  for (const mod of Object.values(modConfig.espModules)) {
+    const codeKey = mod.moduleId.toUpperCase();
+    if (!seenCodes.has(codeKey)) {
+      seenCodes.add(codeKey);
+      espCards.push({
+        moduleSettings: mod,
+        device: {
+          pairingCode: mod.moduleId,
+          deviceId: mod.name,
+          deviceName: mod.name,
+          macAddress: mod.macAddress,
+          ipAddress: mod.ipAddress,
+          boardType: mod.boardType,
+          pairedSystemId: mod.systemId,
+          scope: 'BLOCK',
+          lastSeenAt: '',
+        },
+      });
+    }
+  }
+
   const devTabInfo: Record<ModTab, { title: string; text: string }> = {
     esp: {
-      title: 'ESP Modules',
-      text: 'Register, edit, or link ESP32/ESP8266 controller boards to your water blocks and inspect connection details.',
+      title: 'ESP Hardware & Info',
+      text: 'Inspect fixed hardware MAC addresses and edit controller names, serial/device IDs, firmware versions, Wi-Fi/AP SSIDs, IPs, and linked blocks.',
     },
-    pins: {
-      title: 'GPIO Pin Mapping',
-      text: 'Assign physical ESP32 pins to ultrasonic sensors, flow meters, float probes, motor relays, and indicator LEDs.',
+    database: {
+      title: 'Database & Accounts',
+      text: 'Inspect live database counts, registered user accounts & passwords, saved blocks, alert/activity logs, VCS cloud sync, or export a JSON snapshot.',
     },
     ota: {
-      title: 'Wireless Firmware OTA',
-      text: 'Manage GitHub Releases or firmware server URLs, trigger wireless updates, or roll back controllers to a previous version.',
+      title: 'Firmware OTA',
+      text: 'Check for newer firmware releases, push wireless 1-100% OTA updates, or roll back ESP controllers.',
     },
-    integrations: {
-      title: 'Server & Cloud Integrations',
-      text: 'Set a custom MotorOps backend API server address or reset to the default local and cloud connection.',
+    server: {
+      title: 'Server & API',
+      text: 'Configure the backend API / WebSocket server endpoint and view database/cloud sync connection status.',
     },
   };
   const currentDevInfo = devTabInfo[activeTab];
@@ -419,9 +538,9 @@ export const ModPage: React.FC = () => {
   return (
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
-        eyebrow="Admin Console"
+        eyebrow="Hardware & Database Admin"
         title="Developer Options"
-        subtitle="ESP modules, GPIO pin mapping, firmware OTA, and server integration settings."
+        subtitle="Editable ESP hardware info (MAC, serial, version), database & accounts, OTA updates & server API."
         infoTitle={currentDevInfo.title}
         infoText={currentDevInfo.text}
         right={
@@ -444,14 +563,14 @@ export const ModPage: React.FC = () => {
         }
       />
 
-      {/* Mod Navigation Tabs */}
+      {/* Admin Navigation Tabs */}
       <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5 sm:grid-cols-4">
         {(
           [
-            { id: 'esp', label: 'ESP Modules', icon: Cpu },
-            { id: 'pins', label: 'GPIO Pin Mapping', icon: Wrench },
+            { id: 'esp', label: 'ESP Hardware & Info', icon: Cpu },
+            { id: 'database', label: 'Database & Accounts', icon: Database },
             { id: 'ota', label: 'Firmware OTA', icon: CloudDownload },
-            { id: 'integrations', label: 'Integrations', icon: Globe },
+            { id: 'server', label: 'Server & API', icon: Globe },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -474,398 +593,74 @@ export const ModPage: React.FC = () => {
         })}
       </div>
 
-      {/* Tab 1: ESP Modules */}
+      {/* Tab 1: Editable ESP Hardware Info */}
       {activeTab === 'esp' && (
-        <div className="space-y-3.5">
-          <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
-            <div className="gsv-section-head -mx-4 -mt-4 mb-3.5 flex items-center justify-between rounded-t-[7px] px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Cpu className="h-4 w-4 text-[#2D6E15]" />
-                <h2 className="gsv-heading">Register / Link ESP Module</h2>
-              </div>
-              <Badge tone="neutral">App + Device Sync</Badge>
+        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
+          <div className="gsv-section-head -mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-[#2D6E15]" />
+              <h2 className="gsv-heading">ESP Hardware Identity &amp; Editable Info ({espCards.length})</h2>
             </div>
-
-            <form
-              onSubmit={(e) => void handleSaveModule(e)}
-              className="grid grid-cols-1 gap-2.5 sm:grid-cols-6"
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void loadModState()}
             >
-              <div className="sm:col-span-2">
-                <label className="block text-[10.5px] font-medium text-[#55625C]">
-                  Module / Pairing ID
-                </label>
-                <input
-                  type="text"
-                  value={modModuleId}
-                  onChange={(e) => setModModuleId(e.target.value)}
-                  placeholder="e.g. GSV-ESP1 or VARMA-RFID"
-                  className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                />
-              </div>
+              <RefreshCw className="h-3.5 w-3.5 text-[#3C7B1F]" />
+              Refresh ESPs
+            </Button>
+          </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-[10.5px] font-medium text-[#55625C]">
-                  Controller Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={modName}
-                  onChange={(e) => setModName(e.target.value)}
-                  placeholder="e.g. VARMA RFID SYSTEM"
-                  className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-1">
-                <label className="block text-[10.5px] font-medium text-[#55625C]">Board</label>
-                <Select
-                  size="sm"
-                  wrapperClassName="mt-1 w-full"
-                  value={modBoardType}
-                  onChange={(e) =>
-                    setModBoardType(e.target.value as ModEspModuleSettings['boardType'])
-                  }
-                >
-                  <option value="ESP32">ESP32</option>
-                  <option value="ESP8266">ESP8266</option>
-                  <option value="RP2040-W">RP2040-W</option>
-                  <option value="ARDUINO_UNO">Arduino UNO</option>
-                  <option value="ARDUINO_MEGA">Arduino Mega</option>
-                  <option value="ARDUINO_NANO">Arduino Nano</option>
-                </Select>
-              </div>
-
-              <div className="sm:col-span-1">
-                <label className="block text-[10.5px] font-medium text-[#55625C]">
-                  Assign Block
-                </label>
-                <Select
-                  size="sm"
-                  wrapperClassName="mt-1 w-full"
-                  value={modSystemId}
-                  onChange={(e) => setModSystemId(e.target.value)}
-                >
-                  <option value="">Unlinked</option>
-                  {blocks.map((b) => (
-                    <option key={b.systemId} value={b.systemId}>
-                      {b.blockCode}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-[10.5px] font-medium text-[#55625C]">
-                  Device IP (LAN or 192.168.4.1)
-                </label>
-                <input
-                  type="text"
-                  value={modIpAddress}
-                  onChange={(e) => setModIpAddress(e.target.value)}
-                  placeholder="192.168.1.120 or 192.168.4.1"
-                  className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-[10.5px] font-medium text-[#55625C]">
-                  MAC Address (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={modMacAddress}
-                  onChange={(e) => setModMacAddress(e.target.value)}
-                  placeholder="AA:BB:CC:DD:EE:FF"
-                  className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-end gap-2 sm:col-span-2">
-                <label className="flex h-8 flex-1 cursor-pointer items-center gap-2 rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 text-xs text-[#26343A]">
-                  <input
-                    type="checkbox"
-                    checked={modEnabled}
-                    onChange={(e) => setModEnabled(e.target.checked)}
-                    className="accent-[#4E9B2A]"
-                  />
-                  Module Enabled
-                </label>
-                <Button type="submit" size="sm" variant="primary" disabled={savingModule}>
-                  <Plus className="h-3.5 w-3.5" />
-                  {savingModule ? 'Saving…' : 'Save Module'}
-                </Button>
-              </div>
-            </form>
-          </section>
-
-          <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
-            <div className="gsv-section-head -mx-4 -mt-4 mb-3.5 flex items-center justify-between rounded-t-[7px] px-4 py-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#2D6E15]" />
-                <h2 className="gsv-heading">
-                  Configured ESP Modules ({espModulesList.length})
-                </h2>
-              </div>
-              <span className="text-[11px] text-[#55625C]">
-                Disabling a module blocks pump/valve commands &amp; pushes hold to ESP
-              </span>
+          {espCards.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#74817B]">
+              No ESP32 controllers paired or online yet. Pair a controller from Add / Pair Device to inspect its MAC address and edit its hardware info here.
             </div>
-
-            {espModulesList.length === 0 && discoveredEsps.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#74817B]">
-                No ESP modules configured yet. Add one above or scan/pair a hardware controller.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {espModulesList.map((mod) => {
-                  const linkedBlock = mod.systemId ? scadaSystems[mod.systemId] : undefined;
-                  const linkedDiscovered = discoveredEsps.find(
-                    (d) =>
-                      d.pairingCode.toUpperCase() === mod.moduleId.toUpperCase() ||
-                      d.deviceId.toUpperCase() === mod.moduleId.toUpperCase() ||
-                      (mod.systemId && d.pairedSystemId === mod.systemId)
-                  );
-                  return (
-                    <div
-                      key={mod.moduleId}
-                      className={`rounded-lg border p-3.5 ${
-                        mod.enabled
-                          ? 'border-[#C8DFBD] bg-[#FAFBF9]'
-                          : 'border-[#F3C4C1] bg-[#FDECEA]/45'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded border border-[#DCE3DD] bg-white px-2 py-0.5 font-mono text-xs font-bold text-[#1E2B30]">
-                            {mod.moduleId}
-                          </span>
-                          <span className="text-xs font-bold text-[#1E2B30]">{mod.name}</span>
-                          <Badge tone="neutral">{mod.boardType}</Badge>
-                          <Badge tone={mod.enabled ? 'green' : 'red'} dot>
-                            {mod.enabled ? 'Enabled' : 'Disabled'}
-                          </Badge>
-                          {linkedBlock && (
-                            <Badge tone="green">Block: {linkedBlock.blockCode}</Badge>
-                          )}
-                          {(mod.ipAddress || linkedDiscovered?.ipAddress) && (
-                            <span className="font-mono text-[11px] text-[#55625C]">
-                              {mod.ipAddress ?? linkedDiscovered?.ipAddress}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant={mod.enabled ? 'warning' : 'primary'}
-                            disabled={busyKey === `mod:${mod.moduleId}`}
-                            onClick={() => void handleToggleModuleEnabled(mod)}
-                          >
-                            {mod.enabled ? 'Disable' : 'Enable'}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => {
-                              setSelectedPinDeviceCode(mod.moduleId);
-                              setActiveTab('pins');
-                            }}
-                          >
-                            <Wrench className="h-3.5 w-3.5" />
-                            Pins
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={busyKey === `cmd:${mod.moduleId}:SYNC_CONFIG`}
-                            onClick={() =>
-                              void runModAction(`cmd:${mod.moduleId}:SYNC_CONFIG`, () =>
-                                sendModDeviceCommand(mod.moduleId, 'SYNC_CONFIG', mod.ipAddress)
-                              )
-                            }
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            Sync
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={busyKey === `cmd:${mod.moduleId}:REBOOT`}
-                            onClick={() =>
-                              void runModAction(`cmd:${mod.moduleId}:REBOOT`, () =>
-                                sendModDeviceCommand(mod.moduleId, 'REBOOT', mod.ipAddress)
-                              )
-                            }
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            Reboot
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="warning"
-                            disabled={busyKey === `cmd:${mod.moduleId}:FORGET_WIFI`}
-                            title="Forget saved Wi-Fi router details and restart ESP in AP setup mode"
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Forget saved Wi-Fi router on ${mod.moduleId} (${mod.name}) and restart it into KVIP-VARMAN setup AP mode?`
-                                )
-                              ) {
-                                void runModAction(`cmd:${mod.moduleId}:FORGET_WIFI`, () =>
-                                  sendModDeviceCommand(mod.moduleId, 'FORGET_WIFI', mod.ipAddress)
-                                );
-                              }
-                            }}
-                          >
-                            <WifiOff className="h-3.5 w-3.5" />
-                            Forget Wi-Fi
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busyKey === `del:${mod.moduleId}`}
-                            onClick={() =>
-                              void runModAction(`del:${mod.moduleId}`, () =>
-                                removeModEspModule(mod.moduleId)
-                              )
-                            }
-                            title="Delete ESP module"
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-[#C82820]" />
-                          </Button>
-                        </div>
-                      </div>
-
-                      <EspAdminDetailsGrid
-                        serialId={linkedDiscovered?.deviceId ?? mod.moduleId}
-                        pairingCode={linkedDiscovered?.pairingCode ?? mod.moduleId}
-                        macAddress={mod.macAddress ?? linkedDiscovered?.macAddress}
-                        firmwareVersion={linkedDiscovered?.firmwareVersion}
-                        boardType={mod.boardType}
-                        ipAddress={mod.ipAddress ?? linkedDiscovered?.ipAddress}
-                        device={linkedDiscovered}
-                        eepromVersion={linkedBlock?.eepromSync?.configVersion}
-                      />
-
-                      {/* Sub-module Hardware Feature Flags */}
-                      <div className="mt-3 flex flex-wrap gap-2 border-t border-[#E6ECE5] pt-2.5">
-                        {(
-                          [
-                            ['ultrasonic', 'Ultrasonic'],
-                            ['flowSensor', 'Flow Sensor'],
-                            ['voltageCurrent', 'V / I Monitor'],
-                            ['relays', 'Motor Relays'],
-                            ['valves', 'Solenoid Valves'],
-                            ['eepromSync', 'EEPROM Sync'],
-                          ] as const
-                        ).map(([featKey, featLabel]) => {
-                          const on = mod.features[featKey];
-                          return (
-                            <button
-                              key={featKey}
-                              type="button"
-                              disabled={busyKey === `feat:${mod.moduleId}:${featKey}`}
-                              onClick={() => void handleToggleModuleFeature(mod, featKey)}
-                              className={`cursor-pointer rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                                on
-                                  ? 'border-[#C8DFBD] bg-[#EAF4E4] text-[#2D6E15]'
-                                  : 'border-[#E3E9E4] bg-white text-[#74817B] line-through'
-                              }`}
-                            >
-                              {featLabel}: {on ? 'ON' : 'OFF'}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {discoveredEsps
-                  .filter((d) => !modConfig.espModules[d.pairingCode.toUpperCase()])
-                  .map((dev) => (
-                    <div
-                      key={dev.pairingCode}
-                      className="rounded-lg border border-[#DCE5DA] bg-white p-3 text-xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-bold text-[#1E2B30]">
-                            {dev.pairingCode}
-                          </span>
-                          <span className="font-semibold text-[#1E2B30]">
-                            {dev.deviceName || dev.deviceId}
-                          </span>
-                          <Badge tone={dev.remoteControllable ? 'green' : 'neutral'} dot>
-                            {dev.remoteControllable ? 'Remote Ready' : 'Discovered'}
-                          </Badge>
-                          {dev.firmwareVersion && (
-                            <Badge tone="neutral">v{dev.firmwareVersion.replace(/^v/i, '')}</Badge>
-                          )}
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={busyKey === `add:${dev.pairingCode}`}
-                          onClick={() =>
-                            void runModAction(`add:${dev.pairingCode}`, () =>
-                              upsertModEspModule({
-                                moduleId: dev.pairingCode,
-                                name: dev.deviceName || dev.deviceId,
-                                boardType: 'ESP32',
-                                enabled: true,
-                                systemId: dev.pairedSystemId ?? blocks[0]?.systemId,
-                                ipAddress: dev.ipAddress,
-                                macAddress: dev.macAddress,
-                                pinAssignments: dev.pinAssignments,
-                              })
-                            )
-                          }
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          Register in Developer Options
-                        </Button>
-                      </div>
-                      <EspAdminDetailsGrid
-                        serialId={dev.deviceId}
-                        pairingCode={dev.pairingCode}
-                        macAddress={dev.macAddress}
-                        firmwareVersion={dev.firmwareVersion}
-                        boardType={dev.boardType}
-                        ipAddress={dev.ipAddress}
-                        device={dev}
-                        eepromVersion={
-                          dev.pairedSystemId
-                            ? scadaSystems[dev.pairedSystemId]?.eepromSync?.configVersion
-                            : undefined
-                        }
-                      />
-                    </div>
-                  ))}
-              </div>
-            )}
-          </section>
-        </div>
+          ) : (
+            <div className="space-y-3">
+              {espCards.map(({ device, moduleSettings }) => (
+                <EditableEspHardwareCard
+                  key={device.pairingCode}
+                  device={device}
+                  moduleSettings={moduleSettings}
+                  blocks={blocks.map((b) => ({
+                    systemId: b.systemId,
+                    blockCode: b.blockCode,
+                    label: b.facilityName || b.blockCode,
+                  }))}
+                  eepromVersion={
+                    device.pairedSystemId
+                      ? scadaSystems[device.pairedSystemId]?.eepromSync?.configVersion
+                      : undefined
+                  }
+                  busyKey={busyKey}
+                  onSave={async (code, patch) => {
+                    setBusyKey(`save:${code}`);
+                    try {
+                      await updateModDeviceMetadata(code, patch);
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                  onCommand={async (code, action, ip) => {
+                    setBusyKey(`cmd:${code}:${action}`);
+                    try {
+                      await sendModDeviceCommand(code, action, ip);
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                  onOpenOta={() => setActiveTab('ota')}
+                />
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
-      {/* Tab 4: ESP PLC I/O Assignment */}
-      {activeTab === 'pins' && (
-        <EspPlcIoAssignmentPanel
-          discoveredEsps={discoveredEsps}
-          espModules={modConfig.espModules}
-          scadaSystems={scadaSystems}
-          backendStatus={backendStatus}
-          selectedDeviceCode={selectedPinDeviceCode}
-          onSelectDeviceCode={setSelectedPinDeviceCode}
-          onSaveDevicePins={async (pairingCode, pins) => {
-            await updateModDevicePins(pairingCode, pins);
-          }}
-          onNavigateToEspTab={() => setActiveTab('esp')}
-        />
-      )}
+      {/* Tab 2: Database & Accounts Console */}
+      {activeTab === 'database' && <AdminDatabasePanel />}
 
-      {/* Tab 6: GitHub & Remote OTA Firmware */}
+      {/* Tab 3: Wireless OTA Updates */}
       {activeTab === 'ota' && (
         <OtaFirmwarePanel
           discoveredEsps={discoveredEsps}
@@ -875,26 +670,18 @@ export const ModPage: React.FC = () => {
         />
       )}
 
-      {/* Tab 7: Backend, Cloud & Hardware Integrations */}
-      {activeTab === 'integrations' && (
+      {/* Tab 4: Server & API Connection */}
+      {activeTab === 'server' && (
         <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
           <div className="gsv-section-head -mx-4 -mt-4 mb-3 flex items-center justify-between rounded-t-[7px] px-4 py-3">
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">
-                Software Backend, Mobile Endpoint &amp; Hardware Bridge
-              </h2>
+              <h2 className="gsv-heading">Backend Server URL &amp; Cloud Bridge</h2>
             </div>
             <Badge tone={backendStatus === 'connected' ? 'green' : 'red'} dot>
               {backendStatus === 'connected' ? 'Connected' : 'Offline'}
             </Badge>
           </div>
-
-          <p className="text-xs text-[#74817B]">
-            Point standalone desktop or mobile builds to your cloud API (
-            <span className="font-mono">https://...</span>) or local Wi-Fi server (
-            <span className="font-mono">http://192.168.x.x:4000</span>) instead of localhost.
-          </p>
 
           <div className="space-y-2.5 rounded-md border border-[#DCE5DA] bg-[#FAFBF9] p-3.5">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-[#26343A]">
@@ -933,7 +720,7 @@ export const ModPage: React.FC = () => {
                   setServerUrl(getApiBaseUrl());
                   pushToast({
                     title: 'Endpoint Reset',
-                    description: 'Restored default localhost backend endpoint.',
+                    description: 'Restored default backend endpoint.',
                     variant: 'info',
                   });
                 }}
@@ -957,8 +744,8 @@ export const ModPage: React.FC = () => {
                 tone: hardwareConnected ? ('green' as const) : ('orange' as const),
               },
               {
-                name: 'Supabase PostgreSQL Sync',
-                state: 'Configured via backend/.env',
+                name: 'VCS & Database Storage',
+                state: 'JSON Repository + VCS Sync',
                 tone: 'neutral' as const,
               },
             ].map((intg) => (

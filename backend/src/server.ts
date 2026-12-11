@@ -1445,6 +1445,127 @@ export function createMotorOpsServer(
     res.json({ ok: true, device, system, warnings });
   });
 
+  app.put('/api/mod/devices/:pairingCode/metadata', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const body = req.body as {
+      deviceName?: string;
+      deviceId?: string;
+      firmwareVersion?: string;
+      boardType?: string;
+      mdnsHost?: string;
+      ipAddress?: string;
+      connectionMode?: 'STA' | 'AP';
+      wifiSsid?: string;
+      apSsid?: string;
+      pairedSystemId?: string | null;
+      enabled?: boolean;
+    };
+    const result = store.updateEspDeviceMetadata(req.params.pairingCode, body, actor);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if (result.command && result.device.pairedSystemId) {
+      sendHardwareCommand(result.device.pairedSystemId, result.command);
+    }
+    broadcastState();
+    res.json({ ok: true, device: result.device, modConfig: store.getModConfig() });
+  });
+
+  app.get('/api/mod/database', requireAuth, requireModUnlocked, (_req, res) => {
+    const snapshot = store.getAdminDatabaseSnapshot({
+      vcsSync: vcsSync ? vcsSync.getStatus() : { enabled: false },
+      supabaseConfigured: isSupabaseConfigured(),
+      otaReleasesCount: otaService.listReleases().length,
+      otaJobsCount: otaService.listJobs().length,
+    });
+    res.json(snapshot);
+  });
+
+  app.put('/api/mod/database/users/:userId', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const body = req.body as {
+      username?: string;
+      operatorId?: string;
+      phoneNumber?: string;
+      facilityAccess?: string;
+      newPassword?: string;
+    };
+    const result = store.adminUpdateUserRecord(req.params.userId, body, actor);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json(result);
+  });
+
+  app.delete('/api/mod/database/users/:userId', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const result = store.adminDeleteUserRecord(req.params.userId, req.authUser?.id ?? '', actor);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json(result);
+  });
+
+  app.put('/api/mod/database/blocks/:systemId', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const body = req.body as { name?: string; blockCode?: string; location?: string };
+    const result = store.adminUpdateBlockRecord(req.params.systemId, body, actor);
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    broadcastState();
+    res.json(result);
+  });
+
+  app.delete('/api/mod/database/blocks/:systemId', requireAuth, requireModUnlocked, (req: AuthenticatedRequest, res) => {
+    const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+    const deleted = store.deleteBlock(req.params.systemId, actor);
+    if (!deleted) {
+      res.status(404).json({ error: `Block ${req.params.systemId} not found.` });
+      return;
+    }
+    broadcastState();
+    res.json({ ok: true });
+  });
+
+  app.post(
+    '/api/mod/database/maintenance',
+    requireAuth,
+    requireModUnlocked,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      const actor = req.modAdmin?.operatorId ?? req.authUser!.operatorId;
+      const body = req.body as {
+        action?: 'clearValveLogs' | 'resolveAllAlarms' | 'clearActivities' | 'syncVcsNow';
+      };
+      if (body.action === 'syncVcsNow') {
+        if (!vcsSync) {
+          res.json({ ok: true, message: 'VCS sync is disabled on this server instance.' });
+          return;
+        }
+        await vcsSync.syncWorkspaceNow();
+        res.json({ ok: true, message: 'VCS cloud database sync triggered.', vcsSync: vcsSync.getStatus() });
+        return;
+      }
+      if (
+        body.action !== 'clearValveLogs' &&
+        body.action !== 'resolveAllAlarms' &&
+        body.action !== 'clearActivities'
+      ) {
+        res.status(400).json({ error: 'Invalid maintenance action.' });
+        return;
+      }
+      const result = store.adminRunDatabaseMaintenance(body.action, actor);
+      broadcastState();
+      res.json(result);
+    })
+  );
+
   app.post(
     '/api/mod/modules/:moduleId/command',
     requireAuth,

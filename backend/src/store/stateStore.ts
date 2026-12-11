@@ -4991,4 +4991,330 @@ export class StateStore {
     this.persist();
     return { system: updatedSystem, command };
   }
+
+  public updateEspDeviceMetadata(
+    pairingCode: string,
+    patch: {
+      deviceName?: string;
+      deviceId?: string;
+      firmwareVersion?: string;
+      boardType?: string;
+      mdnsHost?: string;
+      ipAddress?: string;
+      connectionMode?: 'STA' | 'AP';
+      wifiSsid?: string;
+      apSsid?: string;
+      pairedSystemId?: string | null;
+      enabled?: boolean;
+    },
+    operatorId: string
+  ): { device: DiscoveredEspDevice; command?: HardwareCommand } | { error: string; status: number } {
+    const cleanCode = pairingCode.trim().toUpperCase();
+    const list = this.db.discoveredEsps ?? [];
+    const device = list.find(
+      (d) =>
+        d.pairingCode.toUpperCase() === cleanCode ||
+        d.deviceId.toUpperCase() === cleanCode
+    );
+    if (!device) {
+      return { error: `Controller ${pairingCode} not found.`, status: 404 };
+    }
+
+    if (typeof patch.deviceName === 'string') {
+      const cleanName = patch.deviceName.trim();
+      if (cleanName) device.deviceName = cleanName.slice(0, 64);
+    }
+    if (typeof patch.deviceId === 'string') {
+      const cleanDevId = patch.deviceId.trim();
+      if (cleanDevId) device.deviceId = cleanDevId.slice(0, 48);
+    }
+    if (typeof patch.firmwareVersion === 'string') {
+      const cleanVer = patch.firmwareVersion.trim();
+      if (cleanVer) device.firmwareVersion = cleanVer.replace(/^v/i, '').slice(0, 32);
+    }
+    if (typeof patch.boardType === 'string' && patch.boardType.trim()) {
+      device.boardType = patch.boardType.trim().slice(0, 24);
+    }
+    if (typeof patch.mdnsHost === 'string') {
+      device.mdnsHost = patch.mdnsHost.trim().slice(0, 64) || undefined;
+    }
+    if (typeof patch.ipAddress === 'string') {
+      device.ipAddress = patch.ipAddress.trim().slice(0, 64) || undefined;
+    }
+    if (patch.connectionMode === 'STA' || patch.connectionMode === 'AP') {
+      device.connectionMode = patch.connectionMode;
+    }
+    if (typeof patch.wifiSsid === 'string') {
+      device.wifiSsid = patch.wifiSsid.trim().slice(0, 64) || undefined;
+    }
+    if (typeof patch.apSsid === 'string') {
+      device.apSsid = patch.apSsid.trim().slice(0, 64) || undefined;
+    }
+    if (patch.pairedSystemId !== undefined) {
+      const nextSysId = patch.pairedSystemId ? patch.pairedSystemId.trim() : '';
+      if (nextSysId && !this.db.scadaSystems[nextSysId]) {
+        return { error: `Block ${nextSysId} not found.`, status: 404 };
+      }
+      device.pairedSystemId = nextSysId || undefined;
+    }
+
+    const modConfig = this.getModConfig();
+    const modKey = device.pairingCode.toUpperCase();
+    const existingMod = modConfig.espModules[modKey];
+    if (existingMod || typeof patch.enabled === 'boolean') {
+      const nextEnabled =
+        typeof patch.enabled === 'boolean' ? patch.enabled : existingMod?.enabled ?? true;
+      modConfig.espModules[modKey] = {
+        moduleId: modKey,
+        name: device.deviceName || device.deviceId,
+        boardType: (device.boardType as ModEspModuleSettings['boardType']) || 'ESP32',
+        enabled: nextEnabled,
+        systemId: device.pairedSystemId,
+        ipAddress: device.ipAddress,
+        macAddress: device.macAddress,
+        features: existingMod?.features ?? {
+          ultrasonic: true,
+          flowSensor: true,
+          voltageCurrent: true,
+          relays: true,
+          valves: true,
+          eepromSync: true,
+        },
+      };
+      this.db.modConfig = modConfig;
+    }
+
+    let command: HardwareCommand | undefined;
+    if (device.pairedSystemId) {
+      command = this.queueHardwareCommand(device.pairedSystemId, 'ESP_MODULE_CONFIG', {
+        deviceId: device.deviceId,
+        deviceName: device.deviceName,
+        pairingCode: device.pairingCode,
+        firmwareVersion: device.firmwareVersion,
+        mdnsHost: device.mdnsHost,
+        systemId: device.pairedSystemId,
+      });
+    }
+
+    this.addActivity(
+      operatorId,
+      `Updated ESP metadata (${device.pairingCode})`,
+      `${device.deviceId} · v${device.firmwareVersion ?? '1.0.0'}`,
+      'system',
+      { systemId: device.pairedSystemId, visibility: 'COMPLEX' }
+    );
+    this.persist();
+    return { device, command };
+  }
+
+  public getAdminDatabaseSnapshot(meta?: {
+    vcsSync?: unknown;
+    supabaseConfigured?: boolean;
+    otaReleasesCount?: number;
+    otaJobsCount?: number;
+  }) {
+    const systemsList = Object.values(this.db.scadaSystems ?? {});
+    const totalHouses = systemsList.reduce(
+      (sum, s) => sum + (s.destinationTank?.floorUsers?.length ?? 0),
+      0
+    );
+    const activeAlarmsCount = (this.db.alarms ?? []).filter((a) => a.status === 'Active').length;
+    const users = (this.db.users ?? []).map((u) => ({
+      id: u.id,
+      username: u.username,
+      operatorId: u.operatorId,
+      phoneNumber: u.phoneNumber ?? '',
+      userTier: u.userTier,
+      role: u.role,
+      facilityAccess: u.facilityAccess,
+      assignedSystemId: u.assignedSystemId ?? null,
+      assignedHouseId: u.assignedHouseId ?? null,
+      passwordScheme: u.passwordHash.split('$').slice(0, 2).join('$') || 'legacy',
+      createdAt: u.createdAt,
+      lastLoginAt: u.lastLoginAt,
+    }));
+    const blocks = systemsList.map((s) => {
+      const pairedDev = (this.db.discoveredEsps ?? []).find((d) => d.pairedSystemId === s.systemId);
+      return {
+        id: s.systemId,
+        blockCode: s.blockCode,
+        name: s.systemName || s.blockCode,
+        location: s.facilityName || '',
+        ownerUserId: s.ownerUserId ?? null,
+        operatingMode: s.operatingMode,
+        pumpState: s.pumpState,
+        tankLevelPct: Math.round(s.destinationTank?.levelPercent ?? 0),
+        housesCount: s.destinationTank?.floorUsers?.length ?? 0,
+        pairedPairingCode: pairedDev?.pairingCode ?? null,
+        pairedDeviceId: pairedDev?.deviceId ?? null,
+        eepromVersion: s.eepromSync?.configVersion ?? 1,
+        lastUpdated: s.lastUpdated,
+      };
+    });
+
+    return {
+      summary: {
+        schemaVersion: this.db.schemaVersion,
+        storageEngine: meta?.supabaseConfigured ? 'JSON + Supabase + VCS Sync' : 'JSON Repository + VCS Sync',
+        usersCount: users.length,
+        systemsCount: blocks.length,
+        housesCount: totalHouses,
+        devicesCount: (this.db.discoveredEsps ?? []).length,
+        activeAlarmsCount,
+        totalAlarmsCount: (this.db.alarms ?? []).length,
+        valveLogsCount: (this.db.valveLogs ?? []).length,
+        activitiesCount: (this.db.activities ?? []).length,
+        otaReleasesCount: meta?.otaReleasesCount ?? 0,
+        otaJobsCount: meta?.otaJobsCount ?? 0,
+        vcsSync: meta?.vcsSync ?? null,
+        supabaseConfigured: Boolean(meta?.supabaseConfigured),
+      },
+      users,
+      blocks,
+      devices: this.db.discoveredEsps ?? [],
+      alarms: (this.db.alarms ?? []).slice(0, 30),
+      valveLogs: (this.db.valveLogs ?? []).slice(0, 30),
+      activities: (this.db.activities ?? []).slice(0, 30),
+    };
+  }
+
+  public adminUpdateUserRecord(
+    userId: string,
+    patch: {
+      username?: string;
+      operatorId?: string;
+      phoneNumber?: string;
+      facilityAccess?: string;
+      newPassword?: string;
+    },
+    actor: string
+  ): { ok: true; userId: string } | { error: string; status: number } {
+    const rec = this.db.users.find((u) => u.id === userId);
+    if (!rec) return { error: `Account ${userId} not found.`, status: 404 };
+
+    if (typeof patch.username === 'string') {
+      const cleanName = patch.username.trim();
+      if (cleanName.length < 2) {
+        return { error: 'Username must be at least 2 characters.', status: 400 };
+      }
+      const dup = this.db.users.find(
+        (u) => u.id !== rec.id && u.username.toLowerCase() === cleanName.toLowerCase() && u.userTier === rec.userTier
+      );
+      if (dup) {
+        return { error: `Another account already uses "${cleanName}".`, status: 409 };
+      }
+      rec.username = cleanName;
+    }
+
+    if (typeof patch.operatorId === 'string' && patch.operatorId.trim()) {
+      rec.operatorId = patch.operatorId.trim().slice(0, 48);
+    }
+
+    if (typeof patch.facilityAccess === 'string' && patch.facilityAccess.trim()) {
+      rec.facilityAccess = patch.facilityAccess.trim().slice(0, 64);
+    }
+
+    if (typeof patch.phoneNumber === 'string') {
+      const trimmedPhone = patch.phoneNumber.trim();
+      if (!trimmedPhone) {
+        rec.phoneNumber = undefined;
+      } else {
+        const normalized = normalizeMobileNumber(trimmedPhone);
+        if (!normalized) {
+          return { error: 'Enter a valid 10 to 15 digit mobile number.', status: 400 };
+        }
+        rec.phoneNumber = normalized;
+      }
+    }
+
+    if (typeof patch.newPassword === 'string' && patch.newPassword.length > 0) {
+      if (patch.newPassword.length < 4) {
+        return { error: 'New password must be at least 4 characters.', status: 400 };
+      }
+      rec.passwordHash = hashPassword(patch.newPassword);
+    }
+
+    this.addActivity(actor, `Updated DB account "${rec.username}"`, rec.id, 'system', {
+      visibility: 'COMPLEX',
+    });
+    this.persist();
+    return { ok: true, userId: rec.id };
+  }
+
+  public adminDeleteUserRecord(
+    userId: string,
+    actorId: string,
+    actor: string
+  ): { ok: true } | { error: string; status: number } {
+    if (userId === actorId) {
+      return { error: 'You cannot delete the currently signed-in account.', status: 400 };
+    }
+    const idx = this.db.users.findIndex((u) => u.id === userId);
+    if (idx < 0) return { error: `Account ${userId} not found.`, status: 404 };
+    const [removed] = this.db.users.splice(idx, 1);
+    this.addActivity(actor, `Deleted DB account "${removed.username}"`, removed.id, 'system', {
+      visibility: 'COMPLEX',
+    });
+    this.persist();
+    return { ok: true };
+  }
+
+  public adminUpdateBlockRecord(
+    systemId: string,
+    patch: { name?: string; blockCode?: string; location?: string },
+    actor: string
+  ): { ok: true; systemId: string } | { error: string; status: number } {
+    const sys = this.db.scadaSystems[systemId];
+    if (!sys) return { error: `Block ${systemId} not found.`, status: 404 };
+    if (typeof patch.name === 'string' && patch.name.trim()) {
+      sys.systemName = patch.name.trim().slice(0, 64);
+    }
+    if (typeof patch.blockCode === 'string' && patch.blockCode.trim()) {
+      sys.blockCode = patch.blockCode.trim().toUpperCase().slice(0, 24);
+    }
+    if (typeof patch.location === 'string' && patch.location.trim()) {
+      sys.facilityName = patch.location.trim().slice(0, 64);
+    }
+    sys.lastUpdated = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    this.addActivity(actor, `Updated DB block ${sys.blockCode}`, sys.systemName, 'system', {
+      systemId,
+      visibility: 'COMPLEX',
+    });
+    this.persist();
+    return { ok: true, systemId };
+  }
+
+  public adminRunDatabaseMaintenance(
+    action: 'clearValveLogs' | 'resolveAllAlarms' | 'clearActivities',
+    actor: string
+  ): { ok: true; message: string } {
+    if (action === 'clearValveLogs') {
+      this.clearValveLogs();
+      return { ok: true, message: 'Cleared all valve event logs.' };
+    }
+    if (action === 'resolveAllAlarms') {
+      let count = 0;
+      for (const alarm of this.db.alarms ?? []) {
+        if (alarm.status === 'Active') {
+          alarm.status = 'Resolved';
+          count++;
+        }
+      }
+      this.addActivity(actor, `Resolved ${count} active alert(s) from DB Console`, 'Database', 'system', {
+        visibility: 'COMPLEX',
+      });
+      this.persist();
+      return { ok: true, message: `Marked ${count} active alert(s) as Resolved.` };
+    }
+    this.db.activities = [];
+    this.addActivity(actor, 'Cleared activity log history from DB Console', 'Database', 'system', {
+      visibility: 'COMPLEX',
+    });
+    this.persist();
+    return { ok: true, message: 'Cleared activity log history.' };
+  }
 }

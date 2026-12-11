@@ -638,6 +638,23 @@ interface AppContextValue {
     pairingCode: string,
     pinAssignments: PinAssignment[]
   ) => Promise<DiscoveredEspDevice>;
+  updateModDeviceMetadata: (
+    pairingCode: string,
+    patch: {
+      deviceName?: string;
+      deviceId?: string;
+      firmwareVersion?: string;
+      boardType?: string;
+      mdnsHost?: string;
+      ipAddress?: string;
+      connectionMode?: 'STA' | 'AP';
+      wifiSsid?: string;
+      apSsid?: string;
+      pairedSystemId?: string | null;
+      enabled?: boolean;
+    }
+  ) => Promise<DiscoveredEspDevice>;
+  modFetch: <T>(path: string, init?: RequestInit) => Promise<T>;
   sendModDeviceCommand: (
     moduleId: string,
     action: 'REBOOT' | 'SYNC_CONFIG' | 'FORGET_WIFI',
@@ -4055,6 +4072,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [handleModApiError, modToken, pushToast]
   );
 
+  const modFetch = useCallback(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      if (!modToken) throw new Error('Unlock Developer Options first.');
+      try {
+        return await apiRequest<T>(path, {
+          ...init,
+          headers: {
+            ...(init?.headers ?? {}),
+            'X-Mod-Token': modToken,
+          },
+        });
+      } catch (err) {
+        return handleModApiError(err);
+      }
+    },
+    [handleModApiError, modToken]
+  );
+
+  const updateModDeviceMetadata = useCallback(
+    async (
+      pairingCode: string,
+      patch: {
+        deviceName?: string;
+        deviceId?: string;
+        firmwareVersion?: string;
+        boardType?: string;
+        mdnsHost?: string;
+        ipAddress?: string;
+        connectionMode?: 'STA' | 'AP';
+        wifiSsid?: string;
+        apSsid?: string;
+        pairedSystemId?: string | null;
+        enabled?: boolean;
+      }
+    ) => {
+      const res = await modFetch<{ ok: boolean; device: DiscoveredEspDevice; modConfig: ModConfig }>(
+        `/api/mod/devices/${encodeURIComponent(pairingCode)}/metadata`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        }
+      );
+      setDiscoveredEsps((prev) =>
+        prev.some((d) => d.pairingCode === res.device.pairingCode)
+          ? prev.map((d) => (d.pairingCode === res.device.pairingCode ? res.device : d))
+          : [res.device, ...prev]
+      );
+      setModConfig(res.modConfig);
+      pushToast({
+        title: `ESP Profile Updated (${res.device.pairingCode})`,
+        description: `${res.device.deviceId} · v${res.device.firmwareVersion ?? '1.0.0'} synced to database & hardware queue.`,
+        variant: 'success',
+      });
+      return res.device;
+    },
+    [modFetch, pushToast]
+  );
+
   const sendModDeviceCommand = useCallback(
     async (moduleId: string, action: 'REBOOT' | 'SYNC_CONFIG' | 'FORGET_WIFI', ipAddress?: string) => {
       if (!modToken) throw new Error('Unlock Mod first.');
@@ -4464,6 +4539,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     upsertModEspModule,
     removeModEspModule,
     updateModDevicePins,
+    updateModDeviceMetadata,
+    modFetch,
     sendModDeviceCommand,
     upsertModTankValve,
     removeModTankValve,
