@@ -21,6 +21,37 @@ type SettingsSection =
   | 'Valves'
   | 'Notifications';
 
+const SETTINGS_SECTION_INFO: Record<SettingsSection, { title: string; text: string }> = {
+  Profile: {
+    title: 'User Profile',
+    text: 'Update your display name, mobile number (for password recovery), and profile photo. Your username and account role stay fixed.',
+  },
+  Appearance: {
+    title: 'Appearance & Tank Warnings',
+    text: 'Adjust interface motion settings and choose the low and high tank fill percentages (%) that show color warnings across your dashboard.',
+  },
+  Equipment: {
+    title: 'Device Guardrails',
+    text: 'Set safe offline failsafe actions if a controller disconnects, along with low/high voltage and over-current motor trip limits.',
+  },
+  Sections: {
+    title: 'Disable Workspace Sections',
+    text: 'Temporarily lock pages like Energy Monitor, Analytics, Schedules, or Reports from navigation without deleting any block data.',
+  },
+  Options: {
+    title: 'Hide UI Options',
+    text: 'Hide extra charts, telemetry banners, or toolbar controls so the workspace stays simple and focused.',
+  },
+  Valves: {
+    title: 'Custom Valves & Flow Lines',
+    text: 'Add extra inlet, outlet, bypass, or drain valves to any tank and assign ESP32 GPIO pins to control them.',
+  },
+  Notifications: {
+    title: 'Notification Settings',
+    text: 'Choose whether to show popup alerts inside the app for critical faults, pump mode switches, or offline controllers.',
+  },
+};
+
 /** Downscale & center-crop an image file into a compact square JPEG data URL for fast storage. */
 async function compressAvatarFile(file: File): Promise<string> {
   const objectUrl = URL.createObjectURL(file);
@@ -165,15 +196,16 @@ export const SettingsPage: React.FC = () => {
   };
 
   const activeTabLabel = visibleTabs.find((t) => t.id === activeTab)?.label ?? activeTab;
+  const activeTabInfo = SETTINGS_SECTION_INFO[activeTab];
 
   return (
     <div className="space-y-3 sm:space-y-3.5">
       <PageHeader
         eyebrow={`Preferences · ${activeTabLabel}`}
-        title="Settings"
-        subtitle="Profile, appearance, device guardrails, and notification settings."
-        infoTitle="Account & Persistence"
-        infoText="Expand Settings in the left navigation bar to switch between Profile, Appearance, Devices, and Notification Settings."
+        title={activeTabLabel}
+        subtitle="Manage preferences for this section."
+        infoTitle={activeTabInfo.title}
+        infoText={activeTabInfo.text}
         right={
           <Badge tone={backendStatus === 'connected' ? 'green' : 'neutral'} dot>
             {backendStatus === 'connected' ? 'Synced' : 'Local'}

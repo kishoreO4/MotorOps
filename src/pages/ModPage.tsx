@@ -208,7 +208,9 @@ export const ModPage: React.FC = () => {
         <PageHeader
           eyebrow="Admin Restricted"
           title="Developer Options"
-          subtitle="ESP modules, GPIO pin mapping, firmware OTA, and server integration settings."
+          subtitle="Password-protected ESP modules, GPIO pin mapping, firmware OTA, and server settings."
+          infoTitle="Developer Options Access"
+          infoText="Enter the Developer Options password to manage registered ESP32 modules, hardware GPIO pin mappings, wireless OTA updates, and backend server URLs."
           right={
             <Badge tone="orange" dot>
               Locked
@@ -275,6 +277,25 @@ export const ModPage: React.FC = () => {
   }
 
   const espModulesList = Object.values(modConfig.espModules);
+  const devTabInfo: Record<ModTab, { title: string; text: string }> = {
+    esp: {
+      title: 'ESP Modules',
+      text: 'Register, edit, or link ESP32/ESP8266 controller boards to your water blocks and inspect connection details.',
+    },
+    pins: {
+      title: 'GPIO Pin Mapping',
+      text: 'Assign physical ESP32 pins to ultrasonic sensors, flow meters, float probes, motor relays, and indicator LEDs.',
+    },
+    ota: {
+      title: 'Wireless Firmware OTA',
+      text: 'Manage GitHub Releases or firmware server URLs, trigger wireless updates, or roll back controllers to a previous version.',
+    },
+    integrations: {
+      title: 'Server & Cloud Integrations',
+      text: 'Set a custom MotorOps backend API server address or reset to the default local and cloud connection.',
+    },
+  };
+  const currentDevInfo = devTabInfo[activeTab];
 
   return (
     <div className="space-y-3 sm:space-y-3.5">
@@ -282,6 +303,8 @@ export const ModPage: React.FC = () => {
         eyebrow="Admin Console"
         title="Developer Options"
         subtitle="ESP modules, GPIO pin mapping, firmware OTA, and server integration settings."
+        infoTitle={currentDevInfo.title}
+        infoText={currentDevInfo.text}
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="green" dot>

@@ -140,8 +140,8 @@ export const AnalyticsPage: React.FC = () => {
         eyebrow="Telemetry"
         title="Water & Energy Analytics"
         subtitle="Measured block usage, storage reserves, and pumping efficiency."
-        infoTitle="How Analytics Are Computed"
-        infoText="Every chart and metric derives deterministically from tank volumes, motor electrical load (√3·V·I·PF), specific energy (kWh per 1,000 L), and active house meters."
+        infoTitle="About Water & Energy Analytics"
+        infoText="Compares how much water is stored and used against the electricity your pumps consume, helping you spot inefficient pumping or high usage across blocks."
         right={
           <Badge
             tone={activeBlock.dataSource === 'LIVE_HARDWARE' ? 'green' : 'neutral'}

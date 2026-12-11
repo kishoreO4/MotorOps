@@ -363,8 +363,8 @@ export const LiveOperationsPage: React.FC = () => {
         eyebrow={`${activeScadaSystem.blockCode} · Live Control`}
         title="Live Operations"
         subtitle="Monitor tank levels, flow, valves, and motor timers."
-        infoTitle="Interactive Valves & Motor Control"
-        infoText="Hover or click valves (VLV-101, VLV-102, VLV-103) and the pump motor on the schematic to toggle flow or switch operating modes."
+        infoTitle="Controller Menu & Live Tank View"
+        infoText="Use the controller menu, 16×2 LCD mirror, and flow diagnostics at the top to change modes or test sensors. Scroll down to view live electrical gauges, tank levels, and clickable schematic valves."
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={activeScadaSystem.pumpState === 'RUNNING' ? 'green' : 'neutral'} dot>

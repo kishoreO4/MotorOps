@@ -56,8 +56,8 @@ export const ReportsPage: React.FC = () => {
         eyebrow="Records"
         title="Quota Reports & Balance Logs"
         subtitle="Violation notices & exportable CSV balances."
-        infoTitle="Automated Violation Reports"
-        infoText="When a house draws >120 L inside a short period, an Excess Usage Notice is created automatically here with burst volume and assigned cutoff cap."
+        infoTitle="Reports & CSV Export"
+        infoText="Lists automatic excess-usage violation notices (>120 L bursts) alongside pump and tank logs that you can filter and export as CSV."
         right={
           <Badge tone={noticeReports.length > 0 ? 'orange' : 'green'} dot>
             {noticeReports.length} Excess Notices

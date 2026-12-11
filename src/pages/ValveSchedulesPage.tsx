@@ -58,8 +58,8 @@ export const ValveSchedulesPage: React.FC = () => {
         eyebrow="Home · Schedules"
         title="Schedules & Timers"
         subtitle="Automatic valve open/close windows and pump timing modes."
-        infoTitle="Schedules & Access Rules"
-        infoText="Valve schedules (VLV-101, VLV-102, VLV-103) and pump timing settings persist automatically. Normal User changes to Admin-configured settings trigger an override alert."
+        infoTitle="Automatic Schedules & Timers"
+        infoText="Set daily open and close windows for each valve (VLV-101, VLV-102, VLV-103) and choose how pumps run automatically between tanks."
         right={
           <Badge tone={userTier === 'Admin' ? 'green' : 'neutral'}>
             <ShieldCheck className="mr-1 h-3 w-3" />

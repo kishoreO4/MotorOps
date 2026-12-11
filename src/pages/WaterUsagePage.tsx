@@ -85,8 +85,8 @@ export const WaterUsagePage: React.FC = () => {
         eyebrow="Home · Quotas"
         title="Water Usage & Limits"
         subtitle={`Water usage across ${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'} (${totalHousesCount} ${totalHousesCount === 1 ? 'house' : 'houses'}).`}
-        infoTitle="Short-Period Excess & Cutoff Rule"
-        infoText="If any house exceeds 120 L within a short monitoring burst, an Excess Usage Notice report is generated, a hard cap is assigned, and water supply cuts off (0 L/min) once reached."
+        infoTitle="House Water Quotas & Cutoffs"
+        infoText="Tracks each house water meter in real time. If a house draws more than 120 L in a short burst, a violation notice is logged and supply cuts off automatically until reset."
         right={
           <div className="flex flex-wrap items-center gap-2">
             {userTier === 'Admin' && blocks.length > 0 && !modConfig.hiddenOptions.houseQuotaActions && (

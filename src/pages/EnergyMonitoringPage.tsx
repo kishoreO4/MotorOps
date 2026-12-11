@@ -46,8 +46,8 @@ export const EnergyMonitoringPage: React.FC = () => {
         eyebrow="Power & Billing"
         title="Energy Monitoring"
         subtitle={`Real-time load & kWh across ${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'} (${blocks.length * 2} tanks).`}
-        infoTitle="Power & Cost Calculations"
-        infoText="Active Power = √3 × Voltage × Current × PF / 1000. Daily energy integrates runtime kWh from live hardware telemetry and estimates billing @ ₹8.50 / kWh."
+        infoTitle="How Power & Cost Are Estimated"
+        infoText="Tracks live pump wattage and daily/monthly electricity usage in kWh from your controllers, estimating billing cost at ₹8.50 per unit (kWh)."
         right={
           <Badge tone="green" dot>
             {blocks.filter((b) => b.pumpState === 'RUNNING').length} / {blocks.length} Motors Running

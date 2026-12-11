@@ -53,8 +53,8 @@ export const AlertsPage: React.FC = () => {
         eyebrow="Monitoring"
         title="Alerts & Warnings"
         subtitle="Event-driven water burst & Admin override alerts."
-        infoTitle="Alert Generation Policy"
-        infoText="MotorOps generates zero fake alerts. Alerts trigger only when: (1) a house exceeds its short-period water burst limit / reaches cutoff, or (2) a Normal User changes an Admin/Manager setting."
+        infoTitle="When Alerts Trigger"
+        infoText="Alerts appear automatically for real events: high/low voltage or current faults, dry-run trips, excess house water bursts, offline controllers, or unauthorized setting changes."
         right={
           <div className="flex items-center gap-2 text-xs">
             <Badge tone={activeCount > 0 ? 'orange' : 'green'} dot>
