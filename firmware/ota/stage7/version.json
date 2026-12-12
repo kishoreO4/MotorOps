@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.8",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "d3fe2c84272927bf44c052dd7f7875486cad7c1c25a74c66361b21e17cd462dc",
-    "sizeBytes":  1180960,
-    "publishedAt":  "2026-12-12T10:01:34Z",
-    "notes":  "Stage 7 v1.1.8: 7-point linear regression calibration for CT mA and AC Voltage"
+  "version": "1.1.8",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "95a72cc41182919f5213a58ca710736a06661ea25709755df3a97989a3d0ef83",
+  "sizeBytes": 1254624,
+  "publishedAt": "2026-12-12T10:04:20Z",
+  "notes": "Automated GitHub OTA build"
 }
