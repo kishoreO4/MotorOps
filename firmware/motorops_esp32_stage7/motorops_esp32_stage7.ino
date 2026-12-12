@@ -168,6 +168,7 @@ const float B_CAL     = 38.10;
 // CT current calibration factor (ICAL = 1000 / R_burden_ohms for ZMCT103C 1000:1 CT;
 // default 8.2 corresponds to ~120 ohm effective burden; tune against clamp meter)
 double ICAL = 8.2;
+const double CT_ACTIVE_OFFSET_mA = 112.0; // Baseline offset (mA) applied while AC voltage & >=1 motor relay are active
 
 double smoothCurrent_mA = 0.0;
 const double EMA_ALPHA = 0.25;
@@ -178,6 +179,7 @@ const double NOISE_FLOOR_A = 0.01;
 const double NOISE_FLOOR_mA = NOISE_FLOOR_A * 1000.0;
 double ctDcBias_mV = 0.0;
 double ctLastVrms_mV = 0.0;
+double ctLastRawIrms_mA = 0.0;
 
 unsigned long lastUpdate = 0;
 const unsigned long updateInterval = 0;       // Continuous 20ms sliding window (no idle wait)
@@ -2681,16 +2683,27 @@ void stepNonBlockingCurrent() {
 
     double vrms_mV = sqrt(variance_mV2);
     double Irms_mA = ICAL * vrms_mV;
+    ctLastRawIrms_mA = Irms_mA;
     if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
 
+    bool relaysActive = !emergencyHalted &&
+                        (systemState == SYS_NORMAL) &&
+                        (Voltage_V >= 41.0f) &&
+                        (motor1On || motor2On || motor3On);
+    double effective_mA = relaysActive ? (Irms_mA + CT_ACTIVE_OFFSET_mA) : Irms_mA;
+
     if (!ctEmaInited) {
-      smoothCurrent_mA = Irms_mA;
+      smoothCurrent_mA = effective_mA;
       ctEmaInited = true;
+    } else if (Irms_mA == 0.0 && relaysActive) {
+      smoothCurrent_mA = CT_ACTIVE_OFFSET_mA;
+    } else if (Irms_mA == 0.0 && !relaysActive) {
+      smoothCurrent_mA = 0.0;
     } else {
-      smoothCurrent_mA = (EMA_ALPHA * Irms_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+      smoothCurrent_mA = (EMA_ALPHA * effective_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
     }
 
-    if (Irms_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
+    if (effective_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
       smoothCurrent_mA = 0.0;
     }
     Current_A = smoothCurrent_mA / 1000.0;
@@ -3600,7 +3613,13 @@ void registerStage7WifiRoutes() {
     info += "\"backendUrl\":\"" + String(activeBackendUrl) + "\",";
     info += "\"otaManifestUrl\":\"" + String(activeOtaManifestUrl) + "\",";
     info += "\"otaAutoEnabled\":" + String(otaAutoEnabled ? "true" : "false") + ",";
-    info += "\"otaStatus\":\"" + String(lastOtaStatus) + "\"";
+    info += "\"otaStatus\":\"" + String(lastOtaStatus) + "\",";
+    info += "\"voltageV\":" + String(Voltage_V, 1) + ",";
+    info += "\"smoothCurrentMa\":" + String(smoothCurrent_mA, 1) + ",";
+    info += "\"rawIrmsMa\":" + String(ctLastRawIrms_mA, 2) + ",";
+    info += "\"ctDcBiasMv\":" + String(ctDcBias_mV, 1) + ",";
+    info += "\"ctVrmsMv\":" + String(ctLastVrms_mV, 2) + ",";
+    info += "\"ical\":" + String(ICAL, 3);
     info += "}";
     wifiProvisionServer.send(200, "application/json", info);
   });
