@@ -679,15 +679,26 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
   return (
     <div className="space-y-3.5">
       {/* Live Device OTA Status & One-Click Update */}
-      <section className="rounded-lg border border-[#D4E2CF] bg-white p-4">
-        <div className="gsv-section-head -mx-4 -mt-4 mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-3">
-          <div className="flex items-center gap-2">
-            <CloudDownload className="h-4 w-4 text-[#2D6E15]" />
+      <section className="overflow-hidden rounded-xl border border-[#84B971] bg-white p-4 shadow-[0_6px_18px_rgba(22,59,14,0.08)]">
+        <div className="gsv-admin-section-head -mx-4 -mt-4 mb-3.5 flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#A3E635]/40 bg-white/15 text-[#BEF264] shadow-inner">
+              <CloudDownload className="h-4.5 w-4.5" />
+            </div>
             <div>
-              <h2 className="gsv-heading">Firmware &amp; Remote OTA Console</h2>
-              {lastCheckedAt && (
-                <p className="text-[11px] text-[#55625C]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-[#A3E635] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#122B0B]">
+                  03
+                </span>
+                <h2 className="gsv-admin-heading">Firmware &amp; Remote OTA Console</h2>
+              </div>
+              {lastCheckedAt ? (
+                <p className="mt-0.5 text-[11px] text-[#D8EFCB]">
                   Last release check: {lastCheckedAt}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-[11px] text-[#D8EFCB]">
+                  Stage 7 remote OTA manifest checks, .bin flashing, and release version control.
                 </p>
               )}
             </div>
@@ -714,6 +725,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
               variant="primary"
               disabled={busyKey !== null}
               onClick={() => void handleCheckRemote()}
+              className="!border-[#BEF264] !bg-[#A3E635] !bg-none font-semibold !text-[#122B0B] hover:!bg-[#BEF264]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${busyKey === 'check' ? 'animate-spin' : ''}`} />
               {busyKey === 'check' ? 'Checking…' : 'Check for Updates'}

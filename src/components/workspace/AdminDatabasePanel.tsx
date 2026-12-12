@@ -361,20 +361,27 @@ export const AdminDatabasePanel: React.FC = () => {
   const currentRows = tableRows[activeTable];
 
   return (
-    <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white shadow-[0_2px_8px_rgba(38,52,58,0.04)]">
+    <section className="overflow-hidden rounded-xl border border-[#84B971] bg-white shadow-[0_6px_18px_rgba(22,59,14,0.08)]">
       {/* Top Studio Header Bar */}
-      <div className="gsv-section-head flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Database className="h-4 w-4 text-[#2D6E15]" />
-          <h2 className="gsv-heading">Database Table Explorer</h2>
-          {s && (
-            <Badge tone="green">
-              motorops_db · v{s.schemaVersion}
-            </Badge>
-          )}
-          {s?.vcsSync?.authenticated && (
-            <Badge tone="green">VCS Sync Active</Badge>
-          )}
+      <div className="gsv-admin-section-head flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#A3E635]/40 bg-white/15 text-[#BEF264] shadow-inner">
+            <Database className="h-4.5 w-4.5" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded bg-[#A3E635] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#122B0B]">
+              02
+            </span>
+            <h2 className="gsv-admin-heading">Database Table Explorer</h2>
+            {s && (
+              <Badge tone="green">
+                motorops_db · v{s.schemaVersion}
+              </Badge>
+            )}
+            {s?.vcsSync?.authenticated && (
+              <Badge tone="green">VCS Sync Active</Badge>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -395,7 +402,13 @@ export const AdminDatabasePanel: React.FC = () => {
             <Cloud className="h-3.5 w-3.5 text-[#3C7B1F]" />
             {busyKey === 'maint:syncVcsNow' ? 'Syncing…' : 'Sync VCS Now'}
           </Button>
-          <Button size="sm" variant="primary" disabled={!db} onClick={handleDownloadJson}>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!db}
+            onClick={handleDownloadJson}
+            className="!border-[#BEF264] !bg-[#A3E635] !bg-none font-semibold !text-[#122B0B] hover:!bg-[#BEF264]"
+          >
             <Download className="h-3.5 w-3.5" />
             Export Snapshot
           </Button>

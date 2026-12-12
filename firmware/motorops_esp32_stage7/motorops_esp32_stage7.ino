@@ -6,7 +6,6 @@
 #include <Wire.h>
 #include <hd44780.h>
 #include <hd44780ioClass/hd44780_I2Cexp.h>
-#include <EmonLib.h>
 #include <EEPROM.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -166,13 +165,18 @@ const float Vref_LOW  = 3.65;
 const float A_CAL     = 0.04385;
 const float B_CAL     = 38.10;
 
-EnergyMonitor emon1;
-double ICAL = 8.2; // Updated current calibration from calibration code.ino
+// CT current calibration factor (ICAL = 1000 / R_burden_ohms for ZMCT103C 1000:1 CT;
+// default 8.2 corresponds to ~120 ohm effective burden; tune against clamp meter)
+double ICAL = 8.2;
 
 double smoothCurrent_mA = 0.0;
 const double EMA_ALPHA = 0.25;
-const unsigned int RMS_SAMPLES = 1480;
+const unsigned long CT_WINDOW_US = 40000UL;          // Exact 2 x 50Hz AC mains cycles (40ms)
+const unsigned long CT_SAMPLE_INTERVAL_US = 250UL;   // 4 kHz sampling (~80 samples per 50Hz cycle)
+const unsigned int  CT_MIN_SAMPLES = 40;
 const double NOISE_FLOOR_A = 0.01;
+double ctDcBias_mV = 0.0;
+double ctLastVrms_mV = 0.0;
 
 unsigned long lastUpdate = 0;
 const unsigned long updateInterval = 0;       // Continuous 20ms sliding window (no idle wait)
@@ -784,10 +788,12 @@ void loadSettings() {
 }
 
 // ======================= HELPERS ========================
-double readCurrent_mA() {
-  double Irms_A = emon1.calcIrms(RMS_SAMPLES);
-  if (Irms_A < NOISE_FLOOR_A) Irms_A = 0.0;
-  return Irms_A * 1000.0;
+// Quantized 0.1A current representation shared between LCD change checks and row formatting
+int getLcdCurrentDeci() {
+  int deci = (int)(Current_A * 10.0 + 0.5);
+  if (deci < 0) return 0;
+  if (deci > 999) return 999; // Keep 16x2 row width fixed at xx.xA (never shift mode badge)
+  return deci;
 }
 
 bool forceIdleLcdSync = true;
@@ -2620,40 +2626,87 @@ void handleAdjustment(bool increase) {
   }
 }
 
-// Non-blocking chunked CT RMS sampling (exact EmonLib calcIrms math, zero loop stall)
+// Non-blocking timed true-RMS CT current sampler over integer 50Hz AC cycles (GPIO 39, 12-bit mV calibrated)
 void stepNonBlockingCurrent() {
-  static unsigned int ctSampleIdx = 0;
-  static double ctSumI = 0.0;
-  static double ctOffsetI = 0.0;
-  static bool ctOffsetInited = false;
+  static unsigned int  ctSampleCount = 0;
+  static double        ctBase_mV = 0.0;
+  static double        ctSumD_mV = 0.0;
+  static double        ctSumD2_mV2 = 0.0;
+  static unsigned long ctWindowStartUs = 0;
+  static unsigned long ctLastSampleUs = 0;
   static unsigned long ctNextCycleAtMs = 0;
+  static bool          ctStallRetried = false;
 
   unsigned long nowMs = millis();
-  if (ctSampleIdx == 0 && (long)(nowMs - ctNextCycleAtMs) < 0) return;
+  if (ctSampleCount == 0 && (long)(nowMs - ctNextCycleAtMs) < 0) return;
 
-  for (int k = 0; k < 12 && ctSampleIdx < RMS_SAMPLES; k++) {
-    int sampleI = analogRead(ctPin);
-    if (!ctOffsetInited) {
-      ctOffsetI = (double)sampleI;
-      ctOffsetInited = true;
+  unsigned long nowUs = micros();
+  if (ctSampleCount > 0) {
+    unsigned long gapUs = (unsigned long)(nowUs - ctLastSampleUs);
+    if (gapUs < CT_SAMPLE_INTERVAL_US) return;
+    // If a blocking call (e.g. ultrasonic pulseIn) stalled >8ms mid-window, restart once for a clean window
+    if (gapUs > 8000UL && !ctStallRetried) {
+      ctSampleCount = 0;
+      ctSumD_mV = 0.0;
+      ctSumD2_mV2 = 0.0;
+      ctStallRetried = true;
     }
-    ctOffsetI = ctOffsetI + ((sampleI - ctOffsetI) / 1024.0);
-    double filteredI = (double)sampleI - ctOffsetI;
-    ctSumI += filteredI * filteredI;
-    ctSampleIdx++;
   }
 
-  if (ctSampleIdx >= RMS_SAMPLES) {
-    double I_RATIO = ICAL * (3300.0 / 1000.0 / 1024.0);
-    double Irms_A = I_RATIO * sqrt(ctSumI / (double)RMS_SAMPLES);
+  // ESP32-IDF factory-calibrated mV read handles 12-bit 0..4095 span, 11dB curve fitting, and chip Vref
+  uint32_t sample_mV = analogReadMilliVolts(ctPin);
+
+  if (ctSampleCount == 0) {
+    ctBase_mV = (double)sample_mV;
+    ctSumD_mV = 0.0;
+    ctSumD2_mV2 = 0.0;
+    ctWindowStartUs = nowUs;
+  }
+
+  double d_mV = (double)sample_mV - ctBase_mV;
+  ctSumD_mV   += d_mV;
+  ctSumD2_mV2 += d_mV * d_mV;
+  ctSampleCount++;
+  ctLastSampleUs = nowUs;
+
+  unsigned long elapsedUs = (unsigned long)(nowUs - ctWindowStartUs);
+  if (elapsedUs >= CT_WINDOW_US && ctSampleCount >= CT_MIN_SAMPLES) {
+    static bool ctEmaInited = false;
+    double n = (double)ctSampleCount;
+    double meanD_mV = ctSumD_mV / n;
+    // Exact per-window variance removes arbitrary DC midpoint bias without exponential settling lag
+    double variance_mV2 = (ctSumD2_mV2 / n) - (meanD_mV * meanD_mV);
+    if (variance_mV2 < 0.0) variance_mV2 = 0.0;
+
+    double vrms_mV = sqrt(variance_mV2);
+    double vrms_V  = vrms_mV / 1000.0;
+    double Irms_A  = ICAL * vrms_V;
     if (Irms_A < NOISE_FLOOR_A) Irms_A = 0.0;
+
     double instant_mA = Irms_A * 1000.0;
-    smoothCurrent_mA = (EMA_ALPHA * instant_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
-    Current_A        = smoothCurrent_mA / 1000.0;
-    Power_W          = Voltage_V * Current_A;
-    ctSampleIdx      = 0;
-    ctSumI           = 0.0;
-    ctNextCycleAtMs  = millis() + currentInterval;
+    if (!ctEmaInited) {
+      smoothCurrent_mA = instant_mA;
+      ctEmaInited = true;
+    } else {
+      smoothCurrent_mA = (EMA_ALPHA * instant_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+    }
+
+    Current_A = smoothCurrent_mA / 1000.0;
+    if (Irms_A == 0.0 && Current_A < NOISE_FLOOR_A) {
+      smoothCurrent_mA = 0.0;
+      Current_A = 0.0;
+    }
+
+    ctDcBias_mV     = ctBase_mV + meanD_mV;
+    ctLastVrms_mV   = vrms_mV;
+    Power_W         = Voltage_V * Current_A;
+    lastCurrentUpdate = millis();
+
+    ctSampleCount   = 0;
+    ctSumD_mV       = 0.0;
+    ctSumD2_mV2     = 0.0;
+    ctStallRetried  = false;
+    ctNextCycleAtMs = lastCurrentUpdate + currentInterval;
   }
 }
 
@@ -2751,7 +2804,7 @@ void updatePowerScreen() {
   static int lastTrigVolt = -1;
   static int lastTrigCurr10 = -1;
   static SystemState lastTrigState = (SystemState)255;
-  int curr10 = (int)(Current_A * 10.0 + 0.5);
+  int curr10 = getLcdCurrentDeci();
   bool stateChanged = (systemState != prevState) || (systemState != lastTrigState);
   bool readingsChanged = (lcdShownVoltage != lastTrigVolt) || (curr10 != lastTrigCurr10);
   bool voltageOnScreen = (systemState == SYS_NO_INPUT) ||
@@ -2768,8 +2821,8 @@ void updatePowerScreen() {
   static unsigned long lastLiveSerialMs = 0;
   if (millis() - lastLiveSerialMs >= 3000UL) {
     lastLiveSerialMs = millis();
-    Serial.printf("[Stage7 Live] V=%.1fV (lcd=%dV, adcAvg=%.1f) I=%.2fA P=%.1fW state=%d eStop=%d\n",
-                  Voltage_V, lcdShownVoltage, adcValue, Current_A, Power_W, (int)systemState, emergencyHalted ? 1 : 0);
+    Serial.printf("[Stage7 Live] V=%.1fV (lcd=%dV, adcAvg=%.1f) I=%.2fA (ctDc=%.0fmV, ctAc=%.1fmV) P=%.1fW state=%d eStop=%d\n",
+                  Voltage_V, lcdShownVoltage, adcValue, Current_A, ctDcBias_mV, ctLastVrms_mV, Power_W, (int)systemState, emergencyHalted ? 1 : 0);
   }
 }
 
@@ -2789,12 +2842,10 @@ void printModeBadge() {
 }
 
 void printVoltCurrRow() {
-  lcd.print(F("V:"));
-  printPaddedInt(lcdShownVoltage, 3);
-  lcd.print(F(" A:"));
-  if (Current_A < 10.0) lcd.print(' ');
-  lcd.print(Current_A, 1);
-  lcd.print(' ');
+  int curr10 = getLcdCurrentDeci();
+  char buf[14];
+  snprintf(buf, sizeof(buf), "V:%3d A:%2d.%d ", lcdShownVoltage, curr10 / 10, curr10 % 10);
+  lcd.print(buf);
 }
 
 int readCurrentUltraPercent() {
@@ -2895,15 +2946,36 @@ void renderIdleDisplay() {
     int hh, mm, ss;
     getSoftwareTimeWithSeconds(hh, mm, ss);
     int secKey = hh * 3600 + mm * 60 + ss;
-    if (dirtyKey != dispKey) {
+    int curr10 = getLcdCurrentDeci();
+    bool hasCurr = (curr10 > 0);
+    bool wasHasCurr = (prevCurr10 > 0);
+
+    if (dirtyKey != dispKey || hasCurr != wasHasCurr) {
       lcdPrintAt(0, 0, F("NO INPUT VOLTAGE"));
-      lcdPrintAt(0, 1, F("    "));
-      printTimeFull(4, 1);
-      lcd.print(F("    "));
+      if (hasCurr) {
+        char row1[17];
+        snprintf(row1, sizeof(row1), "A:%2d.%d %02d:%02d:%02d ", curr10 / 10, curr10 % 10, hh, mm, ss);
+        printLcdLine16(1, row1);
+      } else {
+        lcdPrintAt(0, 1, F("    "));
+        printTimeFull(4, 1);
+        lcd.print(F("    "));
+      }
       dirtyKey = dispKey;
       prevSecKey = secKey;
+      prevCurr10 = curr10;
+    } else if (hasCurr && curr10 != prevCurr10) {
+      char cbuf[7];
+      snprintf(cbuf, sizeof(cbuf), "A:%2d.%d", curr10 / 10, curr10 % 10);
+      lcd.setCursor(0, 1);
+      lcd.print(cbuf);
+      prevCurr10 = curr10;
+      if (secKey != prevSecKey) {
+        printTimeFull(7, 1);
+        prevSecKey = secKey;
+      }
     } else if (secKey != prevSecKey) {
-      printTimeFull(4, 1);
+      printTimeFull(hasCurr ? 7 : 4, 1);
       prevSecKey = secKey;
     }
     return;
@@ -2912,7 +2984,7 @@ void renderIdleDisplay() {
   // Case 2: SYS_TRIP (show trip reason)
   if (!showHoldNormal && systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) {
     byte reason = lastVHigh ? 1 : (lastVLow ? 2 : (lastIHigh ? 3 : (lastILow ? 4 : 5)));
-    int curr10 = (int)(Current_A * 10.0 + 0.5);
+    int curr10 = getLcdCurrentDeci();
     if (dirtyKey != dispKey || reason != prevTripReason) {
       lcd.setCursor(0,0);
       if (lastVHigh)      lcd.print(F("HIGH VOLTAGE    "));
@@ -2945,7 +3017,7 @@ void renderIdleDisplay() {
   // Case 3: SYS_NORMAL - 2 Alternating Display Pages (4s delay)
   if (screenPage == 0) {
     // Page 0: Main Electrical Readings (Voltage, Current, Mode, Power, Time HH:MM)
-    int curr10 = (int)(Current_A * 10.0 + 0.5);
+    int curr10 = getLcdCurrentDeci();
     int powInt = (int)Power_W;
     int hh, mm;
     getSoftwareTime(hh, mm);
@@ -3771,6 +3843,7 @@ void setup() {
   // Note: Serial disabled so D0 (relay4 / M3 LED) operates as a true OUTPUT
   Serial.begin(115200);
   analogReadResolution(12);
+  analogSetPinAttenuation(ctPin, ADC_11db);
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   Wire.setClock(50000);
   Wire.setTimeOut(50);
@@ -3861,8 +3934,6 @@ void setup() {
 
   pinMode(PIN_US_TRIG, OUTPUT);
   pinMode(PIN_US_ECHO, INPUT);
-
-  emon1.current(ctPin, ICAL);
 
   loadCycleState();
   lastCycleSaveMillis = millis();
