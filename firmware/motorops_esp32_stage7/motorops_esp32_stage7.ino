@@ -169,6 +169,13 @@ const float B_CAL     = 38.10;
 // default 8.2 corresponds to ~120 ohm effective burden; tune against clamp meter)
 double ICAL = 8.2;
 
+// 7-point least-squares linear calibration from handwritten I_raw(mA) vs I_lcd(mA) table (RMSE 0.82 mA)
+const double CT_CAL_SLOPE     = 0.157873;
+const double CT_CAL_OFFSET_mA = 46.588604;
+// 7-point least-squares linear calibration from handwritten V_raw vs V_lcd table (RMSE 1.11 V)
+const float  VOLT_CAL_SLOPE   = 1.023926f;
+const float  VOLT_CAL_OFFSET  = -8.142757f;
+
 double smoothCurrent_mA = 0.0;
 const double EMA_ALPHA = 0.25;
 const unsigned long CT_WINDOW_US = 40000UL;          // Exact 2 x 50Hz AC mains cycles (40ms)
@@ -2691,11 +2698,15 @@ void stepNonBlockingCurrent() {
     if (variance_mV2 < 0.0) variance_mV2 = 0.0;
 
     double vrms_mV = sqrt(variance_mV2);
-    double Irms_mA = ICAL * vrms_mV;
-    ctLastRawIrms_mA = Irms_mA;
+    double raw_uncal_mA = ICAL * vrms_mV;
+    ctLastRawIrms_mA = raw_uncal_mA;
     ctLastRawMin = ctRawMin;
     ctLastRawMax = ctRawMax;
 
+    // Apply 7-point linear calibration only when CT signal exceeds no-load noise floor
+    double Irms_mA = (raw_uncal_mA < NOISE_FLOOR_mA)
+                       ? 0.0
+                       : ((CT_CAL_SLOPE * raw_uncal_mA) + CT_CAL_OFFSET_mA);
     if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
 
     if (!ctEmaInited) {
@@ -2763,11 +2774,12 @@ void updatePowerScreen() {
 
   float adcValue = vRingSum / 50.0f;
 
-  // Calibrated ESP32 ADC quadratic fit across 100V-300V trial data (RMSE 2.11V)
+  // Calibrated ESP32 ADC quadratic fit + 7-point handwritten AC multimeter regression (RMSE 1.11V)
   if (adcValue < 50.0f) {
     Voltage_V = 0.0f;
   } else {
-    Voltage_V = -0.00000552726f * adcValue * adcValue + 0.09001053f * adcValue + 22.230134f;
+    float rawVoltV = -0.00000552726f * adcValue * adcValue + 0.09001053f * adcValue + 22.230134f;
+    Voltage_V = (VOLT_CAL_SLOPE * rawVoltV) + VOLT_CAL_OFFSET;
     if (Voltage_V < 40.0f) {
       Voltage_V = 0.0f;
     }
