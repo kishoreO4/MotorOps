@@ -725,7 +725,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
           <div className="space-y-2.5">
             <div>
               <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#55625C]">
-                Target ESP32 Controller
+                Select ESP32 Device
               </label>
               <Select
                 size="sm"
@@ -742,7 +742,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
                 ) : (
                   devices.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.label} · {d.firmwareVersion ? `v${d.firmwareVersion}` : 'No telemetry yet'}
+                      {d.label}{d.wifiSsid ? ` · ${d.wifiSsid}` : ''}
                     </option>
                   ))
                 )}
