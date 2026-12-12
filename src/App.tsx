@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, HashRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { AppProvider, useApp } from './app/AppContext';
@@ -7,20 +7,51 @@ import { ToastContainer } from './components/ui/ToastContainer';
 import { AppShell } from './layouts/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
-import { WaterUsagePage } from './pages/WaterUsagePage';
-import { ValveSchedulesPage } from './pages/ValveSchedulesPage';
-import { EquipmentPage } from './pages/EquipmentPage';
-import { EquipmentDetailPage } from './pages/EquipmentDetailPage';
-import { LiveOperationsPage } from './pages/LiveOperationsPage';
-import { EnergyMonitoringPage } from './pages/EnergyMonitoringPage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { AlertsPage } from './pages/AlertsPage';
-import { PairDevicePage } from './pages/PairDevicePage';
-import { ReportsPage } from './pages/ReportsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { ModPage } from './pages/ModPage';
 import { Lock } from 'lucide-react';
 import type { AppSectionKey } from './types/domain';
+
+const WaterUsagePage = lazy(() =>
+  import('./pages/WaterUsagePage').then((m) => ({ default: m.WaterUsagePage }))
+);
+const ValveSchedulesPage = lazy(() =>
+  import('./pages/ValveSchedulesPage').then((m) => ({ default: m.ValveSchedulesPage }))
+);
+const EquipmentPage = lazy(() =>
+  import('./pages/EquipmentPage').then((m) => ({ default: m.EquipmentPage }))
+);
+const EquipmentDetailPage = lazy(() =>
+  import('./pages/EquipmentDetailPage').then((m) => ({ default: m.EquipmentDetailPage }))
+);
+const LiveOperationsPage = lazy(() =>
+  import('./pages/LiveOperationsPage').then((m) => ({ default: m.LiveOperationsPage }))
+);
+const EnergyMonitoringPage = lazy(() =>
+  import('./pages/EnergyMonitoringPage').then((m) => ({ default: m.EnergyMonitoringPage }))
+);
+const AnalyticsPage = lazy(() =>
+  import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage }))
+);
+const AlertsPage = lazy(() =>
+  import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage }))
+);
+const PairDevicePage = lazy(() =>
+  import('./pages/PairDevicePage').then((m) => ({ default: m.PairDevicePage }))
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const ModPage = lazy(() =>
+  import('./pages/ModPage').then((m) => ({ default: m.ModPage }))
+);
+
+const PageLoadFallback: React.FC = () => (
+  <div className="flex flex-1 items-center justify-center p-8 text-xs font-medium text-[#55625C]">
+    Loading view…
+  </div>
+);
 
 const SectionGuard: React.FC<{
   section: AppSectionKey;
@@ -80,7 +111,9 @@ const AppRoutes: React.FC = () => {
     return (
       <div className="gsv-bg-gradient flex min-h-[100dvh] w-full flex-col text-[#26343A]">
         <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-3 py-4 sm:px-5 lg:px-6">
-          <ModPage />
+          <Suspense fallback={<PageLoadFallback />}>
+            <ModPage />
+          </Suspense>
         </main>
         <ToastContainer />
       </div>
@@ -97,8 +130,9 @@ const AppRoutes: React.FC = () => {
   }
 
   return (
-    <Routes>
-      <Route element={<AppShell />}>
+    <Suspense fallback={<PageLoadFallback />}>
+      <Routes>
+        <Route element={<AppShell />}>
         <Route path="/" element={<HomePage />} />
         <Route
           path="/water-usage"
@@ -198,6 +232,7 @@ const AppRoutes: React.FC = () => {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </Suspense>
   );
 };
 

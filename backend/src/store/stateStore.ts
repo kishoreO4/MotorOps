@@ -541,14 +541,32 @@ export class StateStore {
   public canUserAccessSystem(user: AuthUser, systemId: string): boolean {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return false;
+    // Live shared facility controller (BLK-T1-M1 / STAGE7-ESP32-01) streams live readings to all connected accounts.
+    if (systemId === 'BLK-T1-M1' && (this.isHardwareLive(systemId) || sys.dataSource === 'LIVE_HARDWARE')) {
+      return true;
+    }
     if (user.userTier === 'Admin') {
       if (!sys.ownerUserId) return this.isPrimaryAdmin(user);
       return sys.ownerUserId === user.id || user.id === 'VCS-CLOUD-SYNC';
     }
-    return user.assignedSystemId === systemId;
+    if (user.assignedSystemId) {
+      return user.assignedSystemId === systemId;
+    }
+    return systemId === 'BLK-T1-M1';
   }
 
   public canUserManageDevice(user: AuthUser, device: DiscoveredEspDevice): boolean {
+    if (device.scope === 'HOUSE') {
+      if (device.ownerUserId && device.ownerUserId !== user.id && !this.isPrimaryAdmin(user)) {
+        return false;
+      }
+      if (user.assignedHouseId && device.pairedHouseId && device.pairedHouseId !== user.assignedHouseId) {
+        return false;
+      }
+    }
+    if (device.scope !== 'HOUSE' && (device.deviceId === 'STAGE7-ESP32-01' || device.pairedSystemId === 'BLK-T1-M1')) {
+      return true;
+    }
     if (device.pairedSystemId && this.db.scadaSystems[device.pairedSystemId]) {
       if (!this.canUserAccessSystem(user, device.pairedSystemId)) {
         return false;
@@ -560,9 +578,6 @@ export class StateStore {
     }
     if (device.scope === 'BLOCK') return false;
     if (device.ownerUserId && device.ownerUserId !== user.id) return false;
-    if (user.assignedHouseId && device.pairedHouseId && device.pairedHouseId !== user.assignedHouseId) {
-      return false;
-    }
     return !device.ownerUserId || device.ownerUserId === user.id;
   }
 
@@ -1073,6 +1088,37 @@ export class StateStore {
     this.addActivity(operatorId, 'Dismissed alert from view (saved 6 months)', id, 'alarm');
     this.persist();
     return alarm;
+  }
+
+  public resolveAllAlarms(operatorId: string, actor?: AuthUser): { resolvedCount: number; alarms: AlarmItem[] } {
+    const nowIso = new Date().toISOString();
+    let resolvedCount = 0;
+    this.db.alarms = this.db.alarms.map((a) => {
+      const canTouch =
+        !actor ||
+        (a.systemId ? this.canUserAccessSystem(actor, a.systemId) : this.isPrimaryAdmin(actor));
+      if (!canTouch || a.status === 'Resolved') return a;
+      resolvedCount += 1;
+      const enriched = this.ensureAlertRetentionFields(a);
+      return {
+        ...enriched,
+        status: 'Resolved' as const,
+        resolvedAt: nowIso,
+        acknowledgedBy: a.acknowledgedBy ?? operatorId,
+      };
+    });
+    if (resolvedCount > 0) {
+      this.addActivity(operatorId, `Resolved ${resolvedCount} alert(s)`, 'Alerts Console', 'alarm');
+      this.persist();
+    }
+    return {
+      resolvedCount,
+      alarms: actor
+        ? this.listAlarms(100).filter((a) =>
+            a.systemId ? this.canUserAccessSystem(actor, a.systemId) : this.isPrimaryAdmin(actor)
+          )
+        : this.db.alarms,
+    };
   }
 
   public createProject(
@@ -2701,6 +2747,69 @@ export class StateStore {
     };
   }
 
+  public resetEmergencyStop(
+    systemId: string,
+    operatorId = 'Operator'
+  ): { system: ScadaSystemSnapshot; command: HardwareCommand } | null {
+    const sys = this.db.scadaSystems[systemId];
+    if (!sys) return null;
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    const nowIso = new Date().toISOString();
+    const updated: ScadaSystemSnapshot = {
+      ...sys,
+      destinationTank: {
+        ...sys.destinationTank,
+        floorUsers: sys.destinationTank.floorUsers.map((h) => ({
+          ...h,
+          cutoffActive: false,
+        })),
+      },
+      autoControl: {
+        ...sys.autoControl,
+        lastAutoAction: `Emergency Stop cleared to Standby by ${operatorId}`,
+      },
+      hardware: sys.hardware
+        ? {
+            ...sys.hardware,
+            status: 'NORMAL',
+            tripReason: undefined,
+            tripFlags: { vHigh: false, vLow: false, iHigh: false, iLow: false },
+          }
+        : undefined,
+      lastUpdated: nowTime,
+    };
+    this.db.scadaSystems[systemId] = updated;
+    this.db.alarms = this.db.alarms.map((a) =>
+      a.systemId === systemId &&
+      a.status !== 'Resolved' &&
+      a.equipmentName.includes('Emergency Shutdown')
+        ? {
+            ...this.ensureAlertRetentionFields(a),
+            status: 'Resolved' as const,
+            resolvedAt: nowIso,
+            acknowledgedBy: a.acknowledgedBy ?? operatorId,
+          }
+        : a
+    );
+    const command = this.queueHardwareCommand(systemId, 'RESET_EMERGENCY', {
+      clearedBy: operatorId,
+      clearedAt: nowIso,
+    });
+    this.addActivity(
+      operatorId,
+      'Cleared Emergency Stop to Safe Standby',
+      `${sys.blockCode} Block`,
+      'operation',
+      { systemId, visibility: 'BLOCK' }
+    );
+    this.persist();
+    return { system: updated, command };
+  }
+
   public setOperatingMode(
     systemId: string,
     nextMode: OperatingMode,
@@ -3107,6 +3216,20 @@ export class StateStore {
         notifTitle: `Hardware Trip (${prev.blockCode})`,
         notifDetail: tripReason ?? `${voltage}V / ${current}A outside safe limits.`,
       });
+    } else if (hwStatus === 'NORMAL' && prevHw.status === 'TRIP') {
+      const recoveredIso = new Date().toISOString();
+      this.db.alarms = this.db.alarms.map((a) =>
+        a.systemId === sysId &&
+        a.status !== 'Resolved' &&
+        a.category === 'HARDWARE_PROTECTION_TRIP' &&
+        !a.equipmentName.includes('Emergency Shutdown')
+          ? {
+              ...this.ensureAlertRetentionFields(a),
+              status: 'Resolved' as const,
+              resolvedAt: recoveredIso,
+            }
+          : a
+      );
     }
 
     const motor1On = relaysOn && (pkt.motor1On ?? pkt.motorRunning ?? prevHw.motorRelays.motor1On);

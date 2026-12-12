@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 $RootDir = Split-Path -Parent $PSScriptRoot
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
-$stamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
-$zipPath = Join-Path $OutDir "MotorOps-backup-$stamp.zip"
+. (Join-Path $PSScriptRoot 'next-archive-path.ps1')
+$zipPath = Get-NextCountedArchivePath -TargetDir $OutDir
 $stageDir = Join-Path ([System.IO.Path]::GetTempPath()) "motorops-backup-stage-$PID"
 
 if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }

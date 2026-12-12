@@ -40,6 +40,7 @@ export type VcsRemoteCommandKind =
   | 'DIRECTION'
   | 'AUTO_CONFIG'
   | 'EMERGENCY_SHUTDOWN'
+  | 'RESET_EMERGENCY'
   | 'FORGET_WIFI'
   | 'CREATE_BLOCK'
   | 'DELETE_BLOCK'
@@ -312,6 +313,13 @@ export class VcsCloudSyncService {
       modConfig: scoped.modConfig,
       discoveredEsps: scoped.discoveredEsps,
       blockDirectory: scoped.blockDirectory,
+      otaJobs: (this.otaService?.listJobs() ?? [])
+        .filter((job) =>
+          scoped.discoveredEsps.some(
+            (d) => d.deviceId.toUpperCase() === job.deviceId.toUpperCase()
+          ) || this.store.isPrimaryAdmin(user)
+        )
+        .slice(0, 15),
     };
   }
 
@@ -579,6 +587,10 @@ export class VcsCloudSyncService {
       case 'ALARM_ACTION': {
         const alarmId = String(pl.alarmId ?? '');
         const action = String(pl.action ?? '');
+        if (action === 'resolve_all') {
+          this.store.resolveAllAlarms(actor, actorUser);
+          return true;
+        }
         if (!alarmId) return false;
         if (action === 'acknowledge') return Boolean(this.store.acknowledgeAlarm(alarmId, actor));
         if (action === 'resolve') return Boolean(this.store.resolveAlarm(alarmId, actor));
@@ -640,6 +652,19 @@ export class VcsCloudSyncService {
         for (const item of res.commands) {
           this.onHardwareCommand(item.systemId, item.command);
         }
+        return true;
+      }
+      case 'RESET_EMERGENCY': {
+        const targetId =
+          sysId ||
+          Object.keys(this.store.db.scadaSystems).find((id) =>
+            this.store.canUserAccessSystem(actorUser, id)
+          ) ||
+          '';
+        if (!targetId || !this.store.canUserAccessSystem(actorUser, targetId)) return false;
+        const r = this.store.resetEmergencyStop(targetId, actor);
+        if (!r) return false;
+        this.onHardwareCommand(targetId, r.command);
         return true;
       }
       case 'OTA_CONFIG': {

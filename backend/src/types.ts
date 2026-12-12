@@ -629,6 +629,7 @@ export interface HardwareCommand {
     | 'PIN_ASSIGNMENT'
     | 'ESP_MODULE_CONFIG'
     | 'EMERGENCY_SHUTDOWN'
+    | 'RESET_EMERGENCY'
     | 'SERVICE_CMD'
     | 'OTA_UPDATE'
     | 'OTA_CONFIG'

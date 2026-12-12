@@ -1,10 +1,11 @@
 {
-  "version": "1.1.7",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.7/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "46457dbbfaff6b58dce6e781f687de418bf966d8be3672bb4b6386d9d144c09b",
-  "sizeBytes": 1251136,
-  "publishedAt": "2026-12-11T10:43:48Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "1.1.8",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "566a56729f187ecf8d3206d6cac5383a498c947b5548d89665db3ce81b9bb513",
+    "sizeBytes":  1178032,
+    "publishedAt":  "2026-12-12T04:25:25Z",
+    "notes":  "Stage 7 v1.1.8: always-on voltage sensing, MAC telemetry, RESET_EMERGENCY \u0026 2.5s SELECT unlock"
 }

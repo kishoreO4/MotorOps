@@ -425,6 +425,7 @@ export type VcsRemoteCommandKind =
   | 'DIRECTION'
   | 'AUTO_CONFIG'
   | 'EMERGENCY_SHUTDOWN'
+  | 'RESET_EMERGENCY'
   | 'FORGET_WIFI'
   | 'CREATE_BLOCK'
   | 'DELETE_BLOCK'
@@ -450,6 +451,21 @@ export interface PasswordOtpRequestResult {
   smsProvider: string;
   message: string;
   devOtp?: string;
+}
+
+export interface CloudOtaJobItem {
+  jobId: string;
+  deviceId: string;
+  releaseId: string;
+  boardType: string;
+  targetVersion: string;
+  downloadPath: string;
+  downloadUrl?: string;
+  deliveryMode: string;
+  status: 'QUEUED' | 'DOWNLOADING' | 'FLASHING' | 'VERIFIED' | 'FAILED';
+  progressPct: number;
+  errorMessage?: string;
+  updatedAt: string;
 }
 
 interface AppContextValue {
@@ -493,6 +509,7 @@ interface AppContextValue {
   hardwareConnected: boolean;
   blockDirectory: BlockDirectoryEntry[];
   discoveredEsps: DiscoveredEspDevice[];
+  otaJobs: CloudOtaJobItem[];
   scannedAps: ScannedApDevice[];
   wifiStatus: WifiInterfaceStatus | null;
   assignUserHouse: (systemId: string, houseId: string) => Promise<void>;
@@ -585,6 +602,7 @@ interface AppContextValue {
   removePlcChannel: (systemId: string, channelId: string) => Promise<void>;
   setPumpState: (systemId: string, nextState: PumpRunState) => void;
   emergencyShutdown: () => Promise<void>;
+  resetEmergencyStop: (systemId: string) => Promise<void>;
   setOperatingMode: (systemId: string, nextMode: OperatingMode) => void;
   setFlowDirection: (systemId: string, nextDirection: FlowDirection) => void;
   updateAutoControl: (systemId: string, patch: Partial<AutoControlConfig>) => void;
@@ -598,6 +616,7 @@ interface AppContextValue {
   alarms: AlarmItem[];
   acknowledgeAlarm: (alarmId: string) => void;
   resolveAlarm: (alarmId: string) => void;
+  resolveAllAlarms: () => void;
   dismissAlarm: (alarmId: string) => void;
 
   reports: ReportItem[];
@@ -719,6 +738,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [hardwareConnected, setHardwareConnected] = useState(false);
   const [blockDirectory, setBlockDirectory] = useState<BlockDirectoryEntry[]>([]);
   const [discoveredEsps, setDiscoveredEsps] = useState<DiscoveredEspDevice[]>([]);
+  const [cloudOtaJobs, setCloudOtaJobs] = useState<CloudOtaJobItem[]>([]);
   const discoveredEspsRef = useRef(discoveredEsps);
   useEffect(() => {
     discoveredEspsRef.current = discoveredEsps;
@@ -1157,27 +1177,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         const records = Array.isArray(json.data) ? json.data : [];
         const heartbeatRec = records.find((r) => r.recordKey === 'workspace_snapshot');
-        let backendHeartbeatFresh = false;
-        if (heartbeatRec?.payloadJson) {
-          try {
-            const hb = JSON.parse(heartbeatRec.payloadJson) as { updatedAt?: string };
-            const hbAge = hb.updatedAt ? Date.now() - Date.parse(hb.updatedAt) : Number.MAX_SAFE_INTEGER;
-            backendHeartbeatFresh = Number.isFinite(hbAge) && hbAge <= 25000;
-          } catch {
-            backendHeartbeatFresh = false;
-          }
-        }
-        setVcsCloudConnected(backendHeartbeatFresh);
-
-        const targetRecordKey = toUserWorkspaceKey({
-          id: currentUser.id,
-          username: currentUser.username,
-          userTier,
-        });
-        const snapRec = records.find((r) => r.recordKey === targetRecordKey);
-        if (!snapRec?.payloadJson || cancelled) return;
-
-        const snap = JSON.parse(snapRec.payloadJson) as {
+        type VcsSnapShape = {
           updatedAt?: string;
           hardwareConnected?: boolean;
           scadaSystems?: Record<string, ScadaSystemSnapshot>;
@@ -1192,25 +1192,90 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           modConfig?: ModConfig;
           discoveredEsps?: DiscoveredEspDevice[];
           blockDirectory?: BlockDirectoryEntry[];
+          otaJobs?: CloudOtaJobItem[];
         };
+        let primarySnap: VcsSnapShape | null = null;
+        let backendHeartbeatFresh = false;
+        if (heartbeatRec?.payloadJson) {
+          try {
+            primarySnap = JSON.parse(heartbeatRec.payloadJson) as VcsSnapShape;
+            const hbAge = primarySnap.updatedAt
+              ? Date.now() - Date.parse(primarySnap.updatedAt)
+              : Number.MAX_SAFE_INTEGER;
+            backendHeartbeatFresh = Number.isFinite(hbAge) && hbAge <= 25000;
+          } catch {
+            primarySnap = null;
+            backendHeartbeatFresh = false;
+          }
+        }
+        setVcsCloudConnected(backendHeartbeatFresh);
 
-        const ageMs = snap.updatedAt ? Date.now() - Date.parse(snap.updatedAt) : Number.MAX_SAFE_INTEGER;
+        const targetRecordKey = toUserWorkspaceKey({
+          id: currentUser.id,
+          username: currentUser.username,
+          userTier,
+        });
+        const snapRec = records.find((r) => r.recordKey === targetRecordKey);
+        let userSnap: VcsSnapShape | null = null;
+        if (snapRec?.payloadJson) {
+          try {
+            userSnap = JSON.parse(snapRec.payloadJson) as VcsSnapShape;
+          } catch {
+            userSnap = null;
+          }
+        }
+        const snap = userSnap ?? primarySnap;
+        if (!snap || cancelled) return;
+
+        const mergedSystems: Record<string, ScadaSystemSnapshot> = {
+          ...(snap.scadaSystems ?? {}),
+        };
+        const mergedTrends: Record<string, TelemetryTrendPoint[]> = {
+          ...(snap.blockTrends ?? {}),
+        };
+        if (primarySnap?.scadaSystems) {
+          const userHasNone = Object.keys(mergedSystems).length === 0;
+          for (const [sysId, liveSys] of Object.entries(primarySnap.scadaSystems)) {
+            if (liveSys?.dataSource === 'LIVE_HARDWARE' || userHasNone) {
+              mergedSystems[sysId] = liveSys;
+              if (primarySnap.blockTrends?.[sysId]) {
+                mergedTrends[sysId] = primarySnap.blockTrends[sysId];
+              }
+            }
+          }
+        }
+
+        const rawDiscovered = Array.isArray(snap.discoveredEsps) ? [...snap.discoveredEsps] : [];
+        if (Array.isArray(primarySnap?.discoveredEsps)) {
+          for (const dev of primarySnap.discoveredEsps) {
+            if (
+              dev.scope !== 'HOUSE' &&
+              !rawDiscovered.some((d) => d.pairingCode.toUpperCase() === dev.pairingCode.toUpperCase())
+            ) {
+              rawDiscovered.push(dev);
+            }
+          }
+        }
+
+        const effectiveUpdatedAt = primarySnap?.updatedAt ?? snap.updatedAt;
+        const ageMs = effectiveUpdatedAt ? Date.now() - Date.parse(effectiveUpdatedAt) : Number.MAX_SAFE_INTEGER;
         const isFresh = (Number.isFinite(ageMs) && ageMs <= 25000) || backendHeartbeatFresh;
 
-        if (snap.scadaSystems && Object.keys(snap.scadaSystems).length > 0) {
+        if (Object.keys(mergedSystems).length > 0) {
           if (!stateHydratedRef.current) {
             const initCutoffs = new Set<string>();
-            for (const sys of Object.values(snap.scadaSystems)) {
+            for (const sys of Object.values(mergedSystems)) {
               for (const h of sys.destinationTank.floorUsers) {
                 if (h.cutoffActive) initCutoffs.add(`${sys.systemId}:${h.id}`);
               }
             }
             cutoffHouseIdsRef.current = initCutoffs;
           }
-          setScadaSystems(snap.scadaSystems);
+          setScadaSystems(mergedSystems);
         }
-        if (snap.blockTrends) setBlockTrends(snap.blockTrends);
-        if (snap.trendHistory) setTrendHistory(snap.trendHistory);
+        if (Object.keys(mergedTrends).length > 0) setBlockTrends(mergedTrends);
+        if (snap.trendHistory?.length) setTrendHistory(snap.trendHistory);
+        else if (primarySnap?.trendHistory?.length) setTrendHistory(primarySnap.trendHistory);
         if (snap.valveLogs) setValveLogs(snap.valveLogs);
         if (snap.alarms) {
           if (!stateHydratedRef.current) {
@@ -1225,15 +1290,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSettings((prev) => ({ ...DEFAULT_SETTINGS, ...snap.settings, ...prev }));
         }
         if (snap.modConfig) setModConfig(snap.modConfig);
-        if (snap.blockDirectory) setBlockDirectory(snap.blockDirectory);
-        if (Array.isArray(snap.discoveredEsps)) {
+        if (snap.blockDirectory?.length) setBlockDirectory(snap.blockDirectory);
+        else if (primarySnap?.blockDirectory?.length) setBlockDirectory(primarySnap.blockDirectory);
+        if (Array.isArray(snap.otaJobs)) setCloudOtaJobs(snap.otaJobs);
+        else if (Array.isArray(primarySnap?.otaJobs)) setCloudOtaJobs(primarySnap.otaJobs);
+        if (rawDiscovered.length > 0 || Array.isArray(snap.discoveredEsps)) {
           setDiscoveredEsps(
             isFresh
-              ? snap.discoveredEsps
-              : snap.discoveredEsps.map((d) => ({ ...d, remoteControllable: false }))
+              ? rawDiscovered
+              : rawDiscovered.map((d) => ({ ...d, remoteControllable: false }))
           );
         }
-        const resolvedLive = isFresh && Boolean(snap.hardwareConnected);
+        const resolvedLive =
+          isFresh && Boolean(snap.hardwareConnected || primarySnap?.hardwareConnected);
         if (!stateHydratedRef.current) {
           prevHardwareLiveRef.current = resolvedLive;
           stateHydratedRef.current = true;
@@ -2366,6 +2435,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       variant: 'error',
     });
   }, [backendStatus, pushToast, pushVcsRemoteCommand]);
+
+  const resetEmergencyStop = useCallback(
+    async (systemId: string) => {
+      if (backendStatus === 'connected') {
+        try {
+          const res = await apiRequest<{ ok: boolean; system: ScadaSystemSnapshot }>(
+            `/api/systems/${systemId}/reset-emergency`,
+            { method: 'POST' }
+          );
+          if (res.system) {
+            setScadaSystems((prev) => ({ ...prev, [systemId]: res.system }));
+          }
+          pushToast({
+            title: 'Emergency Stop Cleared',
+            description: 'Controller resumed safe standby (pumps remain stopped until started).',
+            variant: 'success',
+          });
+        } catch (err) {
+          pushToast({
+            title: 'Resume Standby Failed',
+            description: err instanceof ApiError ? err.message : 'Unable to clear Emergency Stop.',
+            variant: 'error',
+          });
+        }
+        return;
+      }
+
+      void pushVcsRemoteCommand('RESET_EMERGENCY', systemId);
+      setScadaSystems((prev) => {
+        const sys = prev[systemId];
+        if (!sys) return prev;
+        return {
+          ...prev,
+          [systemId]: {
+            ...sys,
+            destinationTank: {
+              ...sys.destinationTank,
+              floorUsers: sys.destinationTank.floorUsers.map((h) => ({
+                ...h,
+                cutoffActive: false,
+              })),
+            },
+            hardware: sys.hardware
+              ? {
+                  ...sys.hardware,
+                  status: 'NORMAL',
+                  tripReason: undefined,
+                  tripFlags: { vHigh: false, vLow: false, iHigh: false, iLow: false },
+                }
+              : undefined,
+          },
+        };
+      });
+      pushToast({
+        title: 'Emergency Stop Cleared',
+        description: 'Sent resume command to ESP controller over cloud relay.',
+        variant: 'success',
+      });
+    },
+    [backendStatus, pushToast, pushVcsRemoteCommand]
+  );
 
   const setFlowDirection = useCallback(
     (systemId: string, nextDirection: FlowDirection) => {
@@ -3652,6 +3782,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [backendStatus, currentUser, pushToast, pushVcsRemoteCommand]
   );
 
+  const resolveAllAlarms = useCallback(() => {
+    const ackBy = currentUser ? currentUser.operatorId : 'Operator';
+    if (backendStatus === 'connected') {
+      void apiRequest<{ ok: boolean; alarms?: AlarmItem[] }>('/api/alarms/resolve-all', {
+        method: 'POST',
+      })
+        .then((res) => {
+          if (Array.isArray(res.alarms)) setAlarms(res.alarms);
+        })
+        .catch(() => {});
+    } else {
+      void pushVcsRemoteCommand('ALARM_ACTION', undefined, { action: 'resolve_all' });
+    }
+    const resolvedIso = new Date().toISOString();
+    setAlarms((prev) =>
+      prev.map((a) =>
+        a.status === 'Resolved'
+          ? a
+          : {
+              ...a,
+              status: 'Resolved',
+              resolvedAt: resolvedIso,
+              acknowledgedBy: a.acknowledgedBy ?? ackBy,
+            }
+      )
+    );
+    addActivity('Resolved all active alerts', 'Alerts Console', 'alarm');
+    pushToast({
+      title: 'All Alerts Resolved',
+      description: 'Active and acknowledged alerts moved to resolved history.',
+      variant: 'success',
+    });
+  }, [addActivity, backendStatus, currentUser, pushToast, pushVcsRemoteCommand]);
+
   const createProject = useCallback(
     (project: Omit<ProjectItem, 'id' | 'lastUpdated'>) => {
       if (backendStatus === 'connected') {
@@ -4484,6 +4648,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     hardwareConnected,
     blockDirectory,
     discoveredEsps,
+    otaJobs: cloudOtaJobs,
     scannedAps,
     wifiStatus,
     assignUserHouse,
@@ -4517,6 +4682,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setValveState,
     setPumpState,
     emergencyShutdown,
+    resetEmergencyStop,
     setOperatingMode,
     setFlowDirection,
     updateAutoControl,
@@ -4533,6 +4699,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     alarms,
     acknowledgeAlarm,
     resolveAlarm,
+    resolveAllAlarms,
     dismissAlarm,
     reports,
     projects,

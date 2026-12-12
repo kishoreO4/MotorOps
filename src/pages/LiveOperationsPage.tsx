@@ -13,6 +13,7 @@ import {
   Power,
   RotateCcw,
   Save,
+  ShieldAlert,
   Sliders,
   ToggleLeft,
   ToggleRight,
@@ -44,6 +45,7 @@ export const LiveOperationsPage: React.FC = () => {
     setCustomValveState,
     controlPlcChannel,
     setPumpState,
+    resetEmergencyStop,
     setOperatingMode,
     setFlowDirection,
     updateAutoControl,
@@ -613,6 +615,28 @@ export const LiveOperationsPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {(activeScadaSystem.hardware?.lcdLine0?.toUpperCase().includes('EMERGENCY STOP') ||
+        activeScadaSystem.hardware?.tripReason?.toLowerCase().includes('emergency shutdown')) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F3C4C1] bg-[#FDECEA] px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-[#8F1F18]">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-[#C82820]" />
+            <span>
+              <strong>Emergency Stop Active:</strong> Motors, relays, and valves are halted on{' '}
+              <span className="font-mono font-semibold">{activeScadaSystem.blockCode}</span> (live
+              voltage monitoring remains active).
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => void resetEmergencyStop(activeScadaSystem.systemId)}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Resume Standby
+          </Button>
+        </div>
+      )}
         </>
       )}
 

@@ -2,7 +2,8 @@ param(
   [string]$Notes = "MotorOps Stage 7 OTA release",
   [string]$GitHubRepo = "kishoreO4/MotorOps",
   [string]$SiteName = "motorops",
-  [switch]$SkipCompile
+  [switch]$SkipCompile,
+  [switch]$SkipZip
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,4 +66,14 @@ if (Get-Command vcs -ErrorAction SilentlyContinue) {
   & vcs sites upload $SiteName $manifestPath --folder firmware
   & vcs sites upload $SiteName $binPath --folder firmware
   Write-Host "[OTA] Published to https://vcs.gsvee.in/sites/$SiteName/firmware/version.json"
+}
+
+if (-not $SkipZip) {
+  $zipScript = Join-Path $PSScriptRoot 'save-firmware-zip.ps1'
+  if (Test-Path $zipScript) {
+    $savedZip = & $zipScript
+    if ($savedZip) {
+      Write-Host "[OTA] Saved counted firmware zip: $($savedZip.FullName)"
+    }
+  }
 }

@@ -18,7 +18,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "1.1.7"
+#define STAGE7_FW_VERSION        "1.1.8"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 #define DEFAULT_VCS_RELAY_URL    "https://vcs.gsvee.in/sites/motorops/data/esp-relay"
 
@@ -2659,8 +2659,6 @@ void stepNonBlockingCurrent() {
 
 // ================= UPDATE POWER SCREEN ==================
 void updatePowerScreen() {
-  if (menuState != IDLE_DISPLAY) return;
-
   static uint16_t vRing[50] = {0};
   static long vRingSum = 0;
   static int vRingPos = 0;
@@ -2760,11 +2758,18 @@ void updatePowerScreen() {
                          (systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) ||
                          (currentSettings.operationMode != 2 && screenPage == 0);
 
-  if (stateChanged || (readingsChanged && voltageOnScreen)) {
+  if (menuState == IDLE_DISPLAY && (stateChanged || (readingsChanged && voltageOnScreen))) {
     lastTrigVolt = lcdShownVoltage;
     lastTrigCurr10 = curr10;
     lastTrigState = systemState;
     renderIdleDisplay();
+  }
+
+  static unsigned long lastLiveSerialMs = 0;
+  if (millis() - lastLiveSerialMs >= 3000UL) {
+    lastLiveSerialMs = millis();
+    Serial.printf("[Stage7 Live] V=%.1fV (lcd=%dV, adcAvg=%.1f) I=%.2fA P=%.1fW state=%d eStop=%d\n",
+                  Voltage_V, lcdShownVoltage, adcValue, Current_A, Power_W, (int)systemState, emergencyHalted ? 1 : 0);
   }
 }
 
@@ -2827,6 +2832,14 @@ void renderIdleDisplay() {
   static byte prevTripReason = 255;
 
   if (emergencyHalted) {
+    if (forceIdleLcdSync || (millis() - lastLcdSyncMs >= 30000UL)) {
+      lcd.begin(16, 2);
+      lcd.clear();
+      forceIdleLcdSync = false;
+      lastLcdSyncMs = millis();
+      lastDispKey = 255;
+      prevV = -1;
+    }
     if (lastDispKey != 0xEE) {
       lcd.clear();
       lcdPrintAt(0, 0, F("EMERGENCY STOP! "));
@@ -4216,7 +4229,7 @@ void queueMotorOpsBackendSync() {
     httpReqPayload,
     sizeof(httpReqPayload),
     "{\"systemId\":\"%s\",\"deviceId\":\"%s\",\"deviceName\":\"KVIP ESP32 (%s)\",\"apSsid\":\"%s\",\"boardType\":\"ESP32\","
-    "\"firmwareVersion\":\"%s\",\"ipAddress\":\"%s\",\"wifiSsid\":\"%s\","
+    "\"firmwareVersion\":\"%s\",\"ipAddress\":\"%s\",\"macAddress\":\"%s\",\"wifiSsid\":\"%s\","
     "\"otaManifestUrl\":\"%s\",\"otaAutoEnabled\":%s,\"otaStatus\":\"%s\","
     "\"voltageV\":%.1f,\"currentA\":%.2f,\"powerW\":%.1f,"
     "\"destLevelPct\":%d,\"ultrasonicDistanceCm\":%.1f,\"rtcOk\":%s,"
@@ -4230,6 +4243,7 @@ void queueMotorOpsBackendSync() {
     apSsidEsc,
     STAGE7_FW_VERSION,
     WiFi.localIP().toString().c_str(),
+    WiFi.macAddress().c_str(),
     wifiSsidEsc,
     otaUrlEsc,
     otaAutoEnabled ? "true" : "false",
@@ -4318,7 +4332,11 @@ void processPendingHttpSyncResponse() {
         JsonObject pl = cmd["payload"];
         Serial.printf("[MotorOps Cmd] kind=%s\n", kind);
 
-        if (strcmp(kind, "EMERGENCY_SHUTDOWN") == 0) {
+        if (strcmp(kind, "RESET_EMERGENCY") == 0) {
+          emergencyHalted = false;
+          forceIdleLcdSync = true;
+          updatedFromWeb = true;
+        } else if (strcmp(kind, "EMERGENCY_SHUTDOWN") == 0) {
           emergencyHalted = true;
           semiActive = false;
           wlcPumpState = false;
@@ -4485,6 +4503,19 @@ void processPendingHttpSyncResponse() {
 
 void loop() {
   if (emergencyHalted) {
+    // Allow 2.5s hold of SELECT on panel to release Emergency Stop into safe standby
+    static unsigned long eStopHoldStartMs = 0;
+    if (digitalRead(btnSelect) == LOW) {
+      if (eStopHoldStartMs == 0) eStopHoldStartMs = millis();
+      else if (millis() - eStopHoldStartMs >= 2500UL) {
+        emergencyHalted = false;
+        eStopHoldStartMs = 0;
+        forceIdleLcdSync = true;
+        renderIdleDisplay();
+      }
+    } else {
+      eStopHoldStartMs = 0;
+    }
     // Emergency Stop halt: keep live voltage monitoring, LCD halted display, relay cutoff & cloud telemetry/OTA sync active
     sampleFlowTelemetry();
     updatePowerScreen();

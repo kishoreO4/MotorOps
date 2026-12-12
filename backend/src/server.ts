@@ -847,6 +847,20 @@ export function createMotorOpsServer(
     });
   });
 
+  app.post('/api/systems/:id/reset-emergency', requireAuth, (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    if (!ensureSystemAccess(req, res, id)) return;
+    const actor = req.authUser!;
+    const result = store.resetEmergencyStop(id, actor.operatorId);
+    if (!result) {
+      res.status(404).json({ error: `System ${id} not found` });
+      return;
+    }
+    sendHardwareCommand(id, result.command);
+    broadcastState();
+    res.json({ ok: true, system: result.system });
+  });
+
   app.post('/api/systems/:id/mode', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     if (!ensureSystemAccess(req, res, id)) return;
@@ -1009,6 +1023,13 @@ export function createMotorOpsServer(
       a.systemId ? store.canUserAccessSystem(req.authUser!, a.systemId) : store.isPrimaryAdmin(req.authUser!)
     );
     res.json({ alarms: scoped });
+  });
+
+  app.post('/api/alarms/resolve-all', requireAuth, (req: AuthenticatedRequest, res) => {
+    const actor = req.authUser!;
+    const result = store.resolveAllAlarms(actor.operatorId, actor);
+    broadcastState();
+    res.json({ ok: true, resolvedCount: result.resolvedCount, alarms: result.alarms });
   });
 
   app.post('/api/alarms/:id/acknowledge', requireAuth, (req: AuthenticatedRequest, res) => {

@@ -10,24 +10,24 @@ import type { AlarmCategory, AlarmStatus } from '../types/domain';
 const RESOLVED_VIEW_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const AlertsPage: React.FC = () => {
-  const { alarms, acknowledgeAlarm, resolveAlarm, dismissAlarm } = useApp();
+  const { alarms, acknowledgeAlarm, resolveAlarm, resolveAllAlarms, dismissAlarm } = useApp();
   const [query, setQuery] = useState('');
   const [statusTab, setStatusTab] = useState<'ALL' | AlarmStatus>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | AlarmCategory>('ALL');
+  const [renderNowMs] = useState(() => Date.now());
 
   const visibleAlarms = useMemo(() => {
-    const now = Date.now();
     return alarms.filter((a) => {
       if (a.dismissedFromView) return false;
       if (a.status === 'Resolved' && a.resolvedAt) {
         const resolvedMs = Date.parse(a.resolvedAt);
-        if (Number.isFinite(resolvedMs) && now - resolvedMs >= RESOLVED_VIEW_TTL_MS) {
+        if (Number.isFinite(resolvedMs) && renderNowMs - resolvedMs >= RESOLVED_VIEW_TTL_MS) {
           return false;
         }
       }
       return true;
     });
-  }, [alarms]);
+  }, [alarms, renderNowMs]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -56,11 +56,17 @@ export const AlertsPage: React.FC = () => {
         infoTitle="When Alerts Trigger"
         infoText="Alerts appear automatically for real events: high/low voltage or current faults, dry-run trips, excess house water bursts, offline controllers, or unauthorized setting changes."
         right={
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <Badge tone={activeCount > 0 ? 'orange' : 'green'} dot>
               {activeCount} Active
             </Badge>
             <Badge tone="neutral">{ackCount} Acknowledged</Badge>
+            {activeCount + ackCount > 0 && (
+              <Button size="sm" variant="secondary" onClick={resolveAllAlarms}>
+                <CheckCheck className="h-3.5 w-3.5 text-[#4E9B2A]" />
+                Resolve All
+              </Button>
+            )}
           </div>
         }
       />
