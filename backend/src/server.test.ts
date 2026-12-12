@@ -436,7 +436,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     assert.equal(hijack.status, 403);
   });
 
-  it('shows all nearby Wi-Fi devices while prefix filter is paused, still supports KVIP-VARMAN filter & SoftAP provisioning', async () => {
+  it('filters nearby Wi-Fi devices strictly to KVIP controllers & supports SoftAP provisioning', async () => {
     const scanRes = await fetch(`${baseUrl}/api/hardware/wifi-scan`, {
       headers: { Authorization: `Bearer ${userToken}` },
     });
@@ -446,19 +446,19 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       apDevices: Array<{ ssid: string; pairingCode: string }>;
       wifiStatus: { connectedSsid?: string };
     };
-    assert.equal(scanBody.apPrefix, 'KVIP-VARMAN');
-    assert.equal(scanBody.apDevices.length, 2);
+    assert.equal(scanBody.apPrefix, 'KVIP');
+    assert.equal(scanBody.apDevices.length, 1);
     assert.equal(scanBody.apDevices[0].ssid, 'KVIP-VARMAN');
-    assert.equal(scanBody.apDevices[1].ssid, 'GSV_Electrical_Enterprises');
     assert.equal(scanBody.wifiStatus.connectedSsid, 'GSV_Electrical_Enterprises');
 
-    // Verify prefix-only parser still isolates KVIP-VARMAN when re-enabled
+    // Verify KVIP keyword filter allows KVIP01_VARMA & KVIP-VARMAN while rejecting non-KVIP networks
     const strictOnly = parseNetshNetworks(
-      'SSID 1 : Neighbor-Router\n  Signal : 70%\nSSID 2 : KVIP-VARMAN\n  Signal : 94%\n',
+      'SSID 1 : Neighbor-Router\n  Signal : 70%\nSSID 2 : KVIP01_VARMA\n  Signal : 94%\nSSID 3 : KVIP-VARMAN\n  Signal : 88%\n',
       true
     );
-    assert.equal(strictOnly.length, 1);
-    assert.equal(strictOnly[0].ssid, 'KVIP-VARMAN');
+    assert.equal(strictOnly.length, 2);
+    assert.equal(strictOnly[0].ssid, 'KVIP01_VARMA');
+    assert.equal(strictOnly[1].ssid, 'KVIP-VARMAN');
 
     // Pair with KVIP-VARMAN SoftAP
     const pairRes = await fetch(`${baseUrl}/api/hardware/wifi-pair`, {

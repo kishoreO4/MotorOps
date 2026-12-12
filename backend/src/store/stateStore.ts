@@ -3981,13 +3981,19 @@ export class StateStore {
       return modName;
     }
     const explicit = dev.deviceName?.trim();
-    if (explicit && explicit !== 'V-VARMA Controller' && explicit !== 'Wi-Fi AP') {
+    if (
+      explicit &&
+      explicit !== 'V-VARMA Controller' &&
+      explicit !== 'Wi-Fi AP' &&
+      !explicit.startsWith('KVIP ESP32 (')
+    ) {
       return explicit;
     }
     const boardLabel = dev.boardType || resolveBoardProfile(dev.firmwareVersion).boardId;
     if (dev.apSsid?.trim()) {
       const cleanAp = dev.apSsid.trim();
-      return cleanAp.toUpperCase().startsWith('KVIP')
+      if (cleanAp.toUpperCase() === 'KVIP01_VARMA') return cleanAp;
+      return cleanAp.toUpperCase().includes('KVIP')
         ? `KVIP ${boardLabel} (${cleanAp})`
         : `${cleanAp} (${boardLabel})`;
     }

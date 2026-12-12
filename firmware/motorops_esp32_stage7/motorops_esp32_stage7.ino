@@ -42,7 +42,7 @@ const unsigned long OTA_BOOT_DELAY_MS    = 45000UL;
 const unsigned long OTA_POLL_INTERVAL_MS = 180000UL;
 
 WebServer wifiProvisionServer(80);
-char stage7ApSsid[32]        = "KVIP-VARMAN-CTRL";
+char stage7ApSsid[32]        = "KVIP01_VARMA";
 char stage7PairingCode[20]   = "GSV-CTRL";
 bool stage7ApActive          = false;
 bool stage7WebStarted        = false;
@@ -3243,7 +3243,7 @@ void buildStage7ApIdentity() {
     mac[4] = (uint8_t)((efuse >> 32) & 0xFF);
     mac[5] = (uint8_t)((efuse >> 40) & 0xFF);
   }
-  snprintf(stage7ApSsid, sizeof(stage7ApSsid), "KVIP-VARMAN-%02X%02X", mac[4], mac[5]);
+  strlcpy(stage7ApSsid, "KVIP01_VARMA", sizeof(stage7ApSsid));
   snprintf(stage7PairingCode, sizeof(stage7PairingCode), "GSV-%02X%02X", mac[4], mac[5]);
 }
 
@@ -3613,8 +3613,9 @@ void registerStage7WifiRoutes() {
     String macStr = WiFi.macAddress();
     String curSsid = (WiFi.status() == WL_CONNECTED) ? WiFi.SSID() : String("");
     String info = "{";
-    info += "\"brand\":\"V-VARMA Controller\",";
+    info += "\"brand\":\"KVIP01_VARMA\",";
     info += "\"deviceId\":\"" + String(activeDeviceId) + "\",";
+    info += "\"deviceName\":\"KVIP01_VARMA\",";
     info += "\"pairingCode\":\"" + String(stage7PairingCode) + "\",";
     info += "\"systemId\":\"" + String(activeSystemId) + "\",";
     info += "\"boardType\":\"ESP32\",";
@@ -3643,7 +3644,7 @@ void registerStage7WifiRoutes() {
   wifiProvisionServer.on("/api/device", HTTP_GET, []() {
     String json = "{";
     json += "\"device_id\":\"" + String(activeDeviceId) + "\",";
-    json += "\"device_name\":\"V-VARMA Controller\",";
+    json += "\"device_name\":\"KVIP01_VARMA\",";
     json += "\"mac_address\":\"" + WiFi.macAddress() + "\",";
     json += "\"firmware_version\":\"" + String(STAGE7_FW_VERSION) + "\",";
     json += "\"wifi_ssid\":\"" + String((WiFi.status() == WL_CONNECTED) ? WiFi.SSID() : String(stage7ApSsid)) + "\",";
@@ -4337,7 +4338,7 @@ void queueMotorOpsBackendSync() {
   snprintf(
     httpReqPayload,
     sizeof(httpReqPayload),
-    "{\"systemId\":\"%s\",\"deviceId\":\"%s\",\"deviceName\":\"KVIP ESP32 (%s)\",\"apSsid\":\"%s\",\"boardType\":\"ESP32\","
+    "{\"systemId\":\"%s\",\"deviceId\":\"%s\",\"deviceName\":\"%s\",\"apSsid\":\"%s\",\"boardType\":\"ESP32\","
     "\"firmwareVersion\":\"%s\",\"ipAddress\":\"%s\",\"macAddress\":\"%s\",\"wifiSsid\":\"%s\","
     "\"otaManifestUrl\":\"%s\",\"otaAutoEnabled\":%s,\"otaStatus\":\"%s\","
     "\"voltageV\":%.1f,\"currentA\":%.3f,\"powerW\":%.1f,"
@@ -4348,7 +4349,7 @@ void queueMotorOpsBackendSync() {
     "\"motorRunning\":%s,\"lcdPage\":%u,\"lcdLine0\":\"%s\",\"lcdLine1\":\"%s\"}",
     activeSystemId,
     activeDeviceId,
-    stage7ApSsid,
+    apSsidEsc,
     apSsidEsc,
     STAGE7_FW_VERSION,
     WiFi.localIP().toString().c_str(),

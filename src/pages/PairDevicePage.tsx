@@ -77,10 +77,14 @@ const NETWORK_GRADIENTS = [
   'from-[#334155] to-[#64748B]',
 ];
 
+function isKvipName(value?: string | null): boolean {
+  return Boolean(value && value.toUpperCase().includes('KVIP'));
+}
+
 function getNetworkLogoMeta(ssid: string): { letter: string; gradient: string } {
   const clean = ssid.trim();
   const firstAlnum = clean.match(/[A-Za-z0-9]/)?.[0]?.toUpperCase() ?? '?';
-  if (clean.toLowerCase().startsWith('kvip')) {
+  if (clean.toLowerCase().includes('kvip')) {
     return { letter: firstAlnum, gradient: NETWORK_GRADIENTS[0] };
   }
   let hash = 0;
@@ -240,7 +244,12 @@ export const PairDevicePage: React.FC = () => {
   const effectiveHouseId =
     userTier === 'Admin' ? targetHouseId : currentUser?.assignedHouseId || '';
   const selectedBlock = scadaSystems[effectiveSystemId];
-  const controllableDevices = discoveredEsps.filter((dev) => dev.remoteControllable === true);
+  const visibleScannedAps = scannedAps.filter((ap) => isKvipName(ap.ssid));
+  const controllableDevices = discoveredEsps.filter(
+    (dev) =>
+      dev.remoteControllable === true &&
+      (isKvipName(dev.deviceName) || isKvipName(dev.apSsid) || isKvipName(dev.deviceId))
+  );
 
   const runDeviceScan = async () => {
     setScanning(true);
@@ -706,8 +715,8 @@ export const PairDevicePage: React.FC = () => {
                     <div className="absolute left-1/2 top-0 h-1/2 w-[3.5px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#21570E] via-[#4E9B2A] to-transparent shadow-[0_0_10px_rgba(45,110,21,0.75)]" />
                   </div>
 
-                  {/* Discovered devices appear on the radar with network-specific badges */}
-                  {scannedAps.map((ap, idx) => {
+                  {/* Discovered KVIP devices appear on the radar with network-specific badges */}
+                  {visibleScannedAps.map((ap, idx) => {
                     const angleRad = ((idx * 137.5 + 35) * Math.PI) / 180;
                     const radiusPct = 36;
                     const leftPct = 50 + radiusPct * Math.cos(angleRad);
@@ -754,10 +763,10 @@ export const PairDevicePage: React.FC = () => {
                   />
                 </div>
 
-                {scannedAps.length > 0 && (
+                {visibleScannedAps.length > 0 && (
                   <div className="mt-5 w-full max-w-xl border-t border-[#DCE5DA] pt-3 text-left">
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      {scannedAps.map((ap) => (
+                      {visibleScannedAps.map((ap) => (
                         <button
                           key={ap.ssid}
                           type="button"
@@ -1023,8 +1032,8 @@ export const PairDevicePage: React.FC = () => {
           <div className="bg-[#FAFBF9]/50 p-2.5 sm:p-3.5">
             {controllableDevices.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[#D4E2CF] bg-white px-3 py-4 text-center text-xs text-[#74817B]">
-                No remotely controllable ESP devices online right now. Devices appear here with
-                their hardware name (e.g. <span className="font-mono">KVIP ESP32</span>) only
+                No remotely controllable KVIP ESP devices online right now. Devices appear here with
+                their hardware name (e.g. <span className="font-mono">KVIP01_VARMA</span>) only
                 while actively connected and reachable for remote control.
               </div>
             ) : (

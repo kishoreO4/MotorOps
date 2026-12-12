@@ -7,10 +7,13 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-export const MOTOROPS_AP_PREFIX = 'KVIP-VARMAN';
-// Paused name-only filtering so all available Wi-Fi devices appear during scanning/testing;
-// flip back to `true` when restricting discovery strictly to `KVIP-VARMAN*` controllers.
-export const FILTER_BY_DEVICE_PREFIX_ONLY = false;
+export const MOTOROPS_AP_PREFIX = 'KVIP';
+export const FILTER_BY_DEVICE_PREFIX_ONLY = true;
+
+/** Returns true when an AP SSID belongs to a KVIP controller. */
+export function isKvipControllerName(value?: string | null): boolean {
+  return Boolean(value && value.toUpperCase().includes(MOTOROPS_AP_PREFIX));
+}
 export const DEFAULT_ESP_AP_GATEWAY = 'http://192.168.4.1';
 
 export interface WifiInterfaceStatus {
@@ -176,11 +179,12 @@ function buildScannedApEntry(
 ): ScannedApDevice | null {
   const ssid = raw.ssid.trim();
   if (!ssid) return null;
-  const isAssignedPrefix = ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase());
-  if (filterByPrefix && !isAssignedPrefix) return null;
+  const hasKvip = isKvipControllerName(ssid);
+  if (filterByPrefix && !hasKvip) return null;
 
-  const rawSuffix = isAssignedPrefix
-    ? ssid.slice(MOTOROPS_AP_PREFIX.length).replace(/^[-_\s]+/, '')
+  const isLegacyPrefix = ssid.toLowerCase().startsWith('kvip-varman');
+  const rawSuffix = isLegacyPrefix
+    ? ssid.slice('kvip-varman'.length).replace(/^[-_\s]+/, '')
     : ssid.replace(/[^A-Za-z0-9]/g, '').slice(-4);
   const suffix = rawSuffix.trim().toUpperCase() || 'NODE';
   return {
@@ -255,7 +259,7 @@ export function parseRouterNetworks(raw: string): RouterNetworkSummary[] {
   let cur: Partial<RouterNetworkSummary> | null = null;
   const commit = () => {
     if (!cur?.ssid) return;
-    if (cur.ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase())) return;
+    if (isKvipControllerName(cur.ssid)) return;
     found.push({
       ssid: cur.ssid,
       signalPct: cur.signalPct ?? 0,
@@ -604,7 +608,7 @@ export class WindowsWifiDriver implements WifiDriver {
     if (liveList !== null) {
       const bySsid = new Map<string, RouterNetworkSummary>();
       for (const raw of liveList) {
-        if (raw.ssid.toLowerCase().startsWith(MOTOROPS_AP_PREFIX.toLowerCase())) continue;
+        if (isKvipControllerName(raw.ssid)) continue;
         const prev = bySsid.get(raw.ssid);
         if (!prev || raw.signalPct > prev.signalPct) {
           bySsid.set(raw.ssid, {
