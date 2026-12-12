@@ -134,7 +134,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             { to: '/settings?tab=Options', label: 'Hide Options', icon: Sliders, adminOnly: true },
             { to: '/settings?tab=Valves', label: 'Valves & Flow', icon: Droplets, adminOnly: true },
             { to: '/settings?tab=Notifications', label: 'Notification Settings', icon: Bell },
-            { to: '/settings?tab=Developer', label: 'Developer Options', icon: ShieldCheck },
+            {
+              to: '/settings?tab=Developer',
+              label: 'Developer Options',
+              icon: ShieldCheck,
+              iconClassName: 'text-[#FF1F1F]',
+            },
           ],
         },
       ],
