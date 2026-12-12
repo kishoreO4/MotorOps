@@ -276,12 +276,31 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               className="transition-opacity duration-100 group-active:opacity-25"
             />
 
-            {/* Raised Mushroom Head (Red for Emergency Stop, Green for Release Stop) */}
+            {/* Raised Mushroom Head (Red for Emergency Stop, Glowing Green for Release Stop) */}
             <g
+              style={
+                isEmergencyStopped
+                  ? {
+                      filter:
+                        'drop-shadow(0 0 5px rgba(74,222,128,0.85)) drop-shadow(0 0 11px rgba(34,197,94,0.55))',
+                    }
+                  : undefined
+              }
               className={`transition-transform duration-100 group-hover:brightness-105 group-active:translate-x-[0.8px] group-active:translate-y-[1.8px] ${
                 shuttingDown ? 'translate-x-[0.8px] translate-y-[1.8px]' : ''
               }`}
             >
+              {isEmergencyStopped && (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="27.4"
+                  fill="rgba(74, 222, 128, 0.22)"
+                  stroke="#86EFAC"
+                  strokeOpacity="0.65"
+                  strokeWidth="1.2"
+                />
+              )}
               {/* Cylindrical skirt / knurled grip rim */}
               <circle
                 cx="50"
@@ -313,37 +332,38 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                 strokeWidth="0.8"
               />
 
-              {/* 3 Molded Circular Twist-Release Arrows on Cap */}
-              {[0, 120, 240].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 50 50)`}>
-                  <path
-                    d="M 52.5,35.4 A 14.8,14.8 0 0,1 63.6,44.5"
-                    fill="none"
-                    stroke={isEmergencyStopped ? '#14532D' : '#7F1D1D'}
-                    strokeOpacity="0.58"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M 52.5,34.9 A 14.8,14.8 0 0,1 63.6,44.0"
-                    fill="none"
-                    stroke={isEmergencyStopped ? '#BBF7D0' : '#FCA5A5'}
-                    strokeOpacity="0.68"
-                    strokeWidth="1.3"
-                    strokeLinecap="round"
-                  />
-                  <polygon
-                    points="65.2,46.6 60.6,44.4 64.4,41.6"
-                    fill={isEmergencyStopped ? '#166534' : '#991B1B'}
-                    opacity="0.78"
-                  />
-                  <polygon
-                    points="64.8,46.0 60.8,44.0 64.0,41.7"
-                    fill={isEmergencyStopped ? '#BBF7D0' : '#FCA5A5'}
-                    opacity="0.68"
-                  />
-                </g>
-              ))}
+              {/* 3 Molded Circular Twist-Release Arrows on Red Emergency Stop Cap Only */}
+              {!isEmergencyStopped &&
+                [0, 120, 240].map((deg) => (
+                  <g key={deg} transform={`rotate(${deg} 50 50)`}>
+                    <path
+                      d="M 52.5,35.4 A 14.8,14.8 0 0,1 63.6,44.5"
+                      fill="none"
+                      stroke="#7F1D1D"
+                      strokeOpacity="0.58"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M 52.5,34.9 A 14.8,14.8 0 0,1 63.6,44.0"
+                      fill="none"
+                      stroke="#FCA5A5"
+                      strokeOpacity="0.68"
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points="65.2,46.6 60.6,44.4 64.4,41.6"
+                      fill="#991B1B"
+                      opacity="0.78"
+                    />
+                    <polygon
+                      points="64.8,46.0 60.8,44.0 64.0,41.7"
+                      fill="#FCA5A5"
+                      opacity="0.68"
+                    />
+                  </g>
+                ))}
 
               {/* Subtle glossy dome reflection */}
               <ellipse
