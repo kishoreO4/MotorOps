@@ -163,14 +163,14 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
           >
             <defs>
               <linearGradient id="estop-box-yellow" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor={isEmergencyStopped ? '#BBF7D0' : '#FDE047'} />
-                <stop offset="45%" stopColor={isEmergencyStopped ? '#4ADE80' : '#EAB308'} />
-                <stop offset="100%" stopColor={isEmergencyStopped ? '#16A34A' : '#CA8A04'} />
+                <stop offset="0%" stopColor="#FDE047" />
+                <stop offset="45%" stopColor="#EAB308" />
+                <stop offset="100%" stopColor="#CA8A04" />
               </linearGradient>
               <radialGradient id="estop-disc-yellow" cx="42%" cy="38%" r="65%">
-                <stop offset="0%" stopColor={isEmergencyStopped ? '#DCFCE7' : '#FEF08A'} />
-                <stop offset="55%" stopColor={isEmergencyStopped ? '#86EFAC' : '#FACC15'} />
-                <stop offset="100%" stopColor={isEmergencyStopped ? '#22C55E' : '#D99B07'} />
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="55%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#D99B07" />
               </radialGradient>
               <radialGradient id="estop-mushroom-cap" cx="38%" cy="32%" r="68%">
                 <stop offset="0%" stopColor={isEmergencyStopped ? '#BBF7D0' : '#FCA5A5'} />
@@ -184,8 +184,8 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
             </defs>
 
             {/* Thicker dark outer housing frame */}
-            <rect x="1.5" y="1.5" width="97" height="97" rx="15" fill={isEmergencyStopped ? '#052E16' : '#1F2937'} />
-            {/* Faceplate: hazard yellow for stop, emerald-green for release */}
+            <rect x="1.5" y="1.5" width="97" height="97" rx="15" fill="#1F2937" />
+            {/* Classic Industrial Hazard Yellow Faceplate */}
             <rect
               x="6"
               y="6"
@@ -193,7 +193,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               height="88"
               rx="11.5"
               fill="url(#estop-box-yellow)"
-              stroke={isEmergencyStopped ? '#15803D' : '#A16207'}
+              stroke="#A16207"
               strokeWidth="1"
             />
             <rect
@@ -215,7 +215,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               { x: 86, y: 86, rot: 22 },
             ].map((s, idx) => (
               <g key={idx} transform={`translate(${s.x}, ${s.y})`}>
-                <circle r="5.0" fill={isEmergencyStopped ? '#14532D' : '#854D0E'} opacity="0.4" />
+                <circle r="5.0" fill="#854D0E" opacity="0.4" />
                 <circle r="4.1" fill="#1F2937" stroke="#030712" strokeWidth="0.7" />
                 <g transform={`rotate(${s.rot})`}>
                   <rect x="-2.3" y="-0.65" width="4.6" height="1.3" rx="0.4" fill="#030712" />
@@ -231,7 +231,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               cy="50"
               r="38.5"
               fill="url(#estop-disc-yellow)"
-              stroke={isEmergencyStopped ? '#15803D' : '#A16207'}
+              stroke="#A16207"
               strokeWidth="0.9"
             />
             <circle
@@ -245,25 +245,25 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
 
             {/* Curved Legend Text */}
             <text
-              fill={isEmergencyStopped ? '#052E16' : '#111827'}
+              fill="#111827"
               fontSize="7.3"
               fontWeight="900"
               letterSpacing="0.85"
               fontFamily="system-ui, -apple-system, sans-serif"
             >
               <textPath href="#estop-top-legend" startOffset="50%" textAnchor="middle">
-                {isEmergencyStopped ? 'RELEASE' : 'EMERGENCY'}
+                EMERGENCY
               </textPath>
             </text>
             <text
-              fill={isEmergencyStopped ? '#052E16' : '#111827'}
+              fill="#111827"
               fontSize="7.6"
               fontWeight="900"
               letterSpacing="1.35"
               fontFamily="system-ui, -apple-system, sans-serif"
             >
               <textPath href="#estop-bot-legend" startOffset="50%" textAnchor="middle">
-                {isEmergencyStopped ? 'E-STOP' : 'STOP'}
+                STOP
               </textPath>
             </text>
 
