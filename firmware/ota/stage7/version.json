@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.8",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "311c6195092937aa5bf0375309a25c40034046099b2d4f2b8fa88705db2edbae",
-    "sizeBytes":  1181072,
-    "publishedAt":  "2026-12-12T11:05:28Z",
-    "notes":  "Stage 7 v1.1.8: 21-point quadratic calibration for CT mA and AC Voltage"
+  "version": "1.1.8",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "35ce4273950d59a946ce5915beac4c7c8a7394d296a3af8adeab506b2dd94a3d",
+  "sizeBytes": 1254736,
+  "publishedAt": "2026-12-12T11:08:16Z",
+  "notes": "Automated GitHub OTA build"
 }
