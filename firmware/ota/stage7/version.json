@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.8",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "352f18e433e84ee976d8727c6f54b562f67a960e5eebc1fc8568d9727c47abb4",
-    "sizeBytes":  1179216,
-    "publishedAt":  "2026-12-12T06:52:19Z",
-    "notes":  "Stage 7 v1.1.8: mA current sensing \u0026 E-Stop release resume"
+  "version": "1.1.8",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "d52c0a01ff9d56a23f7159c168543bebf8b43e31b19f289fa725a8bdc2fe8f01",
+  "sizeBytes": 1252928,
+  "publishedAt": "2026-12-12T06:55:03Z",
+  "notes": "Automated GitHub OTA build"
 }
