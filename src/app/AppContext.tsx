@@ -602,6 +602,7 @@ interface AppContextValue {
   removePlcChannel: (systemId: string, channelId: string) => Promise<void>;
   setPumpState: (systemId: string, nextState: PumpRunState) => void;
   emergencyShutdown: () => Promise<void>;
+  releaseEmergencyStop: () => Promise<void>;
   resetEmergencyStop: (systemId: string) => Promise<void>;
   setOperatingMode: (systemId: string, nextMode: OperatingMode) => void;
   setFlowDirection: (systemId: string, nextDirection: FlowDirection) => void;
@@ -2442,6 +2443,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title: 'Emergency Shutdown Activated',
       description: 'All motors stopped, all valves closed, and all house outlets shut off.',
       variant: 'error',
+    });
+  }, [backendStatus, pushToast, pushVcsRemoteCommand]);
+
+  const releaseEmergencyStop = useCallback(async () => {
+    if (backendStatus === 'connected') {
+      try {
+        const res = await apiRequest<{
+          ok: boolean;
+          affectedSystems: number;
+          scadaSystems: Record<string, ScadaSystemSnapshot>;
+          alarms?: AlarmItem[];
+          activities?: ActivityItem[];
+          notifications?: NotificationItem[];
+        }>('/api/emergency-release', { method: 'POST' });
+        if (res.scadaSystems) setScadaSystems(res.scadaSystems);
+        if (res.alarms) setAlarms(res.alarms);
+        if (res.activities) setActivities(res.activities);
+        if (res.notifications) setNotifications(res.notifications);
+        pushToast({
+          title: 'Emergency Stop Released',
+          description: 'System unlocked and normal controller functions resumed.',
+          variant: 'success',
+        });
+      } catch (err) {
+        if (err instanceof ApiError) {
+          pushToast({
+            title: 'Release Emergency Failed',
+            description: err.message,
+            variant: 'error',
+          });
+        } else {
+          setBackendStatus('offline');
+        }
+      }
+      return;
+    }
+
+    const ids = Object.keys(scadaSystemsRef.current);
+    for (const id of ids) {
+      void pushVcsRemoteCommand('RESET_EMERGENCY', id);
+    }
+    setScadaSystems((prev) => {
+      const next: Record<string, ScadaSystemSnapshot> = {};
+      for (const [id, sys] of Object.entries(prev)) {
+        next[id] = {
+          ...sys,
+          operatingMode: 'AUTO',
+          suctionValveState: 'OPEN',
+          dischargeValveState: 'OPEN',
+          outletValveState: 'OPEN',
+          destinationTank: {
+            ...sys.destinationTank,
+            floorUsers: sys.destinationTank.floorUsers.map((h) => ({
+              ...h,
+              cutoffActive: false,
+            })),
+          },
+          autoControl: {
+            ...sys.autoControl,
+            timingMode: 'WLC',
+            lastAutoAction: 'Emergency Stop released — system functions resumed',
+          },
+          hardware: sys.hardware
+            ? {
+                ...sys.hardware,
+                status: 'NORMAL',
+                tripReason: undefined,
+                tripFlags: { vHigh: false, vLow: false, iHigh: false, iLow: false },
+              }
+            : undefined,
+        };
+      }
+      return next;
+    });
+    pushToast({
+      title: 'Emergency Stop Released',
+      description: 'Controller resumed normal operation across motors, valves, and timers.',
+      variant: 'success',
     });
   }, [backendStatus, pushToast, pushVcsRemoteCommand]);
 
@@ -4710,6 +4789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setValveState,
     setPumpState,
     emergencyShutdown,
+    releaseEmergencyStop,
     resetEmergencyStop,
     setOperatingMode,
     setFlowDirection,

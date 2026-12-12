@@ -476,6 +476,17 @@ export class StateStore {
   private usersIndexCount = -1;
   private usersById = new Map<string, StoredUserRecord>();
   private usersByLookup = new Map<string, StoredUserRecord[]>();
+  private readonly preEmergencyRestore = new Map<
+    string,
+    {
+      operatingMode: OperatingMode;
+      timingMode: AutoControlConfig['timingMode'];
+      suctionValveState: ValveState;
+      dischargeValveState: ValveState;
+      outletValveState: ValveState;
+      customValves: Record<string, ValveState>;
+    }
+  >();
 
   constructor(repo?: MotorOpsRepository, hardwareTimeoutMs = 15000) {
     this.repo = repo ?? new JsonMotorOpsRepository();
@@ -2709,6 +2720,21 @@ export class StateStore {
       // Clear stale queued start commands so shutdown takes immediate precedence
       this.pendingCommands = this.pendingCommands.filter((c) => c.systemId !== systemId);
 
+      if (!this.preEmergencyRestore.has(systemId)) {
+        const customMap: Record<string, ValveState> = {};
+        for (const cv of sys.customValves ?? []) {
+          customMap[cv.id] = cv.state;
+        }
+        this.preEmergencyRestore.set(systemId, {
+          operatingMode: sys.operatingMode,
+          timingMode: sys.autoControl?.timingMode ?? 'MANUAL',
+          suctionValveState: sys.suctionValveState,
+          dischargeValveState: sys.dischargeValveState,
+          outletValveState: sys.outletValveState,
+          customValves: customMap,
+        });
+      }
+
       const updated: ScadaSystemSnapshot = {
         ...sys,
         operatingMode: 'MANUAL',
@@ -2823,8 +2849,24 @@ export class StateStore {
       second: '2-digit',
     });
     const nowIso = new Date().toISOString();
+    const saved = this.preEmergencyRestore.get(systemId);
+    this.preEmergencyRestore.delete(systemId);
+    const restoredOpMode: OperatingMode = saved?.operatingMode ?? 'AUTO';
+    const restoredTimingMode = saved?.timingMode ?? 'WLC';
+    const restoredSuction: ValveState = saved?.suctionValveState ?? 'OPEN';
+    const restoredDischarge: ValveState = saved?.dischargeValveState ?? 'OPEN';
+    const restoredOutlet: ValveState = saved?.outletValveState ?? 'OPEN';
+
     const updated: ScadaSystemSnapshot = {
       ...sys,
+      operatingMode: restoredOpMode,
+      suctionValveState: restoredSuction,
+      dischargeValveState: restoredDischarge,
+      outletValveState: restoredOutlet,
+      customValves: (sys.customValves ?? []).map((v) => ({
+        ...v,
+        state: saved?.customValves[v.id] ?? v.state,
+      })),
       destinationTank: {
         ...sys.destinationTank,
         floorUsers: sys.destinationTank.floorUsers.map((h) => ({
@@ -2834,7 +2876,8 @@ export class StateStore {
       },
       autoControl: {
         ...sys.autoControl,
-        lastAutoAction: `Emergency Stop cleared to Standby by ${operatorId}`,
+        timingMode: restoredTimingMode,
+        lastAutoAction: `Emergency Stop released by ${operatorId} — resumed ${restoredOpMode} operation`,
       },
       hardware: sys.hardware
         ? {
@@ -2862,16 +2905,53 @@ export class StateStore {
     const command = this.queueHardwareCommand(systemId, 'RESET_EMERGENCY', {
       clearedBy: operatorId,
       clearedAt: nowIso,
+      mode: restoredOpMode,
+      timingMode: restoredTimingMode,
     });
     this.addActivity(
       operatorId,
-      'Cleared Emergency Stop to Safe Standby',
+      'Released Emergency Stop and resumed system functions',
       `${sys.blockCode} Block`,
       'operation',
       { systemId, visibility: 'BLOCK' }
     );
     this.persist();
     return { system: updated, command };
+  }
+
+  public releaseEmergencyAll(
+    operatorId = 'Operator',
+    actor?: AuthUser
+  ): {
+    affectedSystems: number;
+    commands: Array<{ systemId: string; command: HardwareCommand }>;
+    scadaSystems: Record<string, ScadaSystemSnapshot>;
+  } {
+    const commands: Array<{ systemId: string; command: HardwareCommand }> = [];
+    const systemIds = Object.keys(this.db.scadaSystems).filter((id) =>
+      actor ? this.canUserAccessSystem(actor, id) : true
+    );
+    let affected = 0;
+    for (const systemId of systemIds) {
+      const sys = this.db.scadaSystems[systemId];
+      if (!sys) continue;
+      const isHalted =
+        this.preEmergencyRestore.has(systemId) ||
+        Boolean(sys.hardware?.tripReason?.toLowerCase().includes('emergency')) ||
+        Boolean(sys.hardware?.lcdLine0?.toUpperCase().includes('EMERGENCY ST')) ||
+        Boolean(sys.autoControl?.lastAutoAction?.toUpperCase().includes('EMERGENCY SHUTDOWN'));
+      if (!isHalted && systemIds.length > 1) continue;
+      const res = this.resetEmergencyStop(systemId, operatorId);
+      if (res) {
+        affected++;
+        commands.push({ systemId, command: res.command });
+      }
+    }
+    return {
+      affectedSystems: affected,
+      commands,
+      scadaSystems: this.db.scadaSystems,
+    };
   }
 
   public setOperatingMode(

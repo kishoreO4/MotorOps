@@ -848,6 +848,24 @@ export function createMotorOpsServer(
     });
   });
 
+  app.post('/api/emergency-release', requireAuth, (req: AuthenticatedRequest, res) => {
+    const actor = req.authUser!;
+    const result = store.releaseEmergencyAll(actor.operatorId, actor);
+    for (const item of result.commands) {
+      sendHardwareCommand(item.systemId, item.command);
+    }
+    broadcastState();
+    const scoped = store.getScopedWorkspaceForUser(actor);
+    res.json({
+      ok: true,
+      affectedSystems: result.affectedSystems,
+      scadaSystems: scoped.scadaSystems,
+      alarms: scoped.alarms,
+      activities: scoped.activities,
+      notifications: scoped.notifications,
+    });
+  });
+
   app.post('/api/systems/:id/reset-emergency', requireAuth, (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     if (!ensureSystemAccess(req, res, id)) return;

@@ -38,13 +38,22 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
     markAllNotificationsRead,
     setCommandPaletteOpen,
     equipment,
+    scadaSystems,
     emergencyShutdown,
+    releaseEmergencyStop,
   } = useApp();
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [confirmStopOpen, setConfirmStopOpen] = useState(false);
   const [shuttingDown, setShuttingDown] = useState(false);
+
+  const isEmergencyStopped = Object.values(scadaSystems).some(
+    (sys) =>
+      sys.hardware?.lcdLine0?.toUpperCase().includes('EMERGENCY ST') ||
+      sys.hardware?.tripReason?.toLowerCase().includes('emergency') ||
+      sys.autoControl?.lastAutoAction?.toUpperCase().includes('EMERGENCY SHUTDOWN')
+  );
 
   React.useEffect(() => {
     if (!confirmStopOpen) return;
@@ -57,11 +66,15 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [confirmStopOpen, shuttingDown]);
 
-  const handleEmergencyShutdown = async () => {
+  const handleConfirmEmergencyAction = async () => {
     if (shuttingDown) return;
     setShuttingDown(true);
     try {
-      await emergencyShutdown();
+      if (isEmergencyStopped) {
+        await releaseEmergencyStop();
+      } else {
+        await emergencyShutdown();
+      }
       setConfirmStopOpen(false);
     } finally {
       setShuttingDown(false);
@@ -126,16 +139,22 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
         </nav>
       </div>
 
-      {/* Right: emergency mushroom stop (Admin only), global search trigger, notifications, profile */}
+      {/* Right: emergency stop / green release mushroom button (Admin only), global search trigger, notifications, profile */}
       <div className="flex shrink-0 items-center gap-2.5">
         {userTier === 'Admin' && (
         <button
           type="button"
           onClick={() => setConfirmStopOpen(true)}
           disabled={shuttingDown}
-          aria-label="Emergency Shutdown"
-          title="Emergency Stop — press to immediately stop all pumps, close all valves, and turn off all relays"
-          className="group relative flex shrink-0 cursor-pointer items-center justify-center rounded-[14px] transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] focus-visible:ring-offset-2 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-75"
+          aria-label={isEmergencyStopped ? 'Release Emergency Stop' : 'Emergency Shutdown'}
+          title={
+            isEmergencyStopped
+              ? 'Release Emergency Stop — press to restore motors, valves, timers, and controller standby'
+              : 'Emergency Stop — press to immediately stop all pumps, close all valves, and turn off all relays'
+          }
+          className={`group relative flex shrink-0 cursor-pointer items-center justify-center rounded-[14px] transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 ${
+            isEmergencyStopped ? 'focus-visible:ring-[#22C55E]' : 'focus-visible:ring-[#DC2626]'
+          } focus-visible:ring-offset-2 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-75`}
         >
           <svg
             viewBox="0 0 100 100"
@@ -144,29 +163,29 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
           >
             <defs>
               <linearGradient id="estop-box-yellow" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FDE047" />
-                <stop offset="45%" stopColor="#EAB308" />
-                <stop offset="100%" stopColor="#CA8A04" />
+                <stop offset="0%" stopColor={isEmergencyStopped ? '#BBF7D0' : '#FDE047'} />
+                <stop offset="45%" stopColor={isEmergencyStopped ? '#4ADE80' : '#EAB308'} />
+                <stop offset="100%" stopColor={isEmergencyStopped ? '#16A34A' : '#CA8A04'} />
               </linearGradient>
               <radialGradient id="estop-disc-yellow" cx="42%" cy="38%" r="65%">
-                <stop offset="0%" stopColor="#FEF08A" />
-                <stop offset="55%" stopColor="#FACC15" />
-                <stop offset="100%" stopColor="#D99B07" />
+                <stop offset="0%" stopColor={isEmergencyStopped ? '#DCFCE7' : '#FEF08A'} />
+                <stop offset="55%" stopColor={isEmergencyStopped ? '#86EFAC' : '#FACC15'} />
+                <stop offset="100%" stopColor={isEmergencyStopped ? '#22C55E' : '#D99B07'} />
               </radialGradient>
               <radialGradient id="estop-mushroom-cap" cx="38%" cy="32%" r="68%">
-                <stop offset="0%" stopColor="#FCA5A5" />
-                <stop offset="20%" stopColor="#F87171" />
-                <stop offset="52%" stopColor="#EF4444" />
-                <stop offset="84%" stopColor="#DC2626" />
-                <stop offset="100%" stopColor="#991B1B" />
+                <stop offset="0%" stopColor={isEmergencyStopped ? '#BBF7D0' : '#FCA5A5'} />
+                <stop offset="20%" stopColor={isEmergencyStopped ? '#4ADE80' : '#F87171'} />
+                <stop offset="52%" stopColor={isEmergencyStopped ? '#22C55E' : '#EF4444'} />
+                <stop offset="84%" stopColor={isEmergencyStopped ? '#16A34A' : '#DC2626'} />
+                <stop offset="100%" stopColor={isEmergencyStopped ? '#14532D' : '#991B1B'} />
               </radialGradient>
               <path id="estop-top-legend" d="M 20.5,50 A 29.5,29.5 0 0,1 79.5,50" />
               <path id="estop-bot-legend" d="M 13,50 A 37,37 0 0,0 87,50" />
             </defs>
 
-            {/* Thicker dark outer housing frame (reduces yellow dominance) */}
-            <rect x="1.5" y="1.5" width="97" height="97" rx="15" fill="#1F2937" />
-            {/* Muted industrial yellow molded faceplate */}
+            {/* Thicker dark outer housing frame */}
+            <rect x="1.5" y="1.5" width="97" height="97" rx="15" fill={isEmergencyStopped ? '#052E16' : '#1F2937'} />
+            {/* Faceplate: hazard yellow for stop, emerald-green for release */}
             <rect
               x="6"
               y="6"
@@ -174,7 +193,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               height="88"
               rx="11.5"
               fill="url(#estop-box-yellow)"
-              stroke="#A16207"
+              stroke={isEmergencyStopped ? '#15803D' : '#A16207'}
               strokeWidth="1"
             />
             <rect
@@ -196,7 +215,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               { x: 86, y: 86, rot: 22 },
             ].map((s, idx) => (
               <g key={idx} transform={`translate(${s.x}, ${s.y})`}>
-                <circle r="5.0" fill="#854D0E" opacity="0.4" />
+                <circle r="5.0" fill={isEmergencyStopped ? '#14532D' : '#854D0E'} opacity="0.4" />
                 <circle r="4.1" fill="#1F2937" stroke="#030712" strokeWidth="0.7" />
                 <g transform={`rotate(${s.rot})`}>
                   <rect x="-2.3" y="-0.65" width="4.6" height="1.3" rx="0.4" fill="#030712" />
@@ -206,13 +225,13 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               </g>
             ))}
 
-            {/* Circular yellow EMERGENCY / STOP legend plate */}
+            {/* Circular Legend Plate */}
             <circle
               cx="50"
               cy="50"
               r="38.5"
               fill="url(#estop-disc-yellow)"
-              stroke="#A16207"
+              stroke={isEmergencyStopped ? '#15803D' : '#A16207'}
               strokeWidth="0.9"
             />
             <circle
@@ -224,31 +243,31 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               strokeWidth="0.6"
             />
 
-            {/* Curved EMERGENCY / STOP lettering */}
+            {/* Curved Legend Text */}
             <text
-              fill="#111827"
+              fill={isEmergencyStopped ? '#052E16' : '#111827'}
               fontSize="7.3"
               fontWeight="900"
               letterSpacing="0.85"
               fontFamily="system-ui, -apple-system, sans-serif"
             >
               <textPath href="#estop-top-legend" startOffset="50%" textAnchor="middle">
-                EMERGENCY
+                {isEmergencyStopped ? 'RELEASE' : 'EMERGENCY'}
               </textPath>
             </text>
             <text
-              fill="#111827"
+              fill={isEmergencyStopped ? '#052E16' : '#111827'}
               fontSize="7.6"
               fontWeight="900"
               letterSpacing="1.35"
               fontFamily="system-ui, -apple-system, sans-serif"
             >
               <textPath href="#estop-bot-legend" startOffset="50%" textAnchor="middle">
-                STOP
+                {isEmergencyStopped ? 'E-STOP' : 'STOP'}
               </textPath>
             </text>
 
-            {/* Dark stem shadow under enlarged raised mushroom head */}
+            {/* Dark stem shadow under mushroom head */}
             <circle
               cx="51.4"
               cy="52.6"
@@ -257,20 +276,27 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
               className="transition-opacity duration-100 group-active:opacity-25"
             />
 
-            {/* Enlarged Red Mushroom Head (depresses cleanly when pressed / shutting down) */}
+            {/* Raised Mushroom Head (Red for Emergency Stop, Green for Release Stop) */}
             <g
               className={`transition-transform duration-100 group-hover:brightness-105 group-active:translate-x-[0.8px] group-active:translate-y-[1.8px] ${
                 shuttingDown ? 'translate-x-[0.8px] translate-y-[1.8px]' : ''
               }`}
             >
-              {/* Red cylindrical skirt / knurled grip rim */}
-              <circle cx="50" cy="50" r="26.8" fill="#B91C1C" stroke="#7F1D1D" strokeWidth="0.9" />
+              {/* Cylindrical skirt / knurled grip rim */}
+              <circle
+                cx="50"
+                cy="50"
+                r="26.8"
+                fill={isEmergencyStopped ? '#15803D' : '#B91C1C'}
+                stroke={isEmergencyStopped ? '#14532D' : '#7F1D1D'}
+                strokeWidth="0.9"
+              />
               <circle
                 cx="50"
                 cy="50"
                 r="25.6"
                 fill="none"
-                stroke="#7F1D1D"
+                stroke={isEmergencyStopped ? '#14532D' : '#7F1D1D'}
                 strokeWidth="2.8"
                 strokeDasharray="1.5 1.5"
                 opacity="0.78"
@@ -282,7 +308,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                 cy="50"
                 r="23.8"
                 fill="url(#estop-mushroom-cap)"
-                stroke="#F87171"
+                stroke={isEmergencyStopped ? '#86EFAC' : '#F87171'}
                 strokeOpacity="0.48"
                 strokeWidth="0.8"
               />
@@ -293,7 +319,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                   <path
                     d="M 52.5,35.4 A 14.8,14.8 0 0,1 63.6,44.5"
                     fill="none"
-                    stroke="#7F1D1D"
+                    stroke={isEmergencyStopped ? '#14532D' : '#7F1D1D'}
                     strokeOpacity="0.58"
                     strokeWidth="2.2"
                     strokeLinecap="round"
@@ -301,19 +327,19 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                   <path
                     d="M 52.5,34.9 A 14.8,14.8 0 0,1 63.6,44.0"
                     fill="none"
-                    stroke="#FCA5A5"
+                    stroke={isEmergencyStopped ? '#BBF7D0' : '#FCA5A5'}
                     strokeOpacity="0.68"
                     strokeWidth="1.3"
                     strokeLinecap="round"
                   />
                   <polygon
                     points="65.2,46.6 60.6,44.4 64.4,41.6"
-                    fill="#991B1B"
+                    fill={isEmergencyStopped ? '#166534' : '#991B1B'}
                     opacity="0.78"
                   />
                   <polygon
                     points="64.8,46.0 60.8,44.0 64.0,41.7"
-                    fill="#FCA5A5"
+                    fill={isEmergencyStopped ? '#BBF7D0' : '#FCA5A5'}
                     opacity="0.68"
                   />
                 </g>
@@ -504,7 +530,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
         </div>
       </div>
 
-      {/* Emergency Stop Confirmation Modal — refined dark housing + safety amber + deep crimson theme */}
+      {/* Emergency Stop / Green Release Stop Confirmation Modal */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
@@ -528,19 +554,41 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                   exit={{ opacity: 0, scale: 0.96, y: 6 }}
                   transition={{ duration: 0.15 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md overflow-hidden rounded-2xl border border-[#EAB308]/50 bg-[#111827] shadow-[0_24px_64px_rgba(0,0,0,0.72)] ring-4 ring-[#1F2937]/90"
+                  className={
+                    isEmergencyStopped
+                      ? 'w-full max-w-md overflow-hidden rounded-2xl border border-[#22C55E]/60 bg-[#06180E] shadow-[0_24px_64px_rgba(0,0,0,0.72)] ring-4 ring-[#14532D]/85'
+                      : 'w-full max-w-md overflow-hidden rounded-2xl border border-[#EAB308]/50 bg-[#111827] shadow-[0_24px_64px_rgba(0,0,0,0.72)] ring-4 ring-[#1F2937]/90'
+                  }
                 >
-                  {/* Brushed hazard-amber legend header matching the mushroom switch plate */}
-                  <div className="flex items-center justify-between border-b border-[#A16207] bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#EAB308] px-4 py-3">
+                  {/* Legend Header: Green theme for Release, Safety Amber for Emergency Stop */}
+                  <div
+                    className={
+                      isEmergencyStopped
+                        ? 'flex items-center justify-between border-b border-[#15803D] bg-gradient-to-r from-[#86EFAC] via-[#4ADE80] to-[#22C55E] px-4 py-3'
+                        : 'flex items-center justify-between border-b border-[#A16207] bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#EAB308] px-4 py-3'
+                    }
+                  >
                     <div className="flex items-center gap-2.5">
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full border border-[#111827] bg-[#1F2937] shadow-inner">
-                        <span className="h-2 w-2 rounded-full bg-[#EF4444]" />
+                      <span
+                        className={
+                          isEmergencyStopped
+                            ? 'flex h-4 w-4 items-center justify-center rounded-full border border-[#052E16] bg-[#064E3B] shadow-inner'
+                            : 'flex h-4 w-4 items-center justify-center rounded-full border border-[#111827] bg-[#1F2937] shadow-inner'
+                        }
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            isEmergencyStopped ? 'bg-[#4ADE80]' : 'bg-[#EF4444]'
+                          }`}
+                        />
                       </span>
                       <h2
                         id="estop-confirm-title"
-                        className="text-xs font-black uppercase tracking-[0.15em] text-[#111827]"
+                        className={`text-xs font-black uppercase tracking-[0.15em] ${
+                          isEmergencyStopped ? 'text-[#052E16]' : 'text-[#111827]'
+                        }`}
                       >
-                        Emergency Stop
+                        {isEmergencyStopped ? 'Release Emergency Stop' : 'Emergency Stop'}
                       </h2>
                     </div>
                     <button
@@ -548,39 +596,77 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                       disabled={shuttingDown}
                       onClick={() => setConfirmStopOpen(false)}
                       aria-label="Close"
-                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#854D0E] bg-[#1F2937] text-[11px] font-bold text-[#FEF08A] transition-colors hover:bg-[#111827] disabled:opacity-50"
+                      className={
+                        isEmergencyStopped
+                          ? 'flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#166534] bg-[#064E3B] text-[11px] font-bold text-[#BBF7D0] transition-colors hover:bg-[#052E16] disabled:opacity-50'
+                          : 'flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#854D0E] bg-[#1F2937] text-[11px] font-bold text-[#FEF08A] transition-colors hover:bg-[#111827] disabled:opacity-50'
+                      }
                     >
                       ✕
                     </button>
                   </div>
 
-                  {/* Deep crimson-charcoal warning body for effortless high-contrast reading */}
-                  <div className="bg-gradient-to-b from-[#450A0A] via-[#2D0D12] to-[#1A1318] px-6 py-5 text-center">
+                  {/* Body */}
+                  <div
+                    className={
+                      isEmergencyStopped
+                        ? 'bg-gradient-to-b from-[#064E3B] via-[#063A2B] to-[#042318] px-6 py-5 text-center'
+                        : 'bg-gradient-to-b from-[#450A0A] via-[#2D0D12] to-[#1A1318] px-6 py-5 text-center'
+                    }
+                  >
                     <p className="text-[13.5px] font-medium leading-relaxed text-[#F9FAFB]">
-                      Immediately shuts off all ESP motors, pumps, valves, relays, and timers while keeping live voltage readings active.
+                      {isEmergencyStopped
+                        ? 'Releases the emergency stop lock and restores ESP motors, pumps, valves, relays, and timers so normal operation can resume.'
+                        : 'Immediately shuts off all ESP motors, pumps, valves, relays, and timers while keeping live voltage readings active.'}
                     </p>
-                    <p className="mt-2.5 text-xs font-semibold tracking-wide text-[#FDE047]">
-                      Are you sure you want to proceed?
+                    <p
+                      className={`mt-2.5 text-xs font-semibold tracking-wide ${
+                        isEmergencyStopped ? 'text-[#86EFAC]' : 'text-[#FDE047]'
+                      }`}
+                    >
+                      {isEmergencyStopped
+                        ? 'Are you sure you want to release Emergency Stop?'
+                        : 'Are you sure you want to proceed?'}
                     </p>
                   </div>
 
-                  {/* Dark switch-housing action footer */}
-                  <div className="flex items-center justify-end gap-2.5 border-t border-[#7F1D1D]/50 bg-[#111827] px-5 py-3.5">
+                  {/* Footer */}
+                  <div
+                    className={
+                      isEmergencyStopped
+                        ? 'flex items-center justify-end gap-2.5 border-t border-[#15803D]/50 bg-[#071A10] px-5 py-3.5'
+                        : 'flex items-center justify-end gap-2.5 border-t border-[#7F1D1D]/50 bg-[#111827] px-5 py-3.5'
+                    }
+                  >
                     <button
                       type="button"
                       disabled={shuttingDown}
                       onClick={() => setConfirmStopOpen(false)}
-                      className="cursor-pointer rounded-lg border border-[#374151] bg-[#1F2937] px-4 py-2 text-xs font-semibold text-[#E5E7EB] transition-colors hover:bg-[#374151] disabled:opacity-50"
+                      className={
+                        isEmergencyStopped
+                          ? 'cursor-pointer rounded-lg border border-[#166534] bg-[#0D2B1D] px-4 py-2 text-xs font-semibold text-[#DCFCE7] transition-colors hover:bg-[#14432C] disabled:opacity-50'
+                          : 'cursor-pointer rounded-lg border border-[#374151] bg-[#1F2937] px-4 py-2 text-xs font-semibold text-[#E5E7EB] transition-colors hover:bg-[#374151] disabled:opacity-50'
+                      }
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       disabled={shuttingDown}
-                      onClick={() => void handleEmergencyShutdown()}
-                      className="cursor-pointer rounded-lg border border-[#F87171]/60 bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-[0_4px_14px_rgba(220,38,38,0.45)] transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65"
+                      onClick={() => void handleConfirmEmergencyAction()}
+                      className={
+                        isEmergencyStopped
+                          ? 'cursor-pointer rounded-lg border border-[#86EFAC]/60 bg-gradient-to-b from-[#22C55E] via-[#16A34A] to-[#15803D] px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-[0_4px_14px_rgba(34,197,94,0.45)] transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65'
+                          : 'cursor-pointer rounded-lg border border-[#F87171]/60 bg-gradient-to-b from-[#EF4444] via-[#DC2626] to-[#991B1B] px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-[0_4px_14px_rgba(220,38,38,0.45)] transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65'
+                      }
                     >
-                      {shuttingDown ? 'Halting ESP…' : 'Confirm Emergency Stop'}
+                      {shuttingDown
+                        ? isEmergencyStopped
+                          ? 'Resuming ESP…'
+                          : 'Halting ESP…'
+                        : isEmergencyStopped
+                          ? 'Confirm Release Stop'
+                          : 'Confirm Emergency Stop'}
                     </button>
                   </div>
                 </motion.div>

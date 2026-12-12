@@ -175,6 +175,7 @@ const unsigned long CT_WINDOW_US = 40000UL;          // Exact 2 x 50Hz AC mains 
 const unsigned long CT_SAMPLE_INTERVAL_US = 250UL;   // 4 kHz sampling (~80 samples per 50Hz cycle)
 const unsigned int  CT_MIN_SAMPLES = 40;
 const double NOISE_FLOOR_A = 0.01;
+const double NOISE_FLOOR_mA = NOISE_FLOOR_A * 1000.0;
 double ctDcBias_mV = 0.0;
 double ctLastVrms_mV = 0.0;
 
@@ -788,12 +789,12 @@ void loadSettings() {
 }
 
 // ======================= HELPERS ========================
-// Quantized 0.1A current representation shared between LCD change checks and row formatting
-int getLcdCurrentDeci() {
-  int deci = (int)(Current_A * 10.0 + 0.5);
-  if (deci < 0) return 0;
-  if (deci > 999) return 999; // Keep 16x2 row width fixed at xx.xA (never shift mode badge)
-  return deci;
+// Quantized 1mA current representation shared between LCD change checks and row formatting
+int getLcdCurrentMilliAmps() {
+  int mA = (int)(smoothCurrent_mA + 0.5);
+  if (mA < 0) return 0;
+  if (mA > 99999) return 99999; // Keep 16x2 row width bounded cleanly (never shift mode badge)
+  return mA;
 }
 
 bool forceIdleLcdSync = true;
@@ -2679,23 +2680,20 @@ void stepNonBlockingCurrent() {
     if (variance_mV2 < 0.0) variance_mV2 = 0.0;
 
     double vrms_mV = sqrt(variance_mV2);
-    double vrms_V  = vrms_mV / 1000.0;
-    double Irms_A  = ICAL * vrms_V;
-    if (Irms_A < NOISE_FLOOR_A) Irms_A = 0.0;
+    double Irms_mA = ICAL * vrms_mV;
+    if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
 
-    double instant_mA = Irms_A * 1000.0;
     if (!ctEmaInited) {
-      smoothCurrent_mA = instant_mA;
+      smoothCurrent_mA = Irms_mA;
       ctEmaInited = true;
     } else {
-      smoothCurrent_mA = (EMA_ALPHA * instant_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+      smoothCurrent_mA = (EMA_ALPHA * Irms_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
     }
 
-    Current_A = smoothCurrent_mA / 1000.0;
-    if (Irms_A == 0.0 && Current_A < NOISE_FLOOR_A) {
+    if (Irms_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
       smoothCurrent_mA = 0.0;
-      Current_A = 0.0;
     }
+    Current_A = smoothCurrent_mA / 1000.0;
 
     ctDcBias_mV     = ctBase_mV + meanD_mV;
     ctLastVrms_mV   = vrms_mV;
@@ -2802,18 +2800,18 @@ void updatePowerScreen() {
   systemState = newState;
 
   static int lastTrigVolt = -1;
-  static int lastTrigCurr10 = -1;
+  static int lastTrigCurrMa = -1;
   static SystemState lastTrigState = (SystemState)255;
-  int curr10 = getLcdCurrentDeci();
+  int currMa = getLcdCurrentMilliAmps();
   bool stateChanged = (systemState != prevState) || (systemState != lastTrigState);
-  bool readingsChanged = (lcdShownVoltage != lastTrigVolt) || (curr10 != lastTrigCurr10);
+  bool readingsChanged = (lcdShownVoltage != lastTrigVolt) || (currMa != lastTrigCurrMa);
   bool voltageOnScreen = (systemState == SYS_NO_INPUT) ||
                          (systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) ||
                          (currentSettings.operationMode != 2 && screenPage == 0);
 
   if (menuState == IDLE_DISPLAY && (stateChanged || (readingsChanged && voltageOnScreen))) {
     lastTrigVolt = lcdShownVoltage;
-    lastTrigCurr10 = curr10;
+    lastTrigCurrMa = currMa;
     lastTrigState = systemState;
     renderIdleDisplay();
   }
@@ -2821,8 +2819,8 @@ void updatePowerScreen() {
   static unsigned long lastLiveSerialMs = 0;
   if (millis() - lastLiveSerialMs >= 3000UL) {
     lastLiveSerialMs = millis();
-    Serial.printf("[Stage7 Live] V=%.1fV (lcd=%dV, adcAvg=%.1f) I=%.2fA (ctDc=%.0fmV, ctAc=%.1fmV) P=%.1fW state=%d eStop=%d\n",
-                  Voltage_V, lcdShownVoltage, adcValue, Current_A, ctDcBias_mV, ctLastVrms_mV, Power_W, (int)systemState, emergencyHalted ? 1 : 0);
+    Serial.printf("[Stage7 Live] V=%.1fV (lcd=%dV, adcAvg=%.1f) I=%.0fmA (ctDc=%.0fmV, ctAc=%.1fmV) P=%.1fW state=%d eStop=%d\n",
+                  Voltage_V, lcdShownVoltage, adcValue, smoothCurrent_mA, ctDcBias_mV, ctLastVrms_mV, Power_W, (int)systemState, emergencyHalted ? 1 : 0);
   }
 }
 
@@ -2842,9 +2840,13 @@ void printModeBadge() {
 }
 
 void printVoltCurrRow() {
-  int curr10 = getLcdCurrentDeci();
+  int currMa = getLcdCurrentMilliAmps();
   char buf[14];
-  snprintf(buf, sizeof(buf), "V:%3d A:%2d.%d ", lcdShownVoltage, curr10 / 10, curr10 % 10);
+  if (currMa >= 10000) {
+    snprintf(buf, sizeof(buf), "V:%3d %5dmA", lcdShownVoltage, currMa);
+  } else {
+    snprintf(buf, sizeof(buf), "V:%3d %4dmA ", lcdShownVoltage, currMa);
+  }
   lcd.print(buf);
 }
 
@@ -2946,15 +2948,15 @@ void renderIdleDisplay() {
     int hh, mm, ss;
     getSoftwareTimeWithSeconds(hh, mm, ss);
     int secKey = hh * 3600 + mm * 60 + ss;
-    int curr10 = getLcdCurrentDeci();
-    bool hasCurr = (curr10 > 0);
+    int currMa = getLcdCurrentMilliAmps();
+    bool hasCurr = (currMa > 0);
     bool wasHasCurr = (prevCurr10 > 0);
 
     if (dirtyKey != dispKey || hasCurr != wasHasCurr) {
       lcdPrintAt(0, 0, F("NO INPUT VOLTAGE"));
       if (hasCurr) {
         char row1[17];
-        snprintf(row1, sizeof(row1), "A:%2d.%d %02d:%02d:%02d ", curr10 / 10, curr10 % 10, hh, mm, ss);
+        snprintf(row1, sizeof(row1), "%5dmA %02d:%02d:%02d", currMa, hh, mm, ss);
         printLcdLine16(1, row1);
       } else {
         lcdPrintAt(0, 1, F("    "));
@@ -2963,19 +2965,19 @@ void renderIdleDisplay() {
       }
       dirtyKey = dispKey;
       prevSecKey = secKey;
-      prevCurr10 = curr10;
-    } else if (hasCurr && curr10 != prevCurr10) {
-      char cbuf[7];
-      snprintf(cbuf, sizeof(cbuf), "A:%2d.%d", curr10 / 10, curr10 % 10);
+      prevCurr10 = currMa;
+    } else if (hasCurr && currMa != prevCurr10) {
+      char cbuf[8];
+      snprintf(cbuf, sizeof(cbuf), "%5dmA", currMa);
       lcd.setCursor(0, 1);
       lcd.print(cbuf);
-      prevCurr10 = curr10;
+      prevCurr10 = currMa;
       if (secKey != prevSecKey) {
-        printTimeFull(7, 1);
+        printTimeFull(8, 1);
         prevSecKey = secKey;
       }
     } else if (secKey != prevSecKey) {
-      printTimeFull(hasCurr ? 7 : 4, 1);
+      printTimeFull(hasCurr ? 8 : 4, 1);
       prevSecKey = secKey;
     }
     return;
@@ -2984,7 +2986,7 @@ void renderIdleDisplay() {
   // Case 2: SYS_TRIP (show trip reason)
   if (!showHoldNormal && systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) {
     byte reason = lastVHigh ? 1 : (lastVLow ? 2 : (lastIHigh ? 3 : (lastILow ? 4 : 5)));
-    int curr10 = getLcdCurrentDeci();
+    int currMa = getLcdCurrentMilliAmps();
     if (dirtyKey != dispKey || reason != prevTripReason) {
       lcd.setCursor(0,0);
       if (lastVHigh)      lcd.print(F("HIGH VOLTAGE    "));
@@ -2998,9 +3000,9 @@ void renderIdleDisplay() {
       dirtyKey = dispKey;
       prevTripReason = reason;
       prevV = lcdShownVoltage;
-      prevCurr10 = curr10;
-    } else if (lcdShownVoltage != prevV || curr10 != prevCurr10) {
-      if (curr10 == prevCurr10) {
+      prevCurr10 = currMa;
+    } else if (lcdShownVoltage != prevV || currMa != prevCurr10) {
+      if (currMa == prevCurr10) {
         lcd.setCursor(2, 1);
         printPaddedInt(lcdShownVoltage, 3);
       } else {
@@ -3009,7 +3011,7 @@ void renderIdleDisplay() {
         lcd.print(F("TRP"));
       }
       prevV = lcdShownVoltage;
-      prevCurr10 = curr10;
+      prevCurr10 = currMa;
     }
     return;
   }
@@ -3017,7 +3019,7 @@ void renderIdleDisplay() {
   // Case 3: SYS_NORMAL - 2 Alternating Display Pages (4s delay)
   if (screenPage == 0) {
     // Page 0: Main Electrical Readings (Voltage, Current, Mode, Power, Time HH:MM)
-    int curr10 = getLcdCurrentDeci();
+    int currMa = getLcdCurrentMilliAmps();
     int powInt = (int)Power_W;
     int hh, mm;
     getSoftwareTime(hh, mm);
@@ -3039,12 +3041,12 @@ void renderIdleDisplay() {
       printTime24(11, 1);
       dirtyKey = dispKey;
       prevV = lcdShownVoltage;
-      prevCurr10 = curr10;
+      prevCurr10 = currMa;
       prevPow = powInt;
       prevMinKey = minKey;
     } else {
-      if (lcdShownVoltage != prevV || curr10 != prevCurr10) {
-        if (curr10 == prevCurr10) {
+      if (lcdShownVoltage != prevV || currMa != prevCurr10) {
+        if (currMa == prevCurr10) {
           lcd.setCursor(2, 0);
           printPaddedInt(lcdShownVoltage, 3);
         } else {
@@ -3052,7 +3054,7 @@ void renderIdleDisplay() {
           printVoltCurrRow();
         }
         prevV = lcdShownVoltage;
-        prevCurr10 = curr10;
+        prevCurr10 = currMa;
       }
       if (powInt != prevPow) {
         lcd.setCursor(2, 1);
@@ -4405,7 +4407,13 @@ void processPendingHttpSyncResponse() {
 
         if (strcmp(kind, "RESET_EMERGENCY") == 0) {
           emergencyHalted = false;
+          autoAlternateScreens = true;
           forceIdleLcdSync = true;
+          lcd.clear();
+          printLcdLine16(0, "EMERGENCY CLEAR");
+          printLcdLine16(1, "SYSTEM RESUMED  ");
+          remoteBannerUntilMs = millis() + 900UL;
+          hasBanner = true;
           updatedFromWeb = true;
         } else if (strcmp(kind, "EMERGENCY_SHUTDOWN") == 0) {
           emergencyHalted = true;
