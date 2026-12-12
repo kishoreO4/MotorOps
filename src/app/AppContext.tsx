@@ -757,11 +757,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [scadaSystems, setScadaSystems] = useState<Record<string, ScadaSystemSnapshot>>(() => {
     const stored = loadStoredUser();
     if (!stored) return {};
+    const isPrimaryStored =
+      stored.id === 'USR-2' || (stored.username.trim() === '12345678' && resolveUserTier(stored) === 'Admin');
     const cached = loadUserLocalScadaCache(stored);
-    if (Object.keys(cached).length > 0) return cached;
-    return stored.username === '12345678' && resolveUserTier(stored) === 'Admin'
-      ? INITIAL_SCADA_SYSTEMS
-      : {};
+    if (Object.keys(cached).length > 0) {
+      if (isPrimaryStored) return cached;
+      // Strip any previously leaked primary facility blocks from non-primary localStorage cache
+      const primaryBlockIds = new Set(['BLK-T1-M1', 'BLK-T1-M2', 'BLK-T1-M3', 'BLK-T3-M3', 'BLK-XAFDAEFESFS']);
+      const filtered: Record<string, ScadaSystemSnapshot> = {};
+      for (const [k, v] of Object.entries(cached)) {
+        if (!primaryBlockIds.has(k) && (!v.ownerUserId || v.ownerUserId === stored.id)) {
+          filtered[k] = v;
+        }
+      }
+      return filtered;
+    }
+    return isPrimaryStored ? INITIAL_SCADA_SYSTEMS : {};
   });
   const scadaSystemsRef = useRef(scadaSystems);
   const stateHydratedRef = useRef(false);
@@ -769,6 +780,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const prevHardwareLiveRef = useRef(false);
   const tankZoneStateRef = useRef<Record<string, 'normal' | 'low' | 'high'>>({});
   const cutoffHouseIdsRef = useRef<Set<string> | null>(null);
+  const lastLocalBlockAddAtRef = useRef<number>(0);
   useEffect(() => {
     scadaSystemsRef.current = scadaSystems;
     if (currentUser && backendStatus !== 'connected') {
@@ -1233,7 +1245,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             userSnap = null;
           }
         }
-        const snap = userSnap ?? primarySnap;
+        const isPrimaryVcsUser = targetRecordKey === 'workspace_snapshot';
+        const snap = isPrimaryVcsUser ? (userSnap ?? primarySnap) : userSnap;
         if (!snap || cancelled) return;
 
         const mergedSystems: Record<string, ScadaSystemSnapshot> = {
@@ -1242,20 +1255,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const mergedTrends: Record<string, TelemetryTrendPoint[]> = {
           ...(snap.blockTrends ?? {}),
         };
-        if (primarySnap?.scadaSystems) {
-          const userHasNone = Object.keys(mergedSystems).length === 0;
-          for (const [sysId, liveSys] of Object.entries(primarySnap.scadaSystems)) {
-            if (liveSys?.dataSource === 'LIVE_HARDWARE' || userHasNone) {
-              mergedSystems[sysId] = liveSys;
-              if (primarySnap.blockTrends?.[sysId]) {
-                mergedTrends[sysId] = primarySnap.blockTrends[sysId];
-              }
-            }
-          }
-        }
 
         const rawDiscovered = Array.isArray(snap.discoveredEsps) ? [...snap.discoveredEsps] : [];
-        if (Array.isArray(primarySnap?.discoveredEsps)) {
+        if (isPrimaryVcsUser && Array.isArray(primarySnap?.discoveredEsps)) {
           for (const dev of primarySnap.discoveredEsps) {
             if (
               dev.scope !== 'HOUSE' &&
@@ -1266,11 +1268,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        const effectiveUpdatedAt = primarySnap?.updatedAt ?? snap.updatedAt;
+        const effectiveUpdatedAt = snap.updatedAt ?? (isPrimaryVcsUser ? primarySnap?.updatedAt : undefined);
         const ageMs = effectiveUpdatedAt ? Date.now() - Date.parse(effectiveUpdatedAt) : Number.MAX_SAFE_INTEGER;
         const isFresh = (Number.isFinite(ageMs) && ageMs <= 25000) || backendHeartbeatFresh;
 
-        if (Object.keys(mergedSystems).length > 0) {
+        if (
+          Object.keys(mergedSystems).length > 0 ||
+          (Boolean(userSnap) && Date.now() - lastLocalBlockAddAtRef.current > 10000)
+        ) {
           if (!stateHydratedRef.current) {
             const initCutoffs = new Set<string>();
             for (const sys of Object.values(mergedSystems)) {
@@ -1282,9 +1287,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           setScadaSystems(mergedSystems);
         }
-        if (Object.keys(mergedTrends).length > 0) setBlockTrends(mergedTrends);
-        if (snap.trendHistory?.length) setTrendHistory(snap.trendHistory);
-        else if (primarySnap?.trendHistory?.length) setTrendHistory(primarySnap.trendHistory);
+        if (Object.keys(mergedTrends).length > 0 || Boolean(userSnap)) setBlockTrends(mergedTrends);
+        if (snap.trendHistory?.length || Boolean(userSnap)) setTrendHistory(snap.trendHistory ?? []);
+        else if (isPrimaryVcsUser && primarySnap?.trendHistory?.length) setTrendHistory(primarySnap.trendHistory);
         if (snap.valveLogs) setValveLogs(snap.valveLogs);
         if (snap.alarms) {
           if (!stateHydratedRef.current) {
@@ -1299,10 +1304,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSettings((prev) => ({ ...DEFAULT_SETTINGS, ...snap.settings, ...prev }));
         }
         if (snap.modConfig) setModConfig(snap.modConfig);
-        if (snap.blockDirectory?.length) setBlockDirectory(snap.blockDirectory);
-        else if (primarySnap?.blockDirectory?.length) setBlockDirectory(primarySnap.blockDirectory);
+        if (snap.blockDirectory?.length || Boolean(userSnap)) setBlockDirectory(snap.blockDirectory ?? []);
+        else if (isPrimaryVcsUser && primarySnap?.blockDirectory?.length) setBlockDirectory(primarySnap.blockDirectory);
         if (Array.isArray(snap.otaJobs)) setCloudOtaJobs(snap.otaJobs);
-        else if (Array.isArray(primarySnap?.otaJobs)) setCloudOtaJobs(primarySnap.otaJobs);
+        else if (isPrimaryVcsUser && Array.isArray(primarySnap?.otaJobs)) setCloudOtaJobs(primarySnap.otaJobs);
         if (rawDiscovered.length > 0 || Array.isArray(snap.discoveredEsps)) {
           setDiscoveredEsps(
             isFresh
@@ -1311,7 +1316,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
         const resolvedLive =
-          isFresh && Boolean(snap.hardwareConnected || primarySnap?.hardwareConnected);
+          isFresh && Boolean(snap.hardwareConnected || (isPrimaryVcsUser && primarySnap?.hardwareConnected));
         if (!stateHydratedRef.current) {
           prevHardwareLiveRef.current = resolvedLive;
           stateHydratedRef.current = true;
@@ -3559,6 +3564,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveUserLocalScadaCache(currentUser, next);
         return next;
       });
+      lastLocalBlockAddAtRef.current = Date.now();
       setBlockTrends((prev) => ({ ...prev, [created.systemId]: [] }));
       setSelectedSystemIdState(created.systemId);
       setSelectedFacilityId(created.systemId);

@@ -607,18 +607,15 @@ export class StateStore {
   public canUserAccessSystem(user: AuthUser, systemId: string): boolean {
     const sys = this.db.scadaSystems[systemId];
     if (!sys) return false;
-    // Live shared facility controller (BLK-T1-M1 / STAGE7-ESP32-01) streams live readings to all connected accounts.
-    if (systemId === 'BLK-T1-M1' && (this.isHardwareLive(systemId) || sys.dataSource === 'LIVE_HARDWARE')) {
-      return true;
+    if (user.id === 'VCS-CLOUD-SYNC') return true;
+    if (sys.ownerUserId) {
+      if (sys.ownerUserId === user.id) return true;
+      return Boolean(user.assignedSystemId && user.assignedSystemId === systemId);
     }
     if (user.userTier === 'Admin') {
-      if (!sys.ownerUserId) return this.isPrimaryAdmin(user);
-      return sys.ownerUserId === user.id || user.id === 'VCS-CLOUD-SYNC';
+      return this.isPrimaryAdmin(user);
     }
-    if (user.assignedSystemId) {
-      return user.assignedSystemId === systemId;
-    }
-    return systemId === 'BLK-T1-M1';
+    return Boolean(user.assignedSystemId && user.assignedSystemId === systemId);
   }
 
   public canUserManageDevice(user: AuthUser, device: DiscoveredEspDevice): boolean {
@@ -629,9 +626,6 @@ export class StateStore {
       if (user.assignedHouseId && device.pairedHouseId && device.pairedHouseId !== user.assignedHouseId) {
         return false;
       }
-    }
-    if (device.scope !== 'HOUSE' && (device.deviceId === 'STAGE7-ESP32-01' || device.pairedSystemId === 'BLK-T1-M1')) {
-      return true;
     }
     if (device.pairedSystemId && this.db.scadaSystems[device.pairedSystemId]) {
       if (!this.canUserAccessSystem(user, device.pairedSystemId)) {
@@ -3759,7 +3753,7 @@ export class StateStore {
     houses: Array<{ id: string; userName: string; unitLabel: string; floorLabel: string }>;
   }> {
     return Object.values(this.db.scadaSystems)
-      .filter((sys) => (user && user.userTier === 'Admin' ? this.canUserAccessSystem(user, sys.systemId) : true))
+      .filter((sys) => (user ? this.canUserAccessSystem(user, sys.systemId) : false))
       .map((sys) => ({
         systemId: sys.systemId,
         blockCode: sys.blockCode,

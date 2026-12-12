@@ -2295,6 +2295,36 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     });
     assert.equal(crossDelete.status, 403);
 
+    // Primary LIVE_HARDWARE block (BLK-T1-M1 / T1 M1) must never leak to new Admin or User accounts
+    const t1m1Create = await fetch(`${baseUrl}/api/systems`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ name: 'T1 M1' }),
+    });
+    assert.equal(t1m1Create.status, 201);
+    const t1m1Id = ((await t1m1Create.json()) as { system: { systemId: string } }).system.systemId;
+    await fetch(`${baseUrl}/api/hardware/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemId: t1m1Id,
+        deviceId: 'STAGE7-ESP32-ISOLATION',
+        voltageV: 224.0,
+        currentA: 0.112,
+      }),
+    });
+    const wsBCheck = (await (
+      await fetch(`${baseUrl}/api/workspace`, { headers: { Authorization: `Bearer ${bodyB.token}` } })
+    ).json()) as {
+      scadaSystems: Record<string, unknown>;
+      blockDirectory: Array<{ systemId: string }>;
+    };
+    assert.equal(t1m1Id in wsBCheck.scadaSystems, false);
+    assert.equal(wsBCheck.blockDirectory.some((b) => b.systemId === t1m1Id), false);
+
     // 2. Test per-user VCS snapshots + esp-relay hardware telemetry & command round-trip
     const dataRecords: Array<{ id: string; recordKey: string | null; payloadJson: string; createdAt: string }> = [];
     const relayRecords: Array<{ id: string; recordKey: string | null; payloadJson: string; createdAt: string }> = [];
