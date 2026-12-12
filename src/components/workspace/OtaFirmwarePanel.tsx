@@ -165,6 +165,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
   }, [discoveredEsps, espModules]);
 
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('STAGE7-ESP32-01');
+  const [selectedReleaseKey, setSelectedReleaseKey] = useState<string>('');
   const [repo, setRepo] = useState('kishoreO4/MotorOps');
   const [branch, setBranch] = useState('main');
   const [manifestPath, setManifestPath] = useState('firmware/ota/stage7/version.json');
@@ -425,6 +426,25 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
       return a.source === 'VCS_HTTPS' ? -1 : 1;
     });
   }, [githubReleases, vcsRelease]);
+
+  const lastTenReleases = useMemo(() => {
+    const uniqueByVersion = new Map<string, RemoteFirmwareSummary>();
+    for (const r of combinedReleases) {
+      const norm = r.version.replace(/^v/i, '');
+      if (!uniqueByVersion.has(norm)) {
+        uniqueByVersion.set(norm, r);
+      }
+      if (uniqueByVersion.size >= 10) break;
+    }
+    return Array.from(uniqueByVersion.values());
+  }, [combinedReleases]);
+
+  const activeSelectedRelease =
+    lastTenReleases.find(
+      (r) => `${r.source}::${r.version}` === selectedReleaseKey
+    ) ??
+    lastTenReleases[0] ??
+    latestRelease;
 
   const setOtaAutoEnabled = (val: boolean) => setOtaAutoOverride(val);
   const setCustomManifestUrl = (val: string) => setManifestUrlOverride(val);
@@ -702,30 +722,72 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div>
-            <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#55625C]">
-              Target ESP32 Controller
-            </label>
-            <Select
-              size="sm"
-              wrapperClassName="mt-1 w-full"
-              value={activeDevice?.id ?? selectedDeviceId}
-              onChange={(e) => {
-                setSelectedDeviceId(e.target.value);
-                setOtaAutoOverride(null);
-                setManifestUrlOverride(null);
-              }}
-            >
-              {devices.length === 0 ? (
-                <option value="STAGE7-ESP32-01">STAGE7-ESP32-01 (No live devices seen)</option>
-              ) : (
-                devices.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.label} · {d.firmwareVersion ? `v${d.firmwareVersion}` : 'No telemetry yet'}
+          <div className="space-y-2.5">
+            <div>
+              <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#55625C]">
+                Target ESP32 Controller
+              </label>
+              <Select
+                size="sm"
+                wrapperClassName="mt-1 w-full"
+                value={activeDevice?.id ?? selectedDeviceId}
+                onChange={(e) => {
+                  setSelectedDeviceId(e.target.value);
+                  setOtaAutoOverride(null);
+                  setManifestUrlOverride(null);
+                }}
+              >
+                {devices.length === 0 ? (
+                  <option value="STAGE7-ESP32-01">STAGE7-ESP32-01 (No live devices seen)</option>
+                ) : (
+                  devices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label} · {d.firmwareVersion ? `v${d.firmwareVersion}` : 'No telemetry yet'}
+                    </option>
+                  ))
+                )}
+              </Select>
+            </div>
+
+            <div>
+              <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#55625C]">
+                Firmware Version to Deploy (Last 10 Releases)
+              </label>
+              <Select
+                size="sm"
+                wrapperClassName="mt-1 w-full"
+                value={
+                  activeSelectedRelease
+                    ? `${activeSelectedRelease.source}::${activeSelectedRelease.version}`
+                    : '__current__'
+                }
+                onChange={(e) => setSelectedReleaseKey(e.target.value)}
+              >
+                {lastTenReleases.length === 0 ? (
+                  <option value="__current__">
+                    {currentFw ? `v${currentFw} (Current on ESP)` : 'No online releases loaded yet'}
                   </option>
-                ))
-              )}
-            </Select>
+                ) : (
+                  lastTenReleases.map((rel, idx) => {
+                    const norm = rel.version.replace(/^v/i, '');
+                    const isInstalled =
+                      Boolean(currentFw) && currentFw!.replace(/^v/i, '') === norm;
+                    const tags = [
+                      idx === 0 ? 'Latest' : null,
+                      isInstalled ? 'Installed on ESP' : null,
+                      formatSourceLabel(rel.source),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <option key={`${rel.source}::${rel.version}`} value={`${rel.source}::${rel.version}`}>
+                        v{norm} — {tags}
+                      </option>
+                    );
+                  })
+                )}
+              </Select>
+            </div>
           </div>
 
           <div className="rounded-md border border-[#DCE5DA] bg-[#FAFBF9] px-3 py-2 text-xs">
@@ -768,8 +830,8 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
           </div>
         </div>
 
-        {/* Version Comparison & Action Strip */}
-        {latestRelease && (
+        {/* Version Comparison & Selected Release Action Strip */}
+        {activeSelectedRelease && (
           <div
             className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border px-3.5 py-2.5 text-xs ${
               hasNewerRemote
@@ -780,37 +842,66 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-[#1E2B30]">
-                  {hasNewerRemote
-                    ? `Update Available: v${latestRelease.version}`
-                    : `Device is Up to Date (v${currentFw ?? latestRelease.version})`}
+                  {currentFw && compareSemver(activeSelectedRelease.version, currentFw) > 0
+                    ? `Update Ready: v${activeSelectedRelease.version}`
+                    : currentFw && compareSemver(activeSelectedRelease.version, currentFw) < 0
+                      ? `Rollback Target: v${activeSelectedRelease.version}`
+                      : `Selected Release: v${activeSelectedRelease.version} (Current)`}
                 </span>
-                <Badge tone={hasNewerRemote ? 'orange' : 'green'}>
-                  {formatSourceLabel(latestRelease.source)}
+                <Badge
+                  tone={
+                    currentFw && compareSemver(activeSelectedRelease.version, currentFw) > 0
+                      ? 'orange'
+                      : 'green'
+                  }
+                >
+                  {formatSourceLabel(activeSelectedRelease.source)}
                 </Badge>
-                {latestRelease.sizeBytes ? (
+                {activeSelectedRelease.sizeBytes ? (
                   <span className="font-mono text-[11px] text-[#55625C]">
-                    {Math.round(latestRelease.sizeBytes / 1024)} KB
+                    {Math.round(activeSelectedRelease.sizeBytes / 1024)} KB
                   </span>
                 ) : null}
               </div>
-              {latestRelease.releaseNotes && (
-                <p className="mt-0.5 text-[11px] text-[#55625C]">{latestRelease.releaseNotes}</p>
+              {activeSelectedRelease.releaseNotes && (
+                <p className="mt-0.5 text-[11px] text-[#55625C]">
+                  {activeSelectedRelease.releaseNotes}
+                </p>
               )}
             </div>
             <div className="flex items-center gap-2">
-              {hasNewerRemote ? (
+              {currentFw && compareSemver(activeSelectedRelease.version, currentFw) < 0 ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busyKey !== null || !canDeployOta}
+                  onClick={() =>
+                    void handleDeployUrl(activeSelectedRelease.binUrl, activeSelectedRelease.version, {
+                      pauseAutoOta: true,
+                      sha256: activeSelectedRelease.sha256,
+                    })
+                  }
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {busyKey === 'deploy-url'
+                    ? 'Queuing…'
+                    : `Rollback to v${activeSelectedRelease.version}`}
+                </Button>
+              ) : !currentFw || compareSemver(activeSelectedRelease.version, currentFw) > 0 ? (
                 <Button
                   size="sm"
                   variant="primary"
                   disabled={busyKey !== null || !canDeployOta}
                   onClick={() =>
-                    void handleDeployUrl(latestRelease.binUrl, latestRelease.version, {
-                      sha256: latestRelease.sha256,
+                    void handleDeployUrl(activeSelectedRelease.binUrl, activeSelectedRelease.version, {
+                      sha256: activeSelectedRelease.sha256,
                     })
                   }
                 >
                   <Rocket className="h-3.5 w-3.5" />
-                  {busyKey === 'deploy-url' ? 'Queuing…' : `Install v${latestRelease.version}`}
+                  {busyKey === 'deploy-url'
+                    ? 'Queuing…'
+                    : `Install v${activeSelectedRelease.version}`}
                 </Button>
               ) : (
                 <Button
@@ -818,13 +909,13 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
                   variant="secondary"
                   disabled={busyKey !== null || !canDeployOta}
                   onClick={() =>
-                    void handleDeployUrl(latestRelease.binUrl, latestRelease.version, {
-                      sha256: latestRelease.sha256,
+                    void handleDeployUrl(activeSelectedRelease.binUrl, activeSelectedRelease.version, {
+                      sha256: activeSelectedRelease.sha256,
                     })
                   }
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Re-Flash v{latestRelease.version}
+                  Re-Flash v{activeSelectedRelease.version}
                 </Button>
               )}
             </div>
@@ -862,7 +953,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
           <div className="flex items-center gap-2">
             <RotateCcw className="h-4 w-4 text-[#2D6E15]" />
             <h3 className="text-xs font-bold uppercase tracking-wide text-[#1E2B30]">
-              Available Releases &amp; Rollback ({combinedReleases.length})
+              Last 10 Firmware Releases &amp; Rollback ({lastTenReleases.length})
             </h3>
           </div>
           <Button
@@ -876,13 +967,13 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
           </Button>
         </div>
 
-        {combinedReleases.length === 0 ? (
+        {lastTenReleases.length === 0 ? (
           <div className="rounded border border-dashed border-[#DCE5DA] bg-[#FAFBF9] p-3 text-center text-xs text-[#74817B]">
             No published releases loaded from VCS Cloud or GitHub yet.
           </div>
         ) : (
           <div className="divide-y divide-[#EEF2EE] rounded border border-[#E3E9E4] text-xs">
-            {combinedReleases.map((rel, idx) => {
+            {lastTenReleases.map((rel, idx) => {
               const isInstalled =
                 Boolean(currentFw) &&
                 currentFw!.replace(/^v/i, '') === rel.version.replace(/^v/i, '');
