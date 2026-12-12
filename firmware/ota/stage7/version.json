@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.8",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "4057515d555fbeac011db14bdd3e8da58742b0d666f002c3661becacfd29a39c",
-    "sizeBytes":  1180880,
-    "publishedAt":  "2026-12-12T09:16:05Z",
-    "notes":  "Stage 7 v1.1.8: remove blocking 0dB CT probe \u0026 clean ADC attach order"
+  "version": "1.1.8",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "271e9a51de46a71425b916abc8ab3af7c573c784fd78f2444bb21346b45eff3b",
+  "sizeBytes": 1254528,
+  "publishedAt": "2026-12-12T09:19:12Z",
+  "notes": "Automated GitHub OTA build"
 }
