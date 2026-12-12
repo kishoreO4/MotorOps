@@ -1244,18 +1244,25 @@ export function createMotorOpsServer(
   });
 
   // ======================== DEVELOPER OPTIONS (ADMIN MOD) ENDPOINTS ========================
-  const developerOptionsPassword = process.env.DEVELOPER_OPTIONS_PASSWORD || '12345678';
+  const adminConsolePassword = process.env.ADMIN_CONSOLE_PASSWORD || '12345678';
+  const developerOptionsPassword = process.env.DEVELOPER_OPTIONS_PASSWORD || '2VGSV2EMO';
 
-  // Standalone Hardware Admin Login (can unlock directly from Login screen without a user session)
+  // Standalone Hardware Admin / Developer Options unlock (accepts User Settings Developer Options scope)
   app.post('/api/admin/unlock', (req, res) => {
-    const body = req.body as { password?: string };
+    const body = req.body as { password?: string; scope?: string };
     const provided = typeof body.password === 'string' ? body.password : '';
+    const isDeveloperScope = body.scope === 'developer';
     if (!provided) {
-      res.status(400).json({ error: 'Admin password is required.' });
+      res.status(400).json({
+        error: isDeveloperScope ? 'Developer Options password is required.' : 'Admin password is required.',
+      });
       return;
     }
-    if (provided !== developerOptionsPassword) {
-      res.status(401).json({ error: 'Invalid Admin password.' });
+    const expected = isDeveloperScope ? developerOptionsPassword : adminConsolePassword;
+    if (provided !== expected) {
+      res.status(401).json({
+        error: isDeveloperScope ? 'Invalid Developer Options password.' : 'Invalid Admin password.',
+      });
       return;
     }
     const adminRec =

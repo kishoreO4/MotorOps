@@ -262,7 +262,7 @@ export const SettingsPage: React.FC = () => {
             e.preventDefault();
             setDevError('');
             setDevBusy(true);
-            void unlockMod(devPassword)
+            void unlockMod(devPassword, 'developer')
               .then(() => {
                 setDevPassword('');
               })

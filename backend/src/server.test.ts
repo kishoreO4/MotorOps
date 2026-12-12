@@ -619,7 +619,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${userToken}`,
       },
-      body: JSON.stringify({ password: '12345678' }),
+      body: JSON.stringify({ password: '2VGSV2EMO' }),
     });
     assert.equal(userUnlock.status, 403);
 
@@ -641,7 +641,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ password: '12345678' }),
+      body: JSON.stringify({ password: '2VGSV2EMO' }),
     });
     assert.equal(okUnlock.status, 200);
     const { modToken } = (await okUnlock.json()) as { modToken: string };
@@ -814,7 +814,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ password: '12345678' }),
+      body: JSON.stringify({ password: '2VGSV2EMO' }),
     });
     assert.equal(unlockRes.status, 200);
     const { modToken } = (await unlockRes.json()) as { modToken: string };
@@ -1118,7 +1118,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ password: '12345678' }),
+      body: JSON.stringify({ password: '2VGSV2EMO' }),
     });
     assert.equal(okUnlock.status, 200);
     const { modToken } = (await okUnlock.json()) as { modToken: string };
@@ -1384,7 +1384,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const modUnlockRes = await fetch(`${baseUrl}/api/mod/unlock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ password: '12345678' }),
+      body: JSON.stringify({ password: '2VGSV2EMO' }),
     });
     assert.equal(modUnlockRes.status, 200);
     const { modToken } = (await modUnlockRes.json()) as { modToken: string };
@@ -1607,7 +1607,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const unlockRes = await fetch(`${baseUrl}/api/mod/unlock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ password: '12345678' }),
+      body: JSON.stringify({ password: '2VGSV2EMO' }),
     });
     const { modToken } = (await unlockRes.json()) as { modToken: string };
 

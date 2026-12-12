@@ -633,7 +633,7 @@ interface AppContextValue {
 
   modConfig: ModConfig;
   modUnlocked: boolean;
-  unlockMod: (password: string) => Promise<void>;
+  unlockMod: (password: string, scope?: 'admin' | 'developer') => Promise<void>;
   lockMod: (silent?: boolean) => void;
   loadModState: () => Promise<{ modConfig: ModConfig; discoveredEsps: DiscoveredEspDevice[] }>;
   updateModConfig: (patch: {
@@ -4024,14 +4024,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const unlockMod = useCallback(
-    async (password: string) => {
+    async (password: string, scope: 'admin' | 'developer' = 'admin') => {
       try {
         const useExistingAdmin = Boolean(getAuthToken()) && currentUser?.userTier === 'Admin';
         const res = await apiRequest<{ ok: boolean; authToken?: string; modToken: string; admin: AuthUser }>(
           useExistingAdmin ? '/api/mod/unlock' : '/api/admin/unlock',
           {
             method: 'POST',
-            body: JSON.stringify({ password }),
+            body: JSON.stringify({ password, scope }),
           }
         );
         if (!useExistingAdmin && res.authToken) {
@@ -4062,7 +4062,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
         const backendMissing = !(err instanceof ApiError) || err.status === 404;
-        if (backendMissing && password === '12345678') {
+        const offlineMatch = scope === 'developer' ? password === '2VGSV2EMO' : password === '12345678';
+        if (backendMissing && offlineMatch) {
           setModToken('offline-mod-token');
           pushToast({
             title: 'Developer Options Unlocked (Offline Mode)',
@@ -4074,7 +4075,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw err;
       }
     },
-    [pushToast]
+    [pushToast, currentUser?.userTier]
   );
 
   const lockMod = useCallback(
