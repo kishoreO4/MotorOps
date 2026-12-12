@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.8",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "6eb14e257a9efd927941fda3d12adcc071caa876c965f63d0890ae5364bfd95b",
-    "sizeBytes":  1180736,
-    "publishedAt":  "2026-12-12T07:23:01Z",
-    "notes":  "Stage 7 v1.1.8: +112 mA active CT baseline offset matching live load"
+  "version": "1.1.8",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "c045f54add79abb85e8daa53fd4d13533045e63115818f8186d8fa316e8a32ce",
+  "sizeBytes": 1254400,
+  "publishedAt": "2026-12-12T07:25:47Z",
+  "notes": "Automated GitHub OTA build"
 }
