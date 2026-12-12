@@ -71,10 +71,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(() => ({
     '/': true,
-    '/settings':
-      location.pathname === '/settings' ||
-      location.pathname === '/mod' ||
-      location.pathname === '/service-personnel',
+    '/settings': true,
   }));
   const activeFacility = facilities.find((f) => f.id === selectedSystemId) ?? facilities[0] ?? null;
 

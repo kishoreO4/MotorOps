@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   Camera,
   Eye,
@@ -99,7 +99,6 @@ export const SettingsPage: React.FC = () => {
     backendStatus,
     unlockMod,
   } = useApp();
-  const navigate = useNavigate();
 
   const [notifPerm, setNotifPerm] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported'
@@ -233,26 +232,6 @@ export const SettingsPage: React.FC = () => {
           </Badge>
         }
       />
-
-      <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5">
-        {visibleTabs.map((t) => {
-          const isActive = t.id === activeTab;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => navigate(`/settings?tab=${t.id}`)}
-              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                isActive
-                  ? 'bg-[#2D6E15] text-white shadow-xs'
-                  : 'text-[#4E5E57] hover:bg-[#F2F7F0] hover:text-[#1E2B30]'
-              }`}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
 
       {isAdminPanelTab ? (
         <SettingsAdminPanels tab={activeTab} />

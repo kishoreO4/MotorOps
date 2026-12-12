@@ -54,7 +54,7 @@ export const AppShell: React.FC = () => {
   const roleTabs = userTier === 'Admin' ? ADMIN_MOBILE_TABS : RESIDENT_MOBILE_TABS;
   const visibleMobileTabs = roleTabs.filter(
     (tab) => !tab.sectionKey || !modConfig.disabledSections[tab.sectionKey]
-  ).slice(0, 5);
+  );
 
   const dismissRouterHint = () => {
     setShowRouterHint(false);
