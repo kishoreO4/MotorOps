@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.8",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "5662eb328a6b520e6cb3779055053c387da8e8a91b61d12aac933bfb4a7a4063",
-    "sizeBytes":  1179184,
-    "publishedAt":  "2026-12-12T05:39:39Z",
-    "notes":  "Stage 7 v1.1.8: CT 12-bit mV RMS fix \u0026 highlighted Admin Control"
+  "version": "1.1.8",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "0455a9482d1fdc85a49505e32933c97c2be0814498450aedb5a3c1c48df92f50",
+  "sizeBytes": 1252928,
+  "publishedAt": "2026-12-12T05:42:29Z",
+  "notes": "Automated GitHub OTA build"
 }
