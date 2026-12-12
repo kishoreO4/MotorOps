@@ -1051,14 +1051,14 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
             />
           </div>
           <div className="sm:col-span-1">
-            <label className="block text-[10.5px] font-medium text-[#55625C]">Version</label>
+            <label className="block text-[10.5px] font-medium text-[#55625C]">New Version Tag</label>
             <input
               type="text"
               required
               disabled={backendStatus !== 'connected'}
               value={binVersion}
               onChange={(e) => setBinVersion(e.target.value)}
-              placeholder={latestRelease?.version ?? 'e.g. 1.1.9'}
+              placeholder="e.g. 1.1.9"
               className="mt-1 h-8 w-full rounded border border-[#DCE3DD] bg-[#FAFBF9] px-2.5 font-mono text-xs text-[#26343A] disabled:opacity-50"
             />
           </div>
