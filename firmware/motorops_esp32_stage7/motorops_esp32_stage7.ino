@@ -169,12 +169,18 @@ const float B_CAL     = 38.10;
 // default 8.2 corresponds to ~120 ohm effective burden; tune against clamp meter)
 double ICAL = 8.2;
 
-// 7-point least-squares linear calibration from handwritten I_raw(mA) vs I_lcd(mA) table (RMSE 0.82 mA)
+// 7-point stage-1 + 21-point stage-2 quadratic least-squares CT mA calibration (RMSE 0.75 mA)
 const double CT_CAL_SLOPE     = 0.157873;
 const double CT_CAL_OFFSET_mA = 46.588604;
-// 7-point least-squares linear calibration from handwritten V_raw vs V_lcd table (RMSE 1.11 V)
+const double CT_QUAD_A        = 0.00268011;
+const double CT_QUAD_B        = 0.44120814;
+const double CT_QUAD_C        = 32.4151584;
+// 7-point stage-1 + 21-point stage-2 quadratic least-squares AC Voltage calibration (RMSE 0.53 V)
 const float  VOLT_CAL_SLOPE   = 1.023926f;
 const float  VOLT_CAL_OFFSET  = -8.142757f;
+const float  VOLT_QUAD_A      = 0.00066663f;
+const float  VOLT_QUAD_B      = 0.75086302f;
+const float  VOLT_QUAD_C      = 22.1940122f;
 
 double smoothCurrent_mA = 0.0;
 const double EMA_ALPHA = 0.25;
@@ -2703,11 +2709,13 @@ void stepNonBlockingCurrent() {
     ctLastRawMin = ctRawMin;
     ctLastRawMax = ctRawMax;
 
-    // Apply 7-point linear calibration only when CT signal exceeds no-load noise floor
-    double Irms_mA = (raw_uncal_mA < NOISE_FLOOR_mA)
-                       ? 0.0
-                       : ((CT_CAL_SLOPE * raw_uncal_mA) + CT_CAL_OFFSET_mA);
-    if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
+    // Apply 21-point quadratic calibration only when CT signal exceeds no-load noise floor
+    double Irms_mA = 0.0;
+    if (raw_uncal_mA >= NOISE_FLOOR_mA) {
+      double stage1Ma = (CT_CAL_SLOPE * raw_uncal_mA) + CT_CAL_OFFSET_mA;
+      Irms_mA = (CT_QUAD_A * stage1Ma * stage1Ma) + (CT_QUAD_B * stage1Ma) + CT_QUAD_C;
+      if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
+    }
 
     if (!ctEmaInited) {
       smoothCurrent_mA = Irms_mA;
@@ -2774,14 +2782,19 @@ void updatePowerScreen() {
 
   float adcValue = vRingSum / 50.0f;
 
-  // Calibrated ESP32 ADC quadratic fit + 7-point handwritten AC multimeter regression (RMSE 1.11V)
+  // Calibrated ESP32 ADC quadratic fit + 21-point AC multimeter quadratic regression (RMSE 0.53V)
   if (adcValue < 50.0f) {
     Voltage_V = 0.0f;
   } else {
     float rawVoltV = -0.00000552726f * adcValue * adcValue + 0.09001053f * adcValue + 22.230134f;
-    Voltage_V = (VOLT_CAL_SLOPE * rawVoltV) + VOLT_CAL_OFFSET;
-    if (Voltage_V < 40.0f) {
+    float stage1V = (VOLT_CAL_SLOPE * rawVoltV) + VOLT_CAL_OFFSET;
+    if (stage1V < 40.0f) {
       Voltage_V = 0.0f;
+    } else {
+      Voltage_V = (VOLT_QUAD_A * stage1V * stage1V) + (VOLT_QUAD_B * stage1V) + VOLT_QUAD_C;
+      if (Voltage_V < 40.0f) {
+        Voltage_V = 0.0f;
+      }
     }
   }
 
