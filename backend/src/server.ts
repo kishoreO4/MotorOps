@@ -14,6 +14,7 @@ import {
   syncValveLogToSupabase,
 } from './services/supabaseSync.js';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
+import { SqliteMotorOpsRepository, type AdminDbTableKey } from './db/sqliteRepository.js';
 import { MultiCloudDispatcher } from './db/cloudAdapters.js';
 import {
   BOARD_PROFILES,
@@ -1543,13 +1544,34 @@ export function createMotorOpsServer(
     res.json({ ok: true, device: result.device, modConfig: store.getModConfig() });
   });
 
-  app.get('/api/mod/database', requireAuth, requireModUnlocked, (_req, res) => {
-    const snapshot = store.getAdminDatabaseSnapshot({
-      vcsSync: vcsSync ? vcsSync.getStatus() : { enabled: false },
-      supabaseConfigured: isSupabaseConfigured(),
-      otaReleasesCount: otaService.listReleases().length,
-      otaJobsCount: otaService.listJobs().length,
-    });
+  app.get('/api/mod/database', requireAuth, requireModUnlocked, (req, res) => {
+    const validTables = new Set<AdminDbTableKey>([
+      'users',
+      'scada_systems',
+      'esp_devices',
+      'alarms',
+      'valve_logs',
+      'activities',
+    ]);
+    const rawTable = typeof req.query.table === 'string' ? (req.query.table as AdminDbTableKey) : 'users';
+    const table: AdminDbTableKey = validTables.has(rawTable) ? rawTable : 'users';
+    const page = typeof req.query.page === 'string' ? Math.max(1, Number.parseInt(req.query.page, 10) || 1) : 1;
+    const pageSize =
+      typeof req.query.pageSize === 'string'
+        ? Math.max(10, Math.min(200, Number.parseInt(req.query.pageSize, 10) || 50))
+        : 50;
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const exportAll = req.query.exportAll === '1' || req.query.exportAll === 'true';
+
+    const snapshot = store.getAdminDatabaseSnapshot(
+      {
+        vcsSync: vcsSync ? vcsSync.getStatus() : { enabled: false },
+        supabaseConfigured: isSupabaseConfigured(),
+        otaReleasesCount: otaService.listReleases().length,
+        otaJobsCount: otaService.listJobs().length,
+      },
+      { table, page, pageSize, q, exportAll }
+    );
     res.json(snapshot);
   });
 
@@ -2658,7 +2680,8 @@ export function createMotorOpsServer(
 }
 
 async function main(): Promise<void> {
-  const repo = new JsonMotorOpsRepository();
+  const useJsonOnly = process.env.STORAGE_ENGINE?.trim().toLowerCase() === 'json';
+  const repo = useJsonOnly ? new JsonMotorOpsRepository() : new SqliteMotorOpsRepository();
   const store = new StateStore(repo, HARDWARE_TIMEOUT_MS);
   await store.init();
 
@@ -2681,7 +2704,9 @@ async function main(): Promise<void> {
   server.listen(PORT, () => {
     console.log(`[MotorOps Backend] HTTP + WebSocket listening on http://localhost:${PORT}`);
     console.log(
-      `[MotorOps Backend] Persistence: JsonMotorOpsRepository (schema v${store.db.schemaVersion}, Supabase sync: ${
+      `[MotorOps Backend] Persistence: ${
+        useJsonOnly ? 'JsonMotorOpsRepository' : 'SqliteMotorOpsRepository (WAL)'
+      } (schema v${store.db.schemaVersion}, Supabase sync: ${
         isSupabaseConfigured() ? 'ENABLED' : 'OFF - configure .env to enable'
       })`
     );

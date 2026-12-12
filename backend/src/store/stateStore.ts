@@ -13,6 +13,7 @@ import {
   createDefaultModConfig,
   JsonMotorOpsRepository,
 } from '../db/jsonRepository.js';
+import { SqliteMotorOpsRepository, type AdminDbTableKey } from '../db/sqliteRepository.js';
 import type { MotorOpsRepository } from '../db/repository.js';
 import type {
   ActivityItem,
@@ -471,15 +472,51 @@ export class StateStore {
     }
   >();
 
+  private persistTimer: NodeJS.Timeout | null = null;
+  private usersIndexCount = -1;
+  private usersById = new Map<string, StoredUserRecord>();
+  private usersByLookup = new Map<string, StoredUserRecord[]>();
+
   constructor(repo?: MotorOpsRepository, hardwareTimeoutMs = 15000) {
     this.repo = repo ?? new JsonMotorOpsRepository();
     this.db = createDefaultDatabase();
     this.hardwareTimeoutMs = hardwareTimeoutMs;
   }
 
+  private isSqliteBacked(): boolean {
+    return this.repo instanceof SqliteMotorOpsRepository;
+  }
+
+  private ensureUserIndexes(): void {
+    if (this.usersIndexCount === this.db.users.length) return;
+    this.invalidateUserIndexes();
+  }
+
+  private invalidateUserIndexes(): void {
+    this.usersById.clear();
+    this.usersByLookup.clear();
+    for (const u of this.db.users) {
+      this.usersById.set(u.id, u);
+      const uKey = u.username.trim().toLowerCase();
+      if (uKey) {
+        const list = this.usersByLookup.get(uKey);
+        if (list) list.push(u);
+        else this.usersByLookup.set(uKey, [u]);
+      }
+      const opKey = u.operatorId.trim().toLowerCase();
+      if (opKey && opKey !== uKey) {
+        const opList = this.usersByLookup.get(opKey);
+        if (opList) opList.push(u);
+        else this.usersByLookup.set(opKey, [u]);
+      }
+    }
+    this.usersIndexCount = this.db.users.length;
+  }
+
   public async init(): Promise<void> {
     await this.repo.init();
     this.db = await this.repo.getSnapshot();
+    this.invalidateUserIndexes();
     let scrubbed = false;
     for (const dev of this.db.discoveredEsps ?? []) {
       const clean = sanitizeMacAddress(dev.macAddress);
@@ -501,17 +538,35 @@ export class StateStore {
   }
 
   public async close(): Promise<void> {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     await this.repo.saveSnapshot(this.db);
     await this.repo.close();
   }
 
   public persist(): void {
-    void this.repo.saveSnapshot(this.db).catch((err) => {
-      console.error('[StateStore] Persist failed:', err);
-    });
+    if (!this.isSqliteBacked()) {
+      void this.repo.saveSnapshot(this.db).catch((err) => {
+        console.error('[StateStore] Persist failed:', err);
+      });
+      return;
+    }
+    if (this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      void this.repo.saveSnapshot(this.db).catch((err) => {
+        console.error('[StateStore] SQLite persist failed:', err);
+      });
+    }, 100);
   }
 
   public async flush(): Promise<void> {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     await this.repo.saveSnapshot(this.db);
   }
 
@@ -609,6 +664,7 @@ export class StateStore {
       lastLoginAt: nowIso,
     };
     this.db.users.push(record);
+    this.invalidateUserIndexes();
     this.persist();
     return record;
   }
@@ -712,6 +768,7 @@ export class StateStore {
       lastLoginAt: nowIso,
     };
     this.db.users.push(record);
+    this.invalidateUserIndexes();
     this.addActivity(record.operatorId, 'Registered new account', `${tier} Access`, 'system', {
       systemId: sys?.systemId,
       houseId: house?.id,
@@ -788,6 +845,7 @@ export class StateStore {
       }
     }
 
+    this.invalidateUserIndexes();
     this.addActivity(user.operatorId, 'Updated profile', user.userTier, 'system', {
       systemId: user.assignedSystemId,
       houseId: user.assignedHouseId,
@@ -802,8 +860,10 @@ export class StateStore {
     password: string;
     userTier?: 'Admin' | 'User';
   }): StoredUserRecord | null {
+    this.ensureUserIndexes();
     const clean = params.username.trim().toLowerCase();
-    const candidates = this.db.users
+    const indexed = this.usersByLookup.get(clean) ?? [];
+    const candidates = indexed
       .filter((u) => {
         const nameMatch =
           u.username.toLowerCase() === clean || u.operatorId.toLowerCase() === clean;
@@ -819,7 +879,8 @@ export class StateStore {
   }
 
   public findUserById(id: string): StoredUserRecord | null {
-    return this.db.users.find((u) => u.id === id) ?? null;
+    this.ensureUserIndexes();
+    return this.usersById.get(id) ?? this.db.users.find((u) => u.id === id) ?? null;
   }
 
   private resolveAccountForOtp(params: {
@@ -970,7 +1031,8 @@ export class StateStore {
       target,
       category,
     };
-    this.db.activities = [entry, ...this.db.activities.slice(0, 99)];
+    const maxActs = this.isSqliteBacked() ? 1999 : 99;
+    this.db.activities = [entry, ...this.db.activities.slice(0, maxActs)];
     return entry;
   }
 
@@ -1005,7 +1067,8 @@ export class StateStore {
       status: 'Active',
       isSimulated: params.isSimulated ?? false,
     };
-    this.db.alarms = [alarm, ...this.db.alarms.slice(0, 99)];
+    const maxAlms = this.isSqliteBacked() ? 1999 : 99;
+    this.db.alarms = [alarm, ...this.db.alarms.slice(0, maxAlms)];
     this.db.notifications = [
       {
         id: nextId('NOTIF'),
@@ -2552,7 +2615,8 @@ export class StateStore {
     };
 
     this.db.scadaSystems[systemId] = updatedSystem;
-    this.db.valveLogs = [logEntry, ...this.db.valveLogs.slice(0, 199)];
+    const maxValves = this.isSqliteBacked() ? 999 : 199;
+    this.db.valveLogs = [logEntry, ...this.db.valveLogs.slice(0, maxValves)];
     this.addActivity(
       operatorId,
       nextState === 'OPEN' ? `Opened valve ${valveTag}` : `Closed valve ${valveTag}`,
@@ -4649,7 +4713,8 @@ export class StateStore {
     };
 
     this.db.scadaSystems[systemId] = updatedSystem;
-    this.db.valveLogs = [logEntry, ...this.db.valveLogs.slice(0, 199)];
+    const maxValves = this.isSqliteBacked() ? 999 : 199;
+    this.db.valveLogs = [logEntry, ...this.db.valveLogs.slice(0, maxValves)];
     this.addActivity(
       operatorId,
       nextState === 'OPEN' ? `Opened ${target.tag}` : `Closed ${target.tag}`,
@@ -5234,19 +5299,28 @@ export class StateStore {
     return { device, command };
   }
 
-  public getAdminDatabaseSnapshot(meta?: {
-    vcsSync?: unknown;
-    supabaseConfigured?: boolean;
-    otaReleasesCount?: number;
-    otaJobsCount?: number;
-  }) {
+  public getAdminDatabaseSnapshot(
+    meta?: {
+      vcsSync?: unknown;
+      supabaseConfigured?: boolean;
+      otaReleasesCount?: number;
+      otaJobsCount?: number;
+    },
+    opts?: {
+      table?: AdminDbTableKey;
+      page?: number;
+      pageSize?: number;
+      q?: string;
+      exportAll?: boolean;
+    }
+  ) {
     const systemsList = Object.values(this.db.scadaSystems ?? {});
     const totalHouses = systemsList.reduce(
       (sum, s) => sum + (s.destinationTank?.floorUsers?.length ?? 0),
       0
     );
     const activeAlarmsCount = (this.db.alarms ?? []).filter((a) => a.status === 'Active').length;
-    const users = (this.db.users ?? []).map((u) => ({
+    const allUsers = (this.db.users ?? []).map((u) => ({
       id: u.id,
       username: u.username,
       operatorId: u.operatorId,
@@ -5260,7 +5334,7 @@ export class StateStore {
       createdAt: u.createdAt,
       lastLoginAt: u.lastLoginAt,
     }));
-    const blocks = systemsList.map((s) => {
+    const allBlocks = systemsList.map((s) => {
       const pairedDev = (this.db.discoveredEsps ?? []).find((d) => d.pairedSystemId === s.systemId);
       return {
         id: s.systemId,
@@ -5278,30 +5352,94 @@ export class StateStore {
         lastUpdated: s.lastUpdated,
       };
     });
+    const allDevices = this.db.discoveredEsps ?? [];
+    const allAlarms = this.db.alarms ?? [];
+    const allValveLogs = this.db.valveLogs ?? [];
+    const allActivities = this.db.activities ?? [];
+
+    const activeTable: AdminDbTableKey = opts?.table ?? 'users';
+    const pageSize = Math.max(10, Math.min(200, Number(opts?.pageSize) || 50));
+    const queryStr = (opts?.q ?? '').trim();
+    const qLower = queryStr.toLowerCase();
+
+    const paginateRows = <T,>(rows: T[], targetTable: AdminDbTableKey): { sliced: T[]; totalRows: number } => {
+      if (opts?.exportAll) {
+        return { sliced: rows, totalRows: rows.length };
+      }
+      if (activeTable !== targetTable) {
+        return { sliced: rows.slice(0, 50), totalRows: rows.length };
+      }
+      const filtered = qLower
+        ? rows.filter((r) => JSON.stringify(r).toLowerCase().includes(qLower))
+        : rows;
+      const totalPagesLocal = Math.max(1, Math.ceil(filtered.length / pageSize));
+      const safePage = Math.max(1, Math.min(totalPagesLocal, Number(opts?.page) || 1));
+      const start = (safePage - 1) * pageSize;
+      return {
+        sliced: filtered.slice(start, start + pageSize),
+        totalRows: filtered.length,
+      };
+    };
+
+    const pagedUsers = paginateRows(allUsers, 'users');
+    const pagedBlocks = paginateRows(allBlocks, 'scada_systems');
+    const pagedDevices = paginateRows(allDevices, 'esp_devices');
+    const pagedAlarms = paginateRows(allAlarms, 'alarms');
+    const pagedValveLogs = paginateRows(allValveLogs, 'valve_logs');
+    const pagedActivities = paginateRows(allActivities, 'activities');
+
+    const activeTotal =
+      activeTable === 'users'
+        ? pagedUsers.totalRows
+        : activeTable === 'scada_systems'
+          ? pagedBlocks.totalRows
+          : activeTable === 'esp_devices'
+            ? pagedDevices.totalRows
+            : activeTable === 'alarms'
+              ? pagedAlarms.totalRows
+              : activeTable === 'valve_logs'
+                ? pagedValveLogs.totalRows
+                : pagedActivities.totalRows;
+
+    const totalPages = Math.max(1, Math.ceil(activeTotal / pageSize));
+    const safePage = Math.max(1, Math.min(totalPages, Number(opts?.page) || 1));
+
+    const engineBase = this.isSqliteBacked() ? 'SQLite WAL' : 'JSON Repository';
+    const storageEngine = meta?.supabaseConfigured
+      ? `${engineBase} + Supabase + VCS Sync`
+      : `${engineBase} + VCS Sync`;
 
     return {
       summary: {
         schemaVersion: this.db.schemaVersion,
-        storageEngine: meta?.supabaseConfigured ? 'JSON + Supabase + VCS Sync' : 'JSON Repository + VCS Sync',
-        usersCount: users.length,
-        systemsCount: blocks.length,
+        storageEngine,
+        usersCount: allUsers.length,
+        systemsCount: allBlocks.length,
         housesCount: totalHouses,
-        devicesCount: (this.db.discoveredEsps ?? []).length,
+        devicesCount: allDevices.length,
         activeAlarmsCount,
-        totalAlarmsCount: (this.db.alarms ?? []).length,
-        valveLogsCount: (this.db.valveLogs ?? []).length,
-        activitiesCount: (this.db.activities ?? []).length,
+        totalAlarmsCount: allAlarms.length,
+        valveLogsCount: allValveLogs.length,
+        activitiesCount: allActivities.length,
         otaReleasesCount: meta?.otaReleasesCount ?? 0,
         otaJobsCount: meta?.otaJobsCount ?? 0,
         vcsSync: meta?.vcsSync ?? null,
         supabaseConfigured: Boolean(meta?.supabaseConfigured),
       },
-      users,
-      blocks,
-      devices: this.db.discoveredEsps ?? [],
-      alarms: (this.db.alarms ?? []).slice(0, 30),
-      valveLogs: (this.db.valveLogs ?? []).slice(0, 30),
-      activities: (this.db.activities ?? []).slice(0, 30),
+      pagination: {
+        table: activeTable,
+        page: safePage,
+        pageSize,
+        totalRows: activeTotal,
+        totalPages,
+        query: queryStr,
+      },
+      users: pagedUsers.sliced,
+      blocks: pagedBlocks.sliced,
+      devices: pagedDevices.sliced,
+      alarms: pagedAlarms.sliced,
+      valveLogs: pagedValveLogs.sliced,
+      activities: pagedActivities.sliced,
     };
   }
 
@@ -5361,6 +5499,7 @@ export class StateStore {
       rec.passwordHash = hashPassword(patch.newPassword);
     }
 
+    this.invalidateUserIndexes();
     this.addActivity(actor, `Updated DB account "${rec.username}"`, rec.id, 'system', {
       visibility: 'COMPLEX',
     });
@@ -5379,6 +5518,7 @@ export class StateStore {
     const idx = this.db.users.findIndex((u) => u.id === userId);
     if (idx < 0) return { error: `Account ${userId} not found.`, status: 404 };
     const [removed] = this.db.users.splice(idx, 1);
+    this.invalidateUserIndexes();
     this.addActivity(actor, `Deleted DB account "${removed.username}"`, removed.id, 'system', {
       visibility: 'COMPLEX',
     });

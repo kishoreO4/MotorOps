@@ -105,7 +105,7 @@ export function createDefaultDatabase(): PersistedDatabase {
 }
 
 /** Migrate older store.json schema versions in-place without losing existing users or blocks. */
-function normalizeDatabase(raw: Partial<PersistedDatabase>): { db: PersistedDatabase; migrated: boolean } {
+export function normalizeDatabase(raw: Partial<PersistedDatabase>): { db: PersistedDatabase; migrated: boolean } {
   const defaults = createDefaultDatabase();
   const hasCoreArrays =
     Array.isArray(raw.users) &&

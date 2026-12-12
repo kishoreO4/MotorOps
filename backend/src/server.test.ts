@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { JsonMotorOpsRepository } from './db/jsonRepository.js';
+import { SqliteMotorOpsRepository } from './db/sqliteRepository.js';
 import { createMotorOpsServer } from './server.js';
 import { hashPassword, isValidPasswordHash, verifyPassword } from './services/authService.js';
 import { VcsCloudSyncService } from './services/vcsSyncService.js';
@@ -2535,5 +2536,79 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
       body: JSON.stringify({ username: 'otp_resident', password: 'newpass456', userTier: 'User' }),
     });
     assert.equal(newLogin.status, 200);
+  });
+
+  it('migrates store.json to SQLite WAL, scales to 2,500+ users, and supports server pagination', async () => {
+    const sqliteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'motorops-sqlite-test-'));
+    const legacyJson = path.join(sqliteDir, 'store.json');
+    const sqliteFile = path.join(sqliteDir, 'motorops.db');
+    try {
+      const seedRepo = new JsonMotorOpsRepository(legacyJson);
+      await seedRepo.init();
+      await seedRepo.createUser({
+        id: 'USR-MIGRATED',
+        username: 'migrated_resident',
+        operatorId: 'Migrated User',
+        passwordHash: hashPassword('pass1234'),
+        role: 'Plant Operator',
+        userTier: 'User',
+        facilityAccess: 'MotorOps Workspace',
+        createdAt: new Date().toISOString(),
+      });
+      await seedRepo.close();
+
+      const sqliteRepo = new SqliteMotorOpsRepository(sqliteFile, legacyJson);
+      const scaleStore = new StateStore(sqliteRepo, 15000);
+      await scaleStore.init();
+
+      assert.ok(fs.existsSync(sqliteFile), 'motorops.db must be created during migration');
+      assert.ok(scaleStore.listUsers().some((u) => u.id === 'USR-MIGRATED'));
+
+      const preHash = hashPassword('pass1234');
+      for (let i = 0; i < 2500; i++) {
+        scaleStore.db.users.push({
+          id: `USR-BULK-${i}`,
+          username: `resident_${i}`,
+          operatorId: `Resident ${i}`,
+          passwordHash: preHash,
+          role: 'Plant Operator',
+          userTier: 'User',
+          facilityAccess: 'MotorOps Workspace',
+          createdAt: new Date().toISOString(),
+        });
+      }
+      await scaleStore.flush();
+
+      const t0 = performance.now();
+      const page2 = scaleStore.getAdminDatabaseSnapshot(
+        { supabaseConfigured: false },
+        { table: 'users', page: 2, pageSize: 25, q: 'resident_1' }
+      );
+      const authRec = scaleStore.authenticateUser({
+        username: 'resident_2499',
+        password: 'pass1234',
+        userTier: 'User',
+      });
+      const elapsedMs = performance.now() - t0;
+
+      assert.ok(authRec && authRec.id === 'USR-BULK-2499');
+      assert.equal(page2.summary.storageEngine, 'SQLite WAL + VCS Sync');
+      assert.equal(page2.users.length, 25);
+      assert.equal(page2.pagination.page, 2);
+      assert.ok(page2.pagination.totalRows > 1000);
+      assert.ok(elapsedMs < 500, `Expected fast indexed lookup + pagination, took ${elapsedMs}ms`);
+
+      await scaleStore.close();
+
+      // Re-open from SQLite file and confirm all 2,500+ users persisted
+      const verifyRepo = new SqliteMotorOpsRepository(sqliteFile, legacyJson);
+      const verifyStore = new StateStore(verifyRepo, 15000);
+      await verifyStore.init();
+      assert.ok(verifyStore.listUsers().length >= 2503);
+      assert.ok(verifyStore.findUserById('USR-BULK-2499'));
+      await verifyStore.close();
+    } finally {
+      fs.rmSync(sqliteDir, { recursive: true, force: true });
+    }
   });
 });

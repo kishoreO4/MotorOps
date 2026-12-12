@@ -3,6 +3,8 @@ import {
   Activity,
   Bell,
   Building2,
+  ChevronLeft,
+  ChevronRight,
   Cloud,
   Code2,
   Cpu,
@@ -99,6 +101,14 @@ interface DbSnapshot {
   alarms: Array<{ id: string; severity: string; status: string; equipmentName: string; description: string; timestamp: string }>;
   valveLogs: Array<{ id: string; valveLabel: string; blockName: string; action: string; actor: string; timestamp: string }>;
   activities: Array<{ id: string; actor: string; action: string; target: string; category: string; timestamp: string }>;
+  pagination?: {
+    table: DbTableKey;
+    page: number;
+    pageSize: number;
+    totalRows: number;
+    totalPages: number;
+    query: string;
+  };
 }
 
 type DbTableKey = 'users' | 'scada_systems' | 'esp_devices' | 'alarms' | 'valve_logs' | 'activities';
@@ -121,6 +131,9 @@ export const AdminDatabasePanel: React.FC = () => {
   const [activeTable, setActiveTable] = useState<DbTableKey>('users');
   const [viewMode, setViewMode] = useState<'table' | 'json'>('table');
   const [rowFilter, setRowFilter] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   // Inline user edit state
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
@@ -139,10 +152,24 @@ export const AdminDatabasePanel: React.FC = () => {
     location: '',
   });
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(rowFilter);
+      setPage(1);
+    }, 200);
+    return () => clearTimeout(t);
+  }, [rowFilter]);
+
   const loadDb = useCallback(async () => {
     setLoading(true);
     try {
-      const snap = await modFetch<DbSnapshot>('/api/mod/database');
+      const qs = new URLSearchParams({
+        table: activeTable,
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (debouncedQuery.trim()) qs.set('q', debouncedQuery.trim());
+      const snap = await modFetch<DbSnapshot>(`/api/mod/database?${qs.toString()}`);
       setDb(snap);
     } catch (err) {
       pushToast({
@@ -153,11 +180,17 @@ export const AdminDatabasePanel: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [modFetch, pushToast]);
+  }, [modFetch, pushToast, activeTable, page, pageSize, debouncedQuery]);
 
   useEffect(() => {
     let active = true;
-    void modFetch<DbSnapshot>('/api/mod/database')
+    const qs = new URLSearchParams({
+      table: activeTable,
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    if (debouncedQuery.trim()) qs.set('q', debouncedQuery.trim());
+    void modFetch<DbSnapshot>(`/api/mod/database?${qs.toString()}`)
       .then((snap) => {
         if (active) {
           setDb(snap);
@@ -177,7 +210,7 @@ export const AdminDatabasePanel: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [modFetch, pushToast]);
+  }, [modFetch, pushToast, activeTable, page, pageSize, debouncedQuery]);
 
   const handleSaveUser = async (userId: string) => {
     setBusyKey(`user:${userId}`);
@@ -308,9 +341,15 @@ export const AdminDatabasePanel: React.FC = () => {
     }
   };
 
-  const handleDownloadJson = () => {
+  const handleDownloadJson = async () => {
     if (!db) return;
-    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    let payload: DbSnapshot = db;
+    try {
+      payload = await modFetch<DbSnapshot>('/api/mod/database?exportAll=1');
+    } catch {
+      payload = db;
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -320,18 +359,15 @@ export const AdminDatabasePanel: React.FC = () => {
   };
 
   const tableRows = useMemo(() => {
-    const q = rowFilter.trim().toLowerCase();
-    const matchObj = (row: unknown) =>
-      !q || JSON.stringify(row).toLowerCase().includes(q);
     return {
-      users: (db?.users ?? []).filter(matchObj),
-      scada_systems: (db?.blocks ?? []).filter(matchObj),
-      esp_devices: (db?.devices ?? []).filter(matchObj),
-      alarms: (db?.alarms ?? []).filter(matchObj),
-      valve_logs: (db?.valveLogs ?? []).filter(matchObj),
-      activities: (db?.activities ?? []).filter(matchObj),
+      users: db?.users ?? [],
+      scada_systems: db?.blocks ?? [],
+      esp_devices: db?.devices ?? [],
+      alarms: db?.alarms ?? [],
+      valve_logs: db?.valveLogs ?? [],
+      activities: db?.activities ?? [],
     };
-  }, [db, rowFilter]);
+  }, [db]);
 
   if (loading && !db) {
     return (
@@ -349,16 +385,22 @@ export const AdminDatabasePanel: React.FC = () => {
     count: number;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { id: 'users', sqlName: 'users', pk: 'id', count: db?.users.length ?? 0, icon: Users },
-    { id: 'scada_systems', sqlName: 'scada_systems', pk: 'system_id', count: db?.blocks.length ?? 0, icon: Building2 },
-    { id: 'esp_devices', sqlName: 'esp_devices', pk: 'pairing_code', count: db?.devices?.length ?? s?.devicesCount ?? 0, icon: Cpu },
-    { id: 'alarms', sqlName: 'alarms', pk: 'id', count: db?.alarms.length ?? 0, icon: Bell },
-    { id: 'valve_logs', sqlName: 'valve_logs', pk: 'id', count: db?.valveLogs.length ?? 0, icon: Droplets },
-    { id: 'activities', sqlName: 'activities', pk: 'id', count: db?.activities.length ?? 0, icon: Activity },
+    { id: 'users', sqlName: 'users', pk: 'id', count: s?.usersCount ?? db?.users.length ?? 0, icon: Users },
+    { id: 'scada_systems', sqlName: 'scada_systems', pk: 'system_id', count: s?.systemsCount ?? db?.blocks.length ?? 0, icon: Building2 },
+    { id: 'esp_devices', sqlName: 'esp_devices', pk: 'pairing_code', count: s?.devicesCount ?? db?.devices?.length ?? 0, icon: Cpu },
+    { id: 'alarms', sqlName: 'alarms', pk: 'id', count: s?.totalAlarmsCount ?? db?.alarms.length ?? 0, icon: Bell },
+    { id: 'valve_logs', sqlName: 'valve_logs', pk: 'id', count: s?.valveLogsCount ?? db?.valveLogs.length ?? 0, icon: Droplets },
+    { id: 'activities', sqlName: 'activities', pk: 'id', count: s?.activitiesCount ?? db?.activities.length ?? 0, icon: Activity },
   ];
 
   const activeMeta = tablesMeta.find((t) => t.id === activeTable) ?? tablesMeta[0];
   const currentRows = tableRows[activeTable];
+  const pg = db?.pagination;
+  const activePage = pg?.table === activeTable ? pg.page : page;
+  const activePageSize = pg?.table === activeTable ? pg.pageSize : pageSize;
+  const totalMatchingRows = pg?.table === activeTable ? pg.totalRows : activeMeta.count;
+  const totalPages = pg?.table === activeTable ? pg.totalPages : Math.max(1, Math.ceil(totalMatchingRows / activePageSize));
+  const rowOffset = (activePage - 1) * activePageSize;
 
   return (
     <section className="overflow-hidden rounded-xl border border-[#84B971] bg-white shadow-[0_6px_18px_rgba(22,59,14,0.08)]">
@@ -406,7 +448,7 @@ export const AdminDatabasePanel: React.FC = () => {
             size="sm"
             variant="primary"
             disabled={!db}
-            onClick={handleDownloadJson}
+            onClick={() => void handleDownloadJson()}
             className="!border-[#BEF264] !bg-[#A3E635] !bg-none font-semibold !text-[#122B0B] hover:!bg-[#BEF264]"
           >
             <Download className="h-3.5 w-3.5" />
@@ -450,6 +492,7 @@ export const AdminDatabasePanel: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setActiveTable(tbl.id);
+                    setPage(1);
                     setEditingUserId(null);
                     setEditingBlockId(null);
                   }}
@@ -482,10 +525,10 @@ export const AdminDatabasePanel: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3ECE0] bg-white px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <code className="rounded border border-[#DCE5DA] bg-[#F7FAF5] px-2 py-1 font-mono text-[11px] font-semibold text-[#1E2B30]">
-                SELECT * FROM {activeMeta.sqlName};
+                SELECT * FROM {activeMeta.sqlName}{debouncedQuery.trim() ? ' WHERE ...' : ''} LIMIT {activePageSize} OFFSET {rowOffset};
               </code>
               <span className="font-mono text-[10.5px] text-[#74817B]">
-                PK: {activeMeta.pk} · {currentRows.length} rows
+                PK: {activeMeta.pk} · {totalMatchingRows.toLocaleString()} rows
               </span>
             </div>
 
@@ -1015,6 +1058,53 @@ export const AdminDatabasePanel: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* Server-Side LIMIT/OFFSET Pagination Footer */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E3ECE0] bg-[#FAFBF9] px-4 py-2 font-mono text-[11px] text-[#55625C]">
+            <span>
+              {totalMatchingRows === 0
+                ? '0 rows'
+                : `Showing ${rowOffset + 1}–${rowOffset + currentRows.length} of ${totalMatchingRows.toLocaleString()} rows`}
+            </span>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1 text-[10.5px]">
+                Rows/page:
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="rounded border border-[#DCE3DD] bg-white px-1.5 py-0.5 text-[11px] text-[#1E2B30]"
+                >
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </label>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={activePage <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Prev
+              </Button>
+              <span className="px-1 font-semibold text-[#1E2B30]">
+                Page {activePage} / {totalPages}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={activePage >= totalPages || loading}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
