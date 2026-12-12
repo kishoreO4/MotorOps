@@ -657,7 +657,7 @@ export const LiveOperationsPage: React.FC = () => {
             <span className="text-[11px] sm:text-xs font-medium text-[#74817B]">V AC</span>
           </p>
           <div className="mt-1 text-[10.5px] font-medium text-[#3C7B1F]">
-            {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'Single-Phase Live' : 'Single-Phase'}
+            {activeScadaSystem.dataSource === 'LIVE_HARDWARE' ? 'Live AC' : 'AC Mains'}
           </div>
         </div>
 

@@ -4681,7 +4681,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           scadaSystemId: sys.systemId,
           specs: {
             manufacturer: 'GSV Panel Assembly',
-            model: 'Single-Phase Induction Drive',
+            model: 'AC Motor Drive',
             ratedVoltage: '230 V AC',
           },
           liveMetrics: [
