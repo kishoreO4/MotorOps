@@ -56,6 +56,7 @@ interface OtaFirmwarePanelProps {
   discoveredEsps: DiscoveredEspDevice[];
   espModules: Record<string, ModEspModuleSettings>;
   backendStatus: string;
+  sectionNumber?: string;
   onToast: (toast: {
     title: string;
     description: string;
@@ -114,6 +115,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
   discoveredEsps,
   espModules,
   backendStatus,
+  sectionNumber = '03',
   onToast,
 }) => {
   const { vcsCloudConnected, otaJobs: cloudOtaJobs, pushVcsRemoteCommand } = useApp();
@@ -688,7 +690,7 @@ export const OtaFirmwarePanel: React.FC<OtaFirmwarePanelProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded bg-[#A3E635] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#122B0B]">
-                  03
+                  {sectionNumber}
                 </span>
                 <h2 className="gsv-admin-heading">Firmware &amp; Remote OTA Console</h2>
               </div>

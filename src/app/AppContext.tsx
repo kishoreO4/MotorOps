@@ -633,6 +633,7 @@ interface AppContextValue {
 
   modConfig: ModConfig;
   modUnlocked: boolean;
+  modAccessScope: 'admin' | 'developer';
   unlockMod: (password: string, scope?: 'admin' | 'developer') => Promise<void>;
   lockMod: (silent?: boolean) => void;
   loadModState: () => Promise<{ modConfig: ModConfig; discoveredEsps: DiscoveredEspDevice[] }>;
@@ -733,6 +734,10 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(loadStoredUser);
+  const currentUserRef = useRef(currentUser);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
   const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>('connecting');
   const [vcsCloudConnected, setVcsCloudConnected] = useState(false);
   const [hardwareConnected, setHardwareConnected] = useState(false);
@@ -810,6 +815,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     modConfigRef.current = modConfig;
   }, [modConfig]);
   const [modToken, setModToken] = useState<string | null>(null);
+  const [modAccessScope, setModAccessScope] = useState<'admin' | 'developer'>('admin');
+  const preDeveloperAuthRef = useRef<{ token: string | null; user: AuthUser | null } | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -1385,6 +1392,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(null);
     setAuthToken(null);
     setModToken(null);
+    setModAccessScope('admin');
+    preDeveloperAuthRef.current = null;
     setCommandPaletteOpen(false);
     resetWorkspaceInMemory();
     setVcsCloudConnected(false);
@@ -4026,7 +4035,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const unlockMod = useCallback(
     async (password: string, scope: 'admin' | 'developer' = 'admin') => {
       try {
-        const useExistingAdmin = Boolean(getAuthToken()) && currentUser?.userTier === 'Admin';
+        const curUser = currentUserRef.current;
+        const useExistingAdmin = Boolean(getAuthToken()) && curUser?.userTier === 'Admin';
+        if (scope === 'developer' && curUser && curUser.userTier !== 'Admin' && !preDeveloperAuthRef.current) {
+          preDeveloperAuthRef.current = { token: getAuthToken(), user: curUser };
+        }
         const res = await apiRequest<{ ok: boolean; authToken?: string; modToken: string; admin: AuthUser }>(
           useExistingAdmin ? '/api/mod/unlock' : '/api/admin/unlock',
           {
@@ -4044,10 +4057,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         }
         setBackendStatus('connected');
+        setModAccessScope(scope);
         setModToken(res.modToken);
         pushToast({
-          title: 'Admin Console Unlocked',
-          description: `Verified Hardware Admin · Single-window ESP & Database controls active.`,
+          title: scope === 'developer' ? 'Developer Options Unlocked' : 'Admin Console Unlocked',
+          description:
+            scope === 'developer'
+              ? 'Firmware OTA and basic controller diagnostics active.'
+              : 'Verified Hardware Admin · Single-window ESP & Database controls active.',
           variant: 'success',
         });
       } catch (err) {
@@ -4064,6 +4081,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const backendMissing = !(err instanceof ApiError) || err.status === 404;
         const offlineMatch = scope === 'developer' ? password === '2VGSV2EMO' : password === '12345678';
         if (backendMissing && offlineMatch) {
+          setModAccessScope(scope);
           setModToken('offline-mod-token');
           pushToast({
             title: 'Developer Options Unlocked (Offline Mode)',
@@ -4075,16 +4093,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw err;
       }
     },
-    [pushToast, currentUser?.userTier]
+    [pushToast]
   );
 
   const lockMod = useCallback(
     (silent = false) => {
       setModToken(null);
+      setModAccessScope('admin');
+      const savedUserAuth = preDeveloperAuthRef.current;
+      preDeveloperAuthRef.current = null;
+      if (savedUserAuth?.user) {
+        setAuthToken(savedUserAuth.token);
+        setCurrentUser(savedUserAuth.user);
+      }
       if (!silent) {
         pushToast({
-          title: 'Mod Locked',
-          description: 'Admin credentials are required again to access Mod.',
+          title: savedUserAuth?.user ? 'Returned to User App' : 'Mod Locked',
+          description: savedUserAuth?.user
+            ? 'Exited Developer Mode cleanly.'
+            : 'Admin credentials are required again to access Mod.',
           variant: 'info',
         });
       }
@@ -4713,6 +4740,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sendTestNotification,
     modConfig,
     modUnlocked: Boolean(modToken),
+    modAccessScope,
     unlockMod,
     lockMod,
     loadModState,

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   Check,
   Copy,
   Cpu,
@@ -365,6 +366,8 @@ export const ModPage: React.FC = () => {
   const {
     modConfig,
     modUnlocked,
+    modAccessScope,
+    lockMod,
     logout,
     loadModState,
     updateModDeviceMetadata,
@@ -375,6 +378,7 @@ export const ModPage: React.FC = () => {
     hardwareConnected,
     pushToast,
   } = useApp();
+  const isDeveloperOnly = modAccessScope === 'developer';
 
   const blocks = Object.values(scadaSystems);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -461,10 +465,10 @@ export const ModPage: React.FC = () => {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base font-bold tracking-tight sm:text-lg">
-                Administrator Control
+                {isDeveloperOnly ? 'Developer Options' : 'Administrator Control'}
               </h1>
               <Badge tone="green" dot>
-                Admin Session
+                {isDeveloperOnly ? 'User Developer Mode' : 'Admin Session'}
               </Badge>
             </div>
           </div>
@@ -476,15 +480,21 @@ export const ModPage: React.FC = () => {
             <Badge tone={hardwareConnected ? 'green' : 'neutral'} dot>
               Hardware: {hardwareConnected ? 'Live' : 'Standby'}
             </Badge>
+            {isDeveloperOnly && (
+              <Button size="sm" variant="secondary" onClick={() => lockMod()}>
+                <ArrowLeft className="h-3.5 w-3.5 text-[#2D6E15]" />
+                Back to User App
+              </Button>
+            )}
             <Button size="sm" variant="secondary" onClick={logout}>
               <LogOut className="h-3.5 w-3.5 text-[#D1602D]" />
-              Sign Out Admin
+              {isDeveloperOnly ? 'Sign Out' : 'Sign Out Admin'}
             </Button>
           </div>
         </div>
       </header>
 
-      {/* Section 1: Editable ESP Hardware Registry */}
+      {/* Section 1: Basic ESP Diagnostics in User Developer Mode, Full Editable Registry in Admin Login */}
       <section
         id="admin-esp"
         className="overflow-hidden rounded-xl border border-[#84B971] bg-white shadow-[0_6px_18px_rgba(22,59,14,0.08)]"
@@ -499,10 +509,16 @@ export const ModPage: React.FC = () => {
                 <span className="rounded bg-[#A3E635] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#122B0B]">
                   01
                 </span>
-                <h2 className="gsv-admin-heading">ESP Hardware Registry &amp; Configuration ({espCards.length})</h2>
+                <h2 className="gsv-admin-heading">
+                  {isDeveloperOnly
+                    ? `Controller Summary & Basic Info (${espCards.length})`
+                    : `ESP Hardware Registry & Configuration (${espCards.length})`}
+                </h2>
               </div>
               <p className="mt-0.5 text-[11px] text-[#D8EFCB]">
-                Fixed chip MAC addresses with editable Device ID, Serial Port, Firmware Version, and Wi-Fi / IP parameters.
+                {isDeveloperOnly
+                  ? 'Read-only ESP32 connection telemetry, firmware status, and quick controller reboot.'
+                  : 'Fixed chip MAC addresses with editable Device ID, Serial Port, Firmware Version, and Wi-Fi / IP parameters.'}
               </p>
             </div>
           </div>
@@ -515,7 +531,71 @@ export const ModPage: React.FC = () => {
         <div className="p-4">
           {espCards.length === 0 ? (
             <div className="rounded-lg border border-dashed border-[#C8DFBD] bg-[#FAFBF9] p-6 text-center text-xs text-[#66756F]">
-              No ESP32 controllers are currently registered. Pair a controller from a user workspace or power on your ESP32 to display its MAC address and editable configuration here.
+              No ESP32 controllers are currently registered. Pair a controller from a user workspace or power on your ESP32 to display its status here.
+            </div>
+          ) : isDeveloperOnly ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {espCards.map(({ device, moduleSettings }) => (
+                <div
+                  key={device.pairingCode}
+                  className="rounded-lg border border-[#DCE5DA] bg-[#FAFBF9] p-3.5 text-xs space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Cpu className="h-4 w-4 text-[#2D6E15]" />
+                      <span className="font-bold text-[#1E2B30]">
+                        {device.deviceId || moduleSettings?.name || device.pairingCode}
+                      </span>
+                      <Badge tone="green">{device.pairingCode}</Badge>
+                    </div>
+                    <Badge tone={device.lastSeenAt ? 'green' : 'neutral'} dot>
+                      {device.lastSeenAt ? 'Online' : 'Standby'}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 font-mono text-[11px] text-[#3C4B44]">
+                    <div>
+                      <span className="text-[#74817B]">Chip MAC:</span>{' '}
+                      <span className="font-semibold text-[#1E2B30]">
+                        {formatMacReadOnly(device.macAddress, device.pairingCode)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#74817B]">Firmware:</span>{' '}
+                      <span className="font-semibold text-[#1E2B30]">
+                        v{device.firmwareVersion || '1.0.0'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#74817B]">Wi-Fi:</span>{' '}
+                      <span>{device.wifiSsid || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#74817B]">IPv4:</span>{' '}
+                      <span>{device.ipAddress || '—'}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-[#E6ECE5] pt-2">
+                    <span className="text-[10.5px] text-[#74817B]">
+                      Seen: {formatDeviceTimestamp(device.lastSeenAt)}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={busyKey !== null}
+                      onClick={() => {
+                        setBusyKey(`cmd:${device.pairingCode}:REBOOT`);
+                        void sendModDeviceCommand(device.pairingCode, 'REBOOT', device.ipAddress).finally(() =>
+                          setBusyKey(null)
+                        );
+                      }}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reboot ESP
+                    </Button>
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <div className="space-y-4">
@@ -558,22 +638,26 @@ export const ModPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Section 2: Database & Accounts Console */}
-      <div id="admin-database">
-        <AdminDatabasePanel />
-      </div>
+      {/* Section 2: Database & Accounts Console (Unique to Admin Login) */}
+      {!isDeveloperOnly && (
+        <div id="admin-database">
+          <AdminDatabasePanel />
+        </div>
+      )}
 
-      {/* Section 3: Firmware OTA */}
+      {/* Section 3 (02 in Developer Mode): Firmware OTA */}
       <div id="admin-ota">
         <OtaFirmwarePanel
           discoveredEsps={discoveredEsps}
           espModules={modConfig.espModules}
           backendStatus={backendStatus}
+          sectionNumber={isDeveloperOnly ? '02' : '03'}
           onToast={pushToast}
         />
       </div>
 
-      {/* Section 4: Server Gateway & Infrastructure Diagnostics */}
+      {/* Section 4: Server Gateway & Infrastructure Diagnostics (Unique to Admin Login) */}
+      {!isDeveloperOnly && (
       <section
         id="admin-server"
         className="overflow-hidden rounded-xl border border-[#84B971] bg-white shadow-[0_6px_18px_rgba(22,59,14,0.08)]"
@@ -739,6 +823,7 @@ export const ModPage: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 };
