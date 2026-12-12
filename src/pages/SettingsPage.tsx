@@ -1,8 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Camera,
+  Eye,
+  EyeOff,
+  Lock,
   Save,
+  ShieldCheck,
   Trash2,
   User,
 } from 'lucide-react';
@@ -19,7 +23,8 @@ type SettingsSection =
   | 'Sections'
   | 'Options'
   | 'Valves'
-  | 'Notifications';
+  | 'Notifications'
+  | 'Developer';
 
 const SETTINGS_SECTION_INFO: Record<SettingsSection, { title: string; text: string }> = {
   Profile: {
@@ -49,6 +54,10 @@ const SETTINGS_SECTION_INFO: Record<SettingsSection, { title: string; text: stri
   Notifications: {
     title: 'Notification Settings',
     text: 'Choose whether to show popup alerts inside the app for critical faults, pump mode switches, or offline controllers.',
+  },
+  Developer: {
+    title: 'Developer Options',
+    text: 'Enter the Developer Options password to unlock ESP hardware registry, GPIO mapping, firmware OTA console, and database inspector.',
   },
 };
 
@@ -88,7 +97,9 @@ export const SettingsPage: React.FC = () => {
     updateSettings,
     sendTestNotification,
     backendStatus,
+    unlockMod,
   } = useApp();
+  const navigate = useNavigate();
 
   const [notifPerm, setNotifPerm] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported'
@@ -107,6 +118,7 @@ export const SettingsPage: React.FC = () => {
     { id: 'Options', label: 'Hide Options', adminOnly: true },
     { id: 'Valves', label: 'Valves & Flow', adminOnly: true },
     { id: 'Notifications', label: 'Notification Settings' },
+    { id: 'Developer', label: 'Developer Options' },
   ];
   const visibleTabs = tabMeta.filter((t) => !t.adminOnly || userTier === 'Admin');
   const sections = visibleTabs.map((t) => t.id);
@@ -127,6 +139,10 @@ export const SettingsPage: React.FC = () => {
   );
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const [devPassword, setDevPassword] = useState('');
+  const [showDevPassword, setShowDevPassword] = useState(false);
+  const [devBusy, setDevBusy] = useState(false);
+  const [devError, setDevError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [draftOverride, setDraftOverride] = useState<Partial<typeof settings> | null>(null);
@@ -218,8 +234,96 @@ export const SettingsPage: React.FC = () => {
         }
       />
 
+      <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#D4E2CF] bg-white p-1.5">
+        {visibleTabs.map((t) => {
+          const isActive = t.id === activeTab;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => navigate(`/settings?tab=${t.id}`)}
+              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                isActive
+                  ? 'bg-[#2D6E15] text-white shadow-xs'
+                  : 'text-[#4E5E57] hover:bg-[#F2F7F0] hover:text-[#1E2B30]'
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
       {isAdminPanelTab ? (
         <SettingsAdminPanels tab={activeTab} />
+      ) : activeTab === 'Developer' ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setDevError('');
+            setDevBusy(true);
+            void unlockMod(devPassword)
+              .then(() => {
+                setDevPassword('');
+              })
+              .catch((err) => {
+                setDevError(
+                  err instanceof Error ? err.message : 'Invalid Developer Options password.'
+                );
+              })
+              .finally(() => setDevBusy(false));
+          }}
+          className="rounded-lg border border-[#D4E2CF] bg-white p-3.5 sm:p-4"
+        >
+          <div className="gsv-section-head -mx-3.5 -mt-3.5 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] px-4 py-2.5 sm:-mx-4 sm:-mt-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[#2D6E15]" />
+              <h2 className="gsv-heading">Developer Options</h2>
+            </div>
+            <Badge tone="neutral" dot>
+              Password Required
+            </Badge>
+          </div>
+
+          <p className="text-xs text-[#55625C]">
+            Enter the Developer Options password to unlock ESP hardware configuration, Database Table Explorer, Firmware OTA console, and Gateway diagnostics.
+          </p>
+
+          <div className="mt-3 max-w-md space-y-2.5">
+            <label className="block text-xs font-semibold text-[#1E2B30]">
+              Developer Options Password
+            </label>
+            <div className="relative">
+              <input
+                type={showDevPassword ? 'text' : 'password'}
+                value={devPassword}
+                onChange={(e) => setDevPassword(e.target.value)}
+                placeholder="Enter Developer Options password"
+                autoComplete="current-password"
+                className="h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] pr-9 pl-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowDevPassword((v) => !v)}
+                aria-label={showDevPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#66756F] hover:text-[#1E2B30]"
+              >
+                {showDevPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+
+            {devError && (
+              <div className="rounded-md border border-[#F3C4C1] bg-[#FDECEA] px-3 py-2 text-xs text-[#A82019]">
+                {devError}
+              </div>
+            )}
+
+            <Button type="submit" variant="primary" disabled={devBusy || !devPassword}>
+              <Lock className="h-3.5 w-3.5" />
+              {devBusy ? 'Verifying…' : 'Enter Developer Options'}
+            </Button>
+          </div>
+        </form>
       ) : (
       /* Active Settings Form */
       <form

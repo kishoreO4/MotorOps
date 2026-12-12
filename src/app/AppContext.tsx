@@ -4026,15 +4026,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const unlockMod = useCallback(
     async (password: string) => {
       try {
-        const hasSession = Boolean(getAuthToken());
+        const useExistingAdmin = Boolean(getAuthToken()) && currentUser?.userTier === 'Admin';
         const res = await apiRequest<{ ok: boolean; authToken?: string; modToken: string; admin: AuthUser }>(
-          hasSession ? '/api/mod/unlock' : '/api/admin/unlock',
+          useExistingAdmin ? '/api/mod/unlock' : '/api/admin/unlock',
           {
             method: 'POST',
             body: JSON.stringify({ password }),
           }
         );
-        if (!hasSession && res.authToken) {
+        if (!useExistingAdmin && res.authToken) {
           setAuthToken(res.authToken);
         }
         if (res.admin) {
