@@ -2,10 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   Check,
-  CloudDownload,
   Copy,
   Cpu,
-  Database,
   Globe,
   HardDrive,
   LogOut,
@@ -425,10 +423,6 @@ export const ModPage: React.FC = () => {
     }
   }
 
-  const jumpTo = (sectionId: string) => {
-    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
   const handleTestServerConnection = async () => {
     const target = serverUrl.trim().replace(/\/+$/, '') || getApiBaseUrl();
     setPinging(true);
@@ -460,63 +454,32 @@ export const ModPage: React.FC = () => {
     <div className="space-y-4 pb-10">
       {/* Executive Single-Window Admin Bar */}
       <header className="overflow-hidden rounded-xl border border-[#244A18] bg-gradient-to-r from-[#16330D] via-[#1F4513] to-[#2B5D1B] text-white shadow-[0_8px_24px_rgba(20,51,13,0.22)]">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <div className="flex items-center gap-3.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 bg-white/10 shadow-inner">
               <ShieldCheck className="h-5 w-5 text-[#A3E635]" />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight sm:text-lg">
-                  MotorOps Control Administration
-                </h1>
-                <Badge tone="green" dot>
-                  Admin Session
-                </Badge>
-              </div>
-              <p className="text-xs text-[#D5E9CD]">
-                Hardware MAC &amp; Serial Registry · Database &amp; Credentials · OTA Deployment · Gateway Diagnostics
-              </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-base font-bold tracking-tight sm:text-lg">
+                Administrator Control
+              </h1>
+              <Badge tone="green" dot>
+                Admin Session
+              </Badge>
             </div>
           </div>
 
-          <Button size="sm" variant="secondary" onClick={logout}>
-            <LogOut className="h-3.5 w-3.5 text-[#D1602D]" />
-            Sign Out Admin
-          </Button>
-        </div>
-
-        {/* Status Summary Strip + Quick Section Navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/15 bg-black/15 px-5 py-2.5 text-[11px]">
-          <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-            {[
-              { id: 'admin-esp', label: `ESP Hardware (${espCards.length})`, icon: Cpu },
-              { id: 'admin-database', label: 'Database & Accounts', icon: Database },
-              { id: 'admin-ota', label: 'Firmware OTA', icon: CloudDownload },
-              { id: 'admin-server', label: 'Server & Gateway', icon: Server },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => jumpTo(item.id)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-white transition-colors hover:bg-white/20"
-                >
-                  <Icon className="h-3.5 w-3.5 text-[#BEEB9F]" />
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge tone={backendStatus === 'connected' ? 'green' : 'red'} dot>
               Gateway: {backendStatus === 'connected' ? 'Connected' : 'Offline'}
             </Badge>
             <Badge tone={hardwareConnected ? 'green' : 'neutral'} dot>
               Hardware: {hardwareConnected ? 'Live' : 'Standby'}
             </Badge>
+            <Button size="sm" variant="secondary" onClick={logout}>
+              <LogOut className="h-3.5 w-3.5 text-[#D1602D]" />
+              Sign Out Admin
+            </Button>
           </div>
         </div>
       </header>
