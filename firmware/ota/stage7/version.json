@@ -1,10 +1,11 @@
 {
-  "version": "1.1.8",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "35ce4273950d59a946ce5915beac4c7c8a7394d296a3af8adeab506b2dd94a3d",
-  "sizeBytes": 1254736,
-  "publishedAt": "2026-12-12T11:08:16Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "1.1.8",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "b15d93f171c7ff82aa3ae5db52d7761e62c8c4275ba3fd76ef5367a0309b7266",
+    "sizeBytes":  1181264,
+    "publishedAt":  "2026-12-12T11:48:31Z",
+    "notes":  "MotorOps Stage 7 OTA release"
 }

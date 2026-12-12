@@ -169,25 +169,36 @@ const float B_CAL     = 38.10;
 // default 8.2 corresponds to ~120 ohm effective burden; tune against clamp meter)
 double ICAL = 8.2;
 
-// 7-point stage-1 + 21-point stage-2 quadratic least-squares CT mA calibration (RMSE 0.75 mA)
+// 7-point stage-1 + 21-point stage-2 quadratic least-squares CT mA calibration (RMSE 0.75 mA, >=74 mA)
 const double CT_CAL_SLOPE     = 0.157873;
 const double CT_CAL_OFFSET_mA = 46.588604;
 const double CT_QUAD_A        = 0.00268011;
 const double CT_QUAD_B        = 0.44120814;
 const double CT_QUAD_C        = 32.4151584;
-// 7-point stage-1 + 21-point stage-2 quadratic least-squares AC Voltage calibration (RMSE 0.53 V)
+// Low-range (<74 mA) continuous extension joined at stage1Ma = 68.0 -> 74.81014056 mA
+const double CT_LOW_BREAK_X   = 68.0;
+const double CT_LOW_BREAK_Y   = 74.81014056;
+const double CT_LOW_QUAD_A    = 0.00102266;
+const double CT_LOW_QUAD_B    = 1.11048260;
+
+// 7-point stage-1 + 21-point stage-2 quadratic least-squares AC Voltage calibration (RMSE 0.53 V, >=149 V)
 const float  VOLT_CAL_SLOPE   = 1.023926f;
 const float  VOLT_CAL_OFFSET  = -8.142757f;
 const float  VOLT_QUAD_A      = 0.00066663f;
 const float  VOLT_QUAD_B      = 0.75086302f;
 const float  VOLT_QUAD_C      = 22.1940122f;
+// Low-range (<150 V) continuous extension joined at stage1V = 149.134313f -> 149.0 V
+const float  VOLT_LOW_BREAK_X = 149.134313f;
+const float  VOLT_LOW_BREAK_Y = 149.0f;
+const float  VOLT_LOW_QUAD_A  = -0.00043028f;
+const float  VOLT_LOW_QUAD_B  = 0.82863543f;
 
 double smoothCurrent_mA = 0.0;
 const double EMA_ALPHA = 0.25;
 const unsigned long CT_WINDOW_US = 40000UL;          // Exact 2 x 50Hz AC mains cycles (40ms)
 const unsigned long CT_SAMPLE_INTERVAL_US = 250UL;   // 4 kHz sampling (~80 samples per 50Hz cycle)
 const unsigned int  CT_MIN_SAMPLES = 40;
-const double NOISE_FLOOR_A = 0.01;
+const double NOISE_FLOOR_A = 0.0025;
 const double NOISE_FLOOR_mA = NOISE_FLOOR_A * 1000.0;
 double ctDcBias_mV = 0.0;
 double ctLastVrms_mV = 0.0;
@@ -2709,11 +2720,16 @@ void stepNonBlockingCurrent() {
     ctLastRawMin = ctRawMin;
     ctLastRawMax = ctRawMax;
 
-    // Apply 21-point quadratic calibration only when CT signal exceeds no-load noise floor
+    // Apply continuous piecewise quadratic calibration: keep >=74 mA fit intact, correct <74 mA low range
     double Irms_mA = 0.0;
     if (raw_uncal_mA >= NOISE_FLOOR_mA) {
       double stage1Ma = (CT_CAL_SLOPE * raw_uncal_mA) + CT_CAL_OFFSET_mA;
-      Irms_mA = (CT_QUAD_A * stage1Ma * stage1Ma) + (CT_QUAD_B * stage1Ma) + CT_QUAD_C;
+      if (stage1Ma < CT_LOW_BREAK_X) {
+        double dx = stage1Ma - CT_LOW_BREAK_X;
+        Irms_mA = CT_LOW_BREAK_Y + (CT_LOW_QUAD_A * dx * dx) + (CT_LOW_QUAD_B * dx);
+      } else {
+        Irms_mA = (CT_QUAD_A * stage1Ma * stage1Ma) + (CT_QUAD_B * stage1Ma) + CT_QUAD_C;
+      }
       if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
     }
 
@@ -2790,6 +2806,12 @@ void updatePowerScreen() {
     float stage1V = (VOLT_CAL_SLOPE * rawVoltV) + VOLT_CAL_OFFSET;
     if (stage1V < 40.0f) {
       Voltage_V = 0.0f;
+    } else if (stage1V < VOLT_LOW_BREAK_X) {
+      float dx = stage1V - VOLT_LOW_BREAK_X;
+      Voltage_V = VOLT_LOW_BREAK_Y + (VOLT_LOW_QUAD_A * dx * dx) + (VOLT_LOW_QUAD_B * dx);
+      if (Voltage_V < 40.0f) {
+        Voltage_V = 0.0f;
+      }
     } else {
       Voltage_V = (VOLT_QUAD_A * stage1V * stage1V) + (VOLT_QUAD_B * stage1V) + VOLT_QUAD_C;
       if (Voltage_V < 40.0f) {
