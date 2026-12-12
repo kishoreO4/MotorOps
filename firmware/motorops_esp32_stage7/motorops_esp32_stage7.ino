@@ -181,9 +181,6 @@ double ctLastVrms_mV = 0.0;
 double ctLastRawIrms_mA = 0.0;
 int    ctLastRawMin = 0;
 int    ctLastRawMax = 0;
-double ctLast0dbVrms_mV = 0.0;
-int    ctLast0dbMin = 0;
-int    ctLast0dbMax = 0;
 
 unsigned long lastUpdate = 0;
 const unsigned long updateInterval = 0;       // Continuous 20ms sliding window (no idle wait)
@@ -2699,35 +2696,6 @@ void stepNonBlockingCurrent() {
     ctLastRawMin = ctRawMin;
     ctLastRawMax = ctRawMax;
 
-    // Probe 0dB attenuation when 11dB sees zero/near-zero signal so sub-142mV CT waves are not clipped
-    if ((ctBase_mV + meanD_mV) < 250.0 && vrms_mV < 1.0) {
-      analogSetPinAttenuation(ctPin, ADC_0db);
-      double sum0 = 0.0, sum0Sq = 0.0;
-      int mn0 = 4095, mx0 = 0;
-      const int n0 = 40;
-      unsigned long tStart = micros();
-      for (int k = 0; k < n0; k++) {
-        while ((unsigned long)(micros() - tStart) < (unsigned long)(k * 500)) {}
-        int r0 = analogRead(ctPin);
-        uint32_t mv0 = analogReadMilliVolts(ctPin);
-        if (r0 < mn0) mn0 = r0;
-        if (r0 > mx0) mx0 = r0;
-        sum0 += (double)mv0;
-        sum0Sq += (double)mv0 * (double)mv0;
-      }
-      analogSetPinAttenuation(ctPin, ADC_11db);
-      double mean0 = sum0 / (double)n0;
-      double var0 = (sum0Sq / (double)n0) - (mean0 * mean0);
-      if (var0 < 0.0) var0 = 0.0;
-      ctLast0dbVrms_mV = sqrt(var0);
-      ctLast0dbMin = mn0;
-      ctLast0dbMax = mx0;
-    } else {
-      ctLast0dbVrms_mV = vrms_mV;
-      ctLast0dbMin = ctRawMin;
-      ctLast0dbMax = ctRawMax;
-    }
-
     if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
 
     if (!ctEmaInited) {
@@ -3655,9 +3623,6 @@ void registerStage7WifiRoutes() {
     info += "\"ctVrmsMv\":" + String(ctLastVrms_mV, 2) + ",";
     info += "\"ctRawMin\":" + String(ctLastRawMin) + ",";
     info += "\"ctRawMax\":" + String(ctLastRawMax) + ",";
-    info += "\"ct0dbVrmsMv\":" + String(ctLast0dbVrms_mV, 2) + ",";
-    info += "\"ct0dbMin\":" + String(ctLast0dbMin) + ",";
-    info += "\"ct0dbMax\":" + String(ctLast0dbMax) + ",";
     info += "\"ical\":" + String(ICAL, 3);
     info += "}";
     wifiProvisionServer.send(200, "application/json", info);
@@ -3903,6 +3868,7 @@ void setup() {
   // Note: Serial disabled so D0 (relay4 / M3 LED) operates as a true OUTPUT
   Serial.begin(115200);
   analogReadResolution(12);
+  (void)analogRead(ctPin);
   analogSetPinAttenuation(ctPin, ADC_11db);
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   Wire.setClock(50000);
