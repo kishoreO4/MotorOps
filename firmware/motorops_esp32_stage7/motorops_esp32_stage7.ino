@@ -168,7 +168,6 @@ const float B_CAL     = 38.10;
 // CT current calibration factor (ICAL = 1000 / R_burden_ohms for ZMCT103C 1000:1 CT;
 // default 8.2 corresponds to ~120 ohm effective burden; tune against clamp meter)
 double ICAL = 8.2;
-const double CT_ACTIVE_OFFSET_mA = 112.0; // Baseline offset (mA) applied while AC voltage & >=1 motor relay are active
 
 double smoothCurrent_mA = 0.0;
 const double EMA_ALPHA = 0.25;
@@ -180,6 +179,11 @@ const double NOISE_FLOOR_mA = NOISE_FLOOR_A * 1000.0;
 double ctDcBias_mV = 0.0;
 double ctLastVrms_mV = 0.0;
 double ctLastRawIrms_mA = 0.0;
+int    ctLastRawMin = 0;
+int    ctLastRawMax = 0;
+double ctLast0dbVrms_mV = 0.0;
+int    ctLast0dbMin = 0;
+int    ctLast0dbMax = 0;
 
 unsigned long lastUpdate = 0;
 const unsigned long updateInterval = 0;       // Continuous 20ms sliding window (no idle wait)
@@ -2635,6 +2639,8 @@ void stepNonBlockingCurrent() {
   static double        ctBase_mV = 0.0;
   static double        ctSumD_mV = 0.0;
   static double        ctSumD2_mV2 = 0.0;
+  static int           ctRawMin = 4095;
+  static int           ctRawMax = 0;
   static unsigned long ctWindowStartUs = 0;
   static unsigned long ctLastSampleUs = 0;
   static unsigned long ctNextCycleAtMs = 0;
@@ -2657,13 +2663,19 @@ void stepNonBlockingCurrent() {
   }
 
   // ESP32-IDF factory-calibrated mV read handles 12-bit 0..4095 span, 11dB curve fitting, and chip Vref
+  int rawAdc = analogRead(ctPin);
   uint32_t sample_mV = analogReadMilliVolts(ctPin);
 
   if (ctSampleCount == 0) {
     ctBase_mV = (double)sample_mV;
     ctSumD_mV = 0.0;
     ctSumD2_mV2 = 0.0;
+    ctRawMin = rawAdc;
+    ctRawMax = rawAdc;
     ctWindowStartUs = nowUs;
+  } else {
+    if (rawAdc < ctRawMin) ctRawMin = rawAdc;
+    if (rawAdc > ctRawMax) ctRawMax = rawAdc;
   }
 
   double d_mV = (double)sample_mV - ctBase_mV;
@@ -2684,26 +2696,48 @@ void stepNonBlockingCurrent() {
     double vrms_mV = sqrt(variance_mV2);
     double Irms_mA = ICAL * vrms_mV;
     ctLastRawIrms_mA = Irms_mA;
-    if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
+    ctLastRawMin = ctRawMin;
+    ctLastRawMax = ctRawMax;
 
-    bool relaysActive = !emergencyHalted &&
-                        (systemState == SYS_NORMAL) &&
-                        (Voltage_V >= 41.0f) &&
-                        (motor1On || motor2On || motor3On);
-    double effective_mA = relaysActive ? (Irms_mA + CT_ACTIVE_OFFSET_mA) : Irms_mA;
-
-    if (!ctEmaInited) {
-      smoothCurrent_mA = effective_mA;
-      ctEmaInited = true;
-    } else if (Irms_mA == 0.0 && relaysActive) {
-      smoothCurrent_mA = CT_ACTIVE_OFFSET_mA;
-    } else if (Irms_mA == 0.0 && !relaysActive) {
-      smoothCurrent_mA = 0.0;
+    // Probe 0dB attenuation when 11dB sees zero/near-zero signal so sub-142mV CT waves are not clipped
+    if ((ctBase_mV + meanD_mV) < 250.0 && vrms_mV < 1.0) {
+      analogSetPinAttenuation(ctPin, ADC_0db);
+      double sum0 = 0.0, sum0Sq = 0.0;
+      int mn0 = 4095, mx0 = 0;
+      const int n0 = 40;
+      unsigned long tStart = micros();
+      for (int k = 0; k < n0; k++) {
+        while ((unsigned long)(micros() - tStart) < (unsigned long)(k * 500)) {}
+        int r0 = analogRead(ctPin);
+        uint32_t mv0 = analogReadMilliVolts(ctPin);
+        if (r0 < mn0) mn0 = r0;
+        if (r0 > mx0) mx0 = r0;
+        sum0 += (double)mv0;
+        sum0Sq += (double)mv0 * (double)mv0;
+      }
+      analogSetPinAttenuation(ctPin, ADC_11db);
+      double mean0 = sum0 / (double)n0;
+      double var0 = (sum0Sq / (double)n0) - (mean0 * mean0);
+      if (var0 < 0.0) var0 = 0.0;
+      ctLast0dbVrms_mV = sqrt(var0);
+      ctLast0dbMin = mn0;
+      ctLast0dbMax = mx0;
     } else {
-      smoothCurrent_mA = (EMA_ALPHA * effective_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+      ctLast0dbVrms_mV = vrms_mV;
+      ctLast0dbMin = ctRawMin;
+      ctLast0dbMax = ctRawMax;
     }
 
-    if (effective_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
+    if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
+
+    if (!ctEmaInited) {
+      smoothCurrent_mA = Irms_mA;
+      ctEmaInited = true;
+    } else {
+      smoothCurrent_mA = (EMA_ALPHA * Irms_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+    }
+
+    if (Irms_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
       smoothCurrent_mA = 0.0;
     }
     Current_A = smoothCurrent_mA / 1000.0;
@@ -3619,6 +3653,11 @@ void registerStage7WifiRoutes() {
     info += "\"rawIrmsMa\":" + String(ctLastRawIrms_mA, 2) + ",";
     info += "\"ctDcBiasMv\":" + String(ctDcBias_mV, 1) + ",";
     info += "\"ctVrmsMv\":" + String(ctLastVrms_mV, 2) + ",";
+    info += "\"ctRawMin\":" + String(ctLastRawMin) + ",";
+    info += "\"ctRawMax\":" + String(ctLastRawMax) + ",";
+    info += "\"ct0dbVrmsMv\":" + String(ctLast0dbVrms_mV, 2) + ",";
+    info += "\"ct0dbMin\":" + String(ctLast0dbMin) + ",";
+    info += "\"ct0dbMax\":" + String(ctLast0dbMax) + ",";
     info += "\"ical\":" + String(ICAL, 3);
     info += "}";
     wifiProvisionServer.send(200, "application/json", info);

@@ -1,10 +1,11 @@
 {
-  "version": "1.1.8",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "c045f54add79abb85e8daa53fd4d13533045e63115818f8186d8fa316e8a32ce",
-  "sizeBytes": 1254400,
-  "publishedAt": "2026-12-12T07:25:47Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "1.1.8",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "92118aac813eca1b0837613ce1e6a7c9b1fa417863696588b8471f6b51371db9",
+    "sizeBytes":  1181616,
+    "publishedAt":  "2026-12-12T07:28:23Z",
+    "notes":  "Inspect GPIO 39 raw 11dB and 0dB CT sensitivity"
 }
