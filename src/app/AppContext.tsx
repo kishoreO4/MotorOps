@@ -13,6 +13,7 @@ import {
 } from '../data/demoData';
 import { ApiError, apiRequest, getAuthToken, getWsUrl, setAuthToken } from '../services/apiClient';
 import { hashPasswordBrowser, verifyPasswordBrowser } from '../utils/passwordCrypto';
+import { toCurrentMa } from '../utils/waterMetrics';
 import {
   nextSeqId,
   stepSimulatedSystemDetailed,
@@ -4679,7 +4680,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           },
           liveMetrics: [
             { label: 'Line Voltage', value: String(sys.supplyVoltageVolts), unit: 'V' },
-            { label: 'Phase Current', value: sys.motorCurrentAmps.toFixed(1), unit: 'A' },
+            { label: 'Phase Current', value: String(toCurrentMa(sys.motorCurrentAmps)), unit: 'mA' },
             { label: 'Active Power', value: sys.motorPowerKw.toFixed(2), unit: 'kW' },
             { label: 'Power Factor', value: sys.powerFactor.toFixed(2) },
           ],

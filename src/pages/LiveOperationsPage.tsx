@@ -21,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useApp, type ValveRole } from '../app/AppContext';
+import { toCurrentMa } from '../utils/waterMetrics';
 import { TelemetryChart } from '../components/charts/TelemetryChart';
 import { WaterSystemDiagram } from '../components/tanks/WaterSystemDiagram';
 import { Badge } from '../components/ui/Badge';
@@ -152,7 +153,7 @@ export const LiveOperationsPage: React.FC = () => {
         l.snapshot.sourceLevelPct.toFixed(1),
         l.snapshot.destLevelPct.toFixed(1),
         l.snapshot.voltageV,
-        l.snapshot.currentA.toFixed(1),
+        l.snapshot.currentA.toFixed(3),
         l.snapshot.powerKw.toFixed(2),
         l.snapshot.powerFactor.toFixed(2),
         l.snapshot.pumpState,
@@ -670,8 +671,8 @@ export const LiveOperationsPage: React.FC = () => {
             </span>
           </div>
           <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold tabular-nums text-[#26343A]">
-            {activeScadaSystem.motorCurrentAmps.toFixed(1)}{' '}
-            <span className="text-[11px] sm:text-xs font-medium text-[#74817B]">A</span>
+            {toCurrentMa(activeScadaSystem.motorCurrentAmps)}{' '}
+            <span className="text-[11px] sm:text-xs font-medium text-[#74817B]">mA</span>
           </p>
           <div className="mt-1 text-[10.5px] font-medium text-[#B04B20]">
             Drive: {activeScadaSystem.motorState}

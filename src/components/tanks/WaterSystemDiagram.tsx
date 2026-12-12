@@ -15,6 +15,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { ValveRole } from '../../app/AppContext';
+import { formatCurrentMa } from '../../utils/waterMetrics';
 import type {
   CustomTankFlowItem,
   FlowDirection,
@@ -1947,7 +1948,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
                 </tspan>
               </text>
               <text x={11} y={53} className="fill-[#26343A] font-mono text-[11px] font-semibold">
-                {system.supplyVoltageVolts} V · {system.motorCurrentAmps.toFixed(1)} A ·{' '}
+                {system.supplyVoltageVolts} V · {formatCurrentMa(system.motorCurrentAmps)} ·{' '}
                 {system.motorPowerKw.toFixed(2)} kW
               </text>
               <text x={11} y={70} className="fill-[#74817B] font-mono text-[9.5px]">
@@ -2455,7 +2456,7 @@ export const WaterSystemDiagram: React.FC<WaterSystemDiagramProps> = ({
               <span className="font-mono font-bold text-[#10240C]">Pump · MTR-101</span>
               <span className="font-mono text-[11px] text-[#183014]">
                 <strong>{system.supplyVoltageVolts} V</strong> ·{' '}
-                <strong>{system.motorCurrentAmps.toFixed(1)} A</strong> ·{' '}
+                <strong>{formatCurrentMa(system.motorCurrentAmps)}</strong> ·{' '}
                 <strong>{system.motorPowerKw.toFixed(2)} kW</strong>
               </span>
             </div>

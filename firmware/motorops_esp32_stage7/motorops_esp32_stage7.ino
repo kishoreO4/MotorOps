@@ -4304,7 +4304,7 @@ void queueMotorOpsBackendSync() {
     "{\"systemId\":\"%s\",\"deviceId\":\"%s\",\"deviceName\":\"KVIP ESP32 (%s)\",\"apSsid\":\"%s\",\"boardType\":\"ESP32\","
     "\"firmwareVersion\":\"%s\",\"ipAddress\":\"%s\",\"macAddress\":\"%s\",\"wifiSsid\":\"%s\","
     "\"otaManifestUrl\":\"%s\",\"otaAutoEnabled\":%s,\"otaStatus\":\"%s\","
-    "\"voltageV\":%.1f,\"currentA\":%.2f,\"powerW\":%.1f,"
+    "\"voltageV\":%.1f,\"currentA\":%.3f,\"powerW\":%.1f,"
     "\"destLevelPct\":%d,\"ultrasonicDistanceCm\":%.1f,\"rtcOk\":%s,"
     "\"wlcSubMode\":\"%s\",\"ultraMode\":\"%s\",\"operationMode\":\"%s\","
     "\"flowRateLpm\":%.2f,\"totalFlowLiters\":%.2f,\"flowPulses\":%lu,"

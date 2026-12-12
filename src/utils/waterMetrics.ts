@@ -40,3 +40,14 @@ export function formatLitersDisplay(liters: number): string {
   }
   return Math.round(liters).toLocaleString();
 }
+
+/** Converts motor current in Amps to integer milliAmps to match the ESP32 16x2 LCD. */
+export function toCurrentMa(amps: number): number {
+  const safe = Number(amps);
+  return Number.isFinite(safe) ? Math.round(safe * 1000) : 0;
+}
+
+/** Formats motor current in milliAmps (e.g. `115 mA`) matching the ESP32 LCD readout. */
+export function formatCurrentMa(amps: number): string {
+  return `${toCurrentMa(amps)} mA`;
+}

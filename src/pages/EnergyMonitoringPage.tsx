@@ -18,6 +18,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useApp } from '../app/AppContext';
+import { formatCurrentMa } from '../utils/waterMetrics';
 import { Badge } from '../components/ui/Badge';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -209,7 +210,7 @@ export const EnergyMonitoringPage: React.FC = () => {
                         Current
                       </span>
                       <span className="font-semibold tabular-nums text-[#D1602D]">
-                        {b.motorCurrentAmps.toFixed(1)} A
+                        {formatCurrentMa(b.motorCurrentAmps)}
                       </span>
                     </div>
                     <div>

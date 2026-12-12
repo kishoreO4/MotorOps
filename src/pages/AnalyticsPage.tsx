@@ -15,7 +15,7 @@ import { Badge } from '../components/ui/Badge';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
-import { formatLitersDisplay, resolveBlockWaterMetrics } from '../utils/waterMetrics';
+import { formatCurrentMa, formatLitersDisplay, resolveBlockWaterMetrics } from '../utils/waterMetrics';
 
 type MetricChoice = 'levels' | 'electrical' | 'flow';
 
@@ -267,7 +267,7 @@ export const AnalyticsPage: React.FC = () => {
             </p>
           </div>
           <span className="font-mono text-xs text-[#26343A]">
-            {activeBlock.supplyVoltageVolts} V · {activeBlock.motorCurrentAmps.toFixed(1)} A ·{' '}
+            {activeBlock.supplyVoltageVolts} V · {formatCurrentMa(activeBlock.motorCurrentAmps)} ·{' '}
             {activeBlock.motorPowerKw.toFixed(2)} kW
           </span>
         </div>

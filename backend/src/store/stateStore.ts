@@ -153,7 +153,7 @@ function formatStage7LcdLines(
   const pct = Math.round(sys.destinationTank.levelPercent);
   const flow = (sys.hardware?.flowRateLpm ?? 0).toFixed(1);
   const v = Math.round(sys.supplyVoltageVolts);
-  const a = sys.motorCurrentAmps.toFixed(1);
+  const ma = Math.round(sys.motorCurrentAmps * 1000);
   const p = Math.round(sys.motorPowerKw * 1000);
   const m1 = sys.hardware?.motorRelays.motor1On ? 1 : 0;
   const m2 = sys.hardware?.motorRelays.motor2On ? 1 : 0;
@@ -167,7 +167,7 @@ function formatStage7LcdLines(
       ? `COOLDOWN ${Math.ceil((sys.hardware.yieldingRemainingSec ?? 0) / 60)}m`
       : 'PUMPS STOPPED   ';
   } else if (page === 1) {
-    raw0 = `V:${v}V I:${a}A`;
+    raw0 = `V:${v} ${ma}mA`;
     raw1 = `P:${p}W M:${m1}${m2}${m3}`;
   } else {
     const unit = sys.autoControl.displayUnit ?? sys.hardware?.displayUnit ?? 'PCT';
@@ -3300,7 +3300,7 @@ export class StateStore {
     const flowSensorOn = !modDisabled && (!linkedMod || linkedMod.features.flowSensor !== false);
 
     const voltage = voltageCurrentOn ? Number(pkt.voltageV.toFixed(1)) : 0;
-    const current = voltageCurrentOn ? Number(pkt.currentA.toFixed(2)) : 0;
+    const current = voltageCurrentOn ? Number(pkt.currentA.toFixed(3)) : 0;
     const pf = voltageCurrentOn
       ? (pkt.powerFactor ?? (prev.powerFactor > 0 ? prev.powerFactor : 0.85))
       : 0;

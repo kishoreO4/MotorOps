@@ -24,6 +24,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Select } from '../components/ui/Select';
 import { ResidentSetupCard } from '../components/workspace/EspPairingModal';
 import { getFrontendBoardProfile } from '../utils/boardPins';
+import { formatCurrentMa } from '../utils/waterMetrics';
 import type {
   DiscoveredEspDevice,
   PinAssignment,
@@ -1161,7 +1162,7 @@ export const PairDevicePage: React.FC = () => {
                             </span>
                             <span className="font-mono font-semibold text-[#1E2B30]">
                               {assignedBlock.supplyVoltageVolts} V ·{' '}
-                              {assignedBlock.motorCurrentAmps.toFixed(2)} A
+                              {formatCurrentMa(assignedBlock.motorCurrentAmps)}
                             </span>
                             <span className="block font-mono text-[9.5px] text-[#55625C]">
                               {assignedBlock.motorPowerKw.toFixed(2)} kW
