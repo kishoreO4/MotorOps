@@ -574,39 +574,21 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                   exit={{ opacity: 0, scale: 0.96, y: 6 }}
                   transition={{ duration: 0.15 }}
                   onClick={(e) => e.stopPropagation()}
-                  className={
-                    isEmergencyStopped
-                      ? 'w-full max-w-md overflow-hidden rounded-2xl border border-[#22C55E]/60 bg-[#06180E] shadow-[0_24px_64px_rgba(0,0,0,0.72)] ring-4 ring-[#14532D]/85'
-                      : 'w-full max-w-md overflow-hidden rounded-2xl border border-[#EAB308]/50 bg-[#111827] shadow-[0_24px_64px_rgba(0,0,0,0.72)] ring-4 ring-[#1F2937]/90'
-                  }
+                  className="w-full max-w-md overflow-hidden rounded-2xl border border-[#EAB308]/50 bg-[#111827] shadow-[0_24px_64px_rgba(0,0,0,0.72)] ring-4 ring-[#1F2937]/90"
                 >
-                  {/* Legend Header: Green theme for Release, Safety Amber for Emergency Stop */}
-                  <div
-                    className={
-                      isEmergencyStopped
-                        ? 'flex items-center justify-between border-b border-[#15803D] bg-gradient-to-r from-[#86EFAC] via-[#4ADE80] to-[#22C55E] px-4 py-3'
-                        : 'flex items-center justify-between border-b border-[#A16207] bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#EAB308] px-4 py-3'
-                    }
-                  >
+                  {/* Safety Amber Legend Header */}
+                  <div className="flex items-center justify-between border-b border-[#A16207] bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#EAB308] px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <span
-                        className={
-                          isEmergencyStopped
-                            ? 'flex h-4 w-4 items-center justify-center rounded-full border border-[#052E16] bg-[#064E3B] shadow-inner'
-                            : 'flex h-4 w-4 items-center justify-center rounded-full border border-[#111827] bg-[#1F2937] shadow-inner'
-                        }
-                      >
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full border border-[#111827] bg-[#1F2937] shadow-inner">
                         <span
                           className={`h-2 w-2 rounded-full ${
-                            isEmergencyStopped ? 'bg-[#4ADE80]' : 'bg-[#EF4444]'
+                            isEmergencyStopped ? 'bg-[#22C55E]' : 'bg-[#EF4444]'
                           }`}
                         />
                       </span>
                       <h2
                         id="estop-confirm-title"
-                        className={`text-xs font-black uppercase tracking-[0.15em] ${
-                          isEmergencyStopped ? 'text-[#052E16]' : 'text-[#111827]'
-                        }`}
+                        className="text-xs font-black uppercase tracking-[0.15em] text-[#111827]"
                       >
                         {isEmergencyStopped ? 'Release Emergency Stop' : 'Emergency Stop'}
                       </h2>
@@ -616,34 +598,20 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                       disabled={shuttingDown}
                       onClick={() => setConfirmStopOpen(false)}
                       aria-label="Close"
-                      className={
-                        isEmergencyStopped
-                          ? 'flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#166534] bg-[#064E3B] text-[11px] font-bold text-[#BBF7D0] transition-colors hover:bg-[#052E16] disabled:opacity-50'
-                          : 'flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#854D0E] bg-[#1F2937] text-[11px] font-bold text-[#FEF08A] transition-colors hover:bg-[#111827] disabled:opacity-50'
-                      }
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#854D0E] bg-[#1F2937] text-[11px] font-bold text-[#FEF08A] transition-colors hover:bg-[#111827] disabled:opacity-50"
                     >
                       ✕
                     </button>
                   </div>
 
                   {/* Body */}
-                  <div
-                    className={
-                      isEmergencyStopped
-                        ? 'bg-gradient-to-b from-[#064E3B] via-[#063A2B] to-[#042318] px-6 py-5 text-center'
-                        : 'bg-gradient-to-b from-[#450A0A] via-[#2D0D12] to-[#1A1318] px-6 py-5 text-center'
-                    }
-                  >
+                  <div className="bg-gradient-to-b from-[#450A0A] via-[#2D0D12] to-[#1A1318] px-6 py-5 text-center">
                     <p className="text-[13.5px] font-medium leading-relaxed text-[#F9FAFB]">
                       {isEmergencyStopped
                         ? 'Releases the emergency stop lock and restores ESP motors, pumps, valves, relays, and timers so normal operation can resume.'
                         : 'Immediately shuts off all ESP motors, pumps, valves, relays, and timers while keeping live voltage readings active.'}
                     </p>
-                    <p
-                      className={`mt-2.5 text-xs font-semibold tracking-wide ${
-                        isEmergencyStopped ? 'text-[#86EFAC]' : 'text-[#FDE047]'
-                      }`}
-                    >
+                    <p className="mt-2.5 text-xs font-semibold tracking-wide text-[#FDE047]">
                       {isEmergencyStopped
                         ? 'Are you sure you want to release Emergency Stop?'
                         : 'Are you sure you want to proceed?'}
@@ -651,22 +619,12 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileMenu }) => {
                   </div>
 
                   {/* Footer */}
-                  <div
-                    className={
-                      isEmergencyStopped
-                        ? 'flex items-center justify-end gap-2.5 border-t border-[#15803D]/50 bg-[#071A10] px-5 py-3.5'
-                        : 'flex items-center justify-end gap-2.5 border-t border-[#7F1D1D]/50 bg-[#111827] px-5 py-3.5'
-                    }
-                  >
+                  <div className="flex items-center justify-end gap-2.5 border-t border-[#7F1D1D]/50 bg-[#111827] px-5 py-3.5">
                     <button
                       type="button"
                       disabled={shuttingDown}
                       onClick={() => setConfirmStopOpen(false)}
-                      className={
-                        isEmergencyStopped
-                          ? 'cursor-pointer rounded-lg border border-[#166534] bg-[#0D2B1D] px-4 py-2 text-xs font-semibold text-[#DCFCE7] transition-colors hover:bg-[#14432C] disabled:opacity-50'
-                          : 'cursor-pointer rounded-lg border border-[#374151] bg-[#1F2937] px-4 py-2 text-xs font-semibold text-[#E5E7EB] transition-colors hover:bg-[#374151] disabled:opacity-50'
-                      }
+                      className="cursor-pointer rounded-lg border border-[#374151] bg-[#1F2937] px-4 py-2 text-xs font-semibold text-[#E5E7EB] transition-colors hover:bg-[#374151] disabled:opacity-50"
                     >
                       Cancel
                     </button>
