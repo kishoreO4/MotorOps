@@ -4681,12 +4681,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           scadaSystemId: sys.systemId,
           specs: {
             manufacturer: 'GSV Panel Assembly',
-            model: '3-Phase Induction Drive',
-            ratedVoltage: '415 V AC',
+            model: 'Single-Phase Induction Drive',
+            ratedVoltage: '230 V AC',
           },
           liveMetrics: [
             { label: 'Line Voltage', value: String(sys.supplyVoltageVolts), unit: 'V' },
-            { label: 'Phase Current', value: String(toCurrentMa(sys.motorCurrentAmps)), unit: 'mA' },
+            { label: 'Motor Current', value: String(toCurrentMa(sys.motorCurrentAmps)), unit: 'mA' },
             { label: 'Active Power', value: sys.motorPowerKw.toFixed(2), unit: 'kW' },
             { label: 'Power Factor', value: sys.powerFactor.toFixed(2) },
           ],
