@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { hashPassword, isValidPasswordHash, verifyPassword } from '../services/authService.js';
-import { maskMobileNumber, normalizeMobileNumber } from '../services/smsOtpService.js';
+import { maskEmailAddress, normalizeEmailAddress } from '../services/emailOtpService.js';
+import { normalizeMobileNumber } from '../services/smsOtpService.js';
 import {
   inferAssignmentDirection,
   normalizeBoardPins,
@@ -464,7 +465,7 @@ export class StateStore {
       userId: string;
       username: string;
       userTier: 'Admin' | 'User';
-      phoneNumber: string;
+      email: string;
       otpHash: string;
       expiresAtMs: number;
       attempts: number;
@@ -520,6 +521,12 @@ export class StateStore {
         if (opList) opList.push(u);
         else this.usersByLookup.set(opKey, [u]);
       }
+      const emKey = u.email?.trim().toLowerCase();
+      if (emKey && emKey !== uKey && emKey !== opKey) {
+        const emList = this.usersByLookup.get(emKey);
+        if (emList) emList.push(u);
+        else this.usersByLookup.set(emKey, [u]);
+      }
     }
     this.usersIndexCount = this.db.users.length;
   }
@@ -527,8 +534,17 @@ export class StateStore {
   public async init(): Promise<void> {
     await this.repo.init();
     this.db = await this.repo.getSnapshot();
-    this.invalidateUserIndexes();
     let scrubbed = false;
+    for (const u of this.db.users ?? []) {
+      if (!u.email) {
+        const inferred = normalizeEmailAddress(u.username);
+        if (inferred) {
+          u.email = inferred;
+          scrubbed = true;
+        }
+      }
+    }
+    this.invalidateUserIndexes();
     for (const dev of this.db.discoveredEsps ?? []) {
       const clean = sanitizeMacAddress(dev.macAddress);
       if (dev.macAddress && clean !== dev.macAddress) {
@@ -595,6 +611,7 @@ export class StateStore {
       facilityAccess: rec.facilityAccess,
       assignedSystemId: rec.assignedSystemId,
       assignedHouseId: rec.assignedHouseId,
+      email: rec.email ?? normalizeEmailAddress(rec.username) ?? undefined,
       phoneNumber: rec.phoneNumber,
       avatarUrl: rec.avatarUrl,
     };
@@ -677,6 +694,7 @@ export class StateStore {
   public registerVcsSyncedUser(params: {
     username: string;
     displayName?: string;
+    email?: string;
     phoneNumber?: string;
     userTier?: 'Admin' | 'User';
     passwordHash: string;
@@ -685,10 +703,15 @@ export class StateStore {
     if (cleanUsername.length < 2 || !isValidPasswordHash(params.passwordHash)) {
       return null;
     }
+    const cleanEmail =
+      normalizeEmailAddress(params.email) ?? normalizeEmailAddress(cleanUsername) ?? undefined;
     const cleanPhone = params.phoneNumber ? normalizeMobileNumber(params.phoneNumber) ?? undefined : undefined;
     const tier: 'Admin' | 'User' = params.userTier === 'User' ? 'User' : 'Admin';
     const existing = this.db.users.find(
-      (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userTier === tier
+      (u) =>
+        (u.username.toLowerCase() === cleanUsername.toLowerCase() ||
+          (cleanEmail && (u.email?.toLowerCase() === cleanEmail || u.username.toLowerCase() === cleanEmail))) &&
+        u.userTier === tier
     );
     if (existing) {
       let modified = false;
@@ -699,16 +722,24 @@ export class StateStore {
         }
         modified = true;
       }
+      if (cleanEmail && !existing.email) {
+        existing.email = cleanEmail;
+        modified = true;
+      }
       if (cleanPhone && !existing.phoneNumber) {
         existing.phoneNumber = cleanPhone;
         modified = true;
       }
-      if (modified) this.persist();
+      if (modified) {
+        this.invalidateUserIndexes();
+        this.persist();
+      }
       return { user: existing, changed: modified };
     }
     const res = this.registerUser({
       username: cleanUsername,
       displayName: params.displayName,
+      email: cleanEmail,
       phoneNumber: cleanPhone,
       password: '',
       passwordHash: params.passwordHash,
@@ -721,6 +752,7 @@ export class StateStore {
   public registerUser(params: {
     username: string;
     displayName?: string;
+    email?: string;
     phoneNumber?: string;
     password: string;
     passwordHash?: string;
@@ -730,11 +762,21 @@ export class StateStore {
   }): { user: StoredUserRecord } | { error: string; status: number } {
     const cleanUsername = params.username.trim();
     if (cleanUsername.length < 2) {
-      return { error: 'Name / username must be at least 2 characters.', status: 400 };
+      return { error: 'Gmail address or User ID must be at least 2 characters.', status: 400 };
     }
     const hasPreHash = Boolean(params.passwordHash && isValidPasswordHash(params.passwordHash));
     if (!hasPreHash && params.password.length < 4) {
       return { error: 'Password must be at least 4 characters.', status: 400 };
+    }
+    let normalizedEmail: string | undefined;
+    if (typeof params.email === 'string' && params.email.trim().length > 0) {
+      const parsedEmail = normalizeEmailAddress(params.email);
+      if (!parsedEmail) {
+        return { error: 'Enter a valid Gmail address (e.g. name@gmail.com).', status: 400 };
+      }
+      normalizedEmail = parsedEmail;
+    } else {
+      normalizedEmail = normalizeEmailAddress(cleanUsername) ?? undefined;
     }
     let normalizedPhone: string | undefined;
     if (typeof params.phoneNumber === 'string' && params.phoneNumber.trim().length > 0) {
@@ -746,10 +788,15 @@ export class StateStore {
     }
     const tier: 'Admin' | 'User' = params.userTier === 'User' ? 'User' : 'Admin';
     const exists = this.db.users.find(
-      (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userTier === tier
+      (u) =>
+        (u.username.toLowerCase() === cleanUsername.toLowerCase() ||
+          (normalizedEmail &&
+            (u.email?.toLowerCase() === normalizedEmail ||
+              u.username.toLowerCase() === normalizedEmail))) &&
+        u.userTier === tier
     );
     if (exists) {
-      return { error: `Account "${cleanUsername}" already exists. Sign in instead.`, status: 409 };
+      return { error: `Account "${normalizedEmail ?? cleanUsername}" already exists. Sign in instead.`, status: 409 };
     }
     const sys = params.assignedSystemId ? this.db.scadaSystems[params.assignedSystemId] : undefined;
     const house =
@@ -768,6 +815,7 @@ export class StateStore {
       facilityAccess: sys ? `${sys.blockCode} Block${house ? ` · ${house.userName}` : ''}` : 'MotorOps Workspace',
       assignedSystemId: sys?.systemId,
       assignedHouseId: house?.id,
+      email: normalizedEmail,
       phoneNumber: normalizedPhone,
       createdAt: nowIso,
       lastLoginAt: nowIso,
@@ -809,7 +857,13 @@ export class StateStore {
 
   public updateUserProfile(
     userId: string,
-    patch: { displayName?: string; username?: string; phoneNumber?: string | null; avatarUrl?: string | null }
+    patch: {
+      displayName?: string;
+      username?: string;
+      email?: string | null;
+      phoneNumber?: string | null;
+      avatarUrl?: string | null;
+    }
   ): { user: StoredUserRecord } | { error: string; status: number } {
     const user = this.db.users.find((u) => u.id === userId);
     if (!user) return { error: 'User not found.', status: 404 };
@@ -821,6 +875,18 @@ export class StateStore {
         return { error: 'Display name must be between 2 and 48 characters.', status: 400 };
       }
       user.operatorId = cleanName;
+    }
+
+    if (patch.email !== undefined) {
+      if (patch.email === null || patch.email.trim() === '') {
+        user.email = undefined;
+      } else {
+        const parsedEmail = normalizeEmailAddress(patch.email);
+        if (!parsedEmail) {
+          return { error: 'Enter a valid Gmail address (e.g. name@gmail.com).', status: 400 };
+        }
+        user.email = parsedEmail;
+      }
     }
 
     if (patch.phoneNumber !== undefined) {
@@ -871,7 +937,9 @@ export class StateStore {
     const candidates = indexed
       .filter((u) => {
         const nameMatch =
-          u.username.toLowerCase() === clean || u.operatorId.toLowerCase() === clean;
+          u.username.toLowerCase() === clean ||
+          u.operatorId.toLowerCase() === clean ||
+          (u.email?.toLowerCase() === clean);
         if (!nameMatch) return false;
         return params.userTier ? u.userTier === params.userTier : true;
       })
@@ -889,48 +957,52 @@ export class StateStore {
   }
 
   private resolveAccountForOtp(params: {
-    phoneNumber: string;
+    email?: string;
+    phoneNumber?: string;
     username?: string;
     userTier?: 'Admin' | 'User';
-  }): { user: StoredUserRecord; phoneNumber: string } | { error: string; status: number } {
-    const normalizedPhone = normalizeMobileNumber(params.phoneNumber);
-    if (!normalizedPhone) {
-      return { error: 'Enter a valid 10 to 15 digit mobile number.', status: 400 };
+  }): { user: StoredUserRecord; email: string } | { error: string; status: number } {
+    const normalizedEmail = params.email ? normalizeEmailAddress(params.email) : null;
+    if (!normalizedEmail) {
+      return { error: 'Enter a valid registered Gmail address.', status: 400 };
     }
     const cleanUser = params.username?.trim().toLowerCase();
     const candidates = this.db.users.filter((u) => {
-      if (normalizeMobileNumber(u.phoneNumber) !== normalizedPhone) return false;
+      const userEmail = u.email?.trim().toLowerCase() ?? normalizeEmailAddress(u.username);
+      if (userEmail !== normalizedEmail) return false;
       if (params.userTier && u.userTier !== params.userTier) return false;
       if (cleanUser) {
         return (
-          u.username.toLowerCase() === cleanUser || u.operatorId.toLowerCase() === cleanUser
+          u.username.toLowerCase() === cleanUser ||
+          u.operatorId.toLowerCase() === cleanUser ||
+          userEmail === cleanUser
         );
       }
       return true;
     });
     if (candidates.length === 0) {
       return {
-        error: 'No account found with that mobile number (check your User ID).',
+        error: 'No account found with that Gmail address.',
         status: 404,
       };
     }
     if (candidates.length > 1) {
       return {
-        error: 'Multiple accounts use this mobile number. Please enter your User ID as well.',
+        error: 'Multiple accounts use this Gmail address. Please select the exact account.',
         status: 409,
       };
     }
-    return { user: candidates[0], phoneNumber: normalizedPhone };
+    return { user: candidates[0], email: normalizedEmail };
   }
 
   public createPasswordResetOtp(params: {
-    phoneNumber: string;
+    email: string;
     username?: string;
     userTier?: 'Admin' | 'User';
-  }): { user: StoredUserRecord; phoneNumber: string; maskedPhone: string; otpCode: string } | { error: string; status: number } {
+  }): { user: StoredUserRecord; email: string; maskedEmail: string; otpCode: string } | { error: string; status: number } {
     const found = this.resolveAccountForOtp(params);
     if ('error' in found) return found;
-    const { user, phoneNumber } = found;
+    const { user, email } = found;
 
     const nowMs = Date.now();
     const prev = this.resetOtps.get(user.id);
@@ -943,7 +1015,7 @@ export class StateStore {
       userId: user.id,
       username: user.username,
       userTier: user.userTier,
-      phoneNumber,
+      email,
       otpHash: hashPassword(otpCode),
       expiresAtMs: nowMs + 10 * 60 * 1000,
       attempts: 0,
@@ -951,14 +1023,14 @@ export class StateStore {
     });
     return {
       user,
-      phoneNumber,
-      maskedPhone: maskMobileNumber(phoneNumber),
+      email,
+      maskedEmail: maskEmailAddress(email),
       otpCode,
     };
   }
 
   public verifyAndResetPassword(params: {
-    phoneNumber: string;
+    email: string;
     otpCode: string;
     newPassword: string;
     username?: string;
@@ -994,7 +1066,7 @@ export class StateStore {
 
     this.resetOtps.delete(user.id);
     user.passwordHash = hashPassword(params.newPassword);
-    this.addActivity(user.operatorId, 'Reset password via mobile OTP', `${user.userTier} Access`, 'system', {
+    this.addActivity(user.operatorId, 'Reset password via Gmail OTP', `${user.userTier} Access`, 'system', {
       systemId: user.assignedSystemId,
       houseId: user.assignedHouseId,
       visibility: 'PRIVATE',
@@ -5404,6 +5476,7 @@ export class StateStore {
       id: u.id,
       username: u.username,
       operatorId: u.operatorId,
+      email: u.email ?? normalizeEmailAddress(u.username) ?? '',
       phoneNumber: u.phoneNumber ?? '',
       userTier: u.userTier,
       role: u.role,
@@ -5528,6 +5601,7 @@ export class StateStore {
     patch: {
       username?: string;
       operatorId?: string;
+      email?: string;
       phoneNumber?: string;
       facilityAccess?: string;
       newPassword?: string;
@@ -5549,10 +5623,27 @@ export class StateStore {
         return { error: `Another account already uses "${cleanName}".`, status: 409 };
       }
       rec.username = cleanName;
+      if (!rec.email) {
+        const inferred = normalizeEmailAddress(cleanName);
+        if (inferred) rec.email = inferred;
+      }
     }
 
     if (typeof patch.operatorId === 'string' && patch.operatorId.trim()) {
       rec.operatorId = patch.operatorId.trim().slice(0, 48);
+    }
+
+    if (typeof patch.email === 'string') {
+      const trimmedEmail = patch.email.trim();
+      if (!trimmedEmail) {
+        rec.email = undefined;
+      } else {
+        const normalized = normalizeEmailAddress(trimmedEmail);
+        if (!normalized) {
+          return { error: 'Enter a valid Gmail address.', status: 400 };
+        }
+        rec.email = normalized;
+      }
     }
 
     if (typeof patch.facilityAccess === 'string' && patch.facilityAccess.trim()) {

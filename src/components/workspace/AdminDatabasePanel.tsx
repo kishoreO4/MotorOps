@@ -29,6 +29,7 @@ interface DbUserRow {
   id: string;
   username: string;
   operatorId: string;
+  email: string;
   phoneNumber: string;
   userTier: 'Admin' | 'User';
   role: string;
@@ -140,7 +141,7 @@ export const AdminDatabasePanel: React.FC = () => {
   const [userDraft, setUserDraft] = useState({
     username: '',
     operatorId: '',
-    phoneNumber: '',
+    email: '',
     newPassword: '',
   });
 
@@ -220,7 +221,7 @@ export const AdminDatabasePanel: React.FC = () => {
         body: JSON.stringify({
           username: userDraft.username,
           operatorId: userDraft.operatorId,
-          phoneNumber: userDraft.phoneNumber,
+          email: userDraft.email,
           newPassword: userDraft.newPassword || undefined,
         }),
       });
@@ -636,12 +637,12 @@ export const AdminDatabasePanel: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-mono text-[10px] font-semibold text-[#55625C]">phone_number</label>
+                  <label className="block font-mono text-[10px] font-semibold text-[#55625C]">email</label>
                   <input
-                    type="tel"
-                    value={userDraft.phoneNumber}
-                    onChange={(e) => setUserDraft((p) => ({ ...p, phoneNumber: e.target.value }))}
-                    placeholder="+91..."
+                    type="email"
+                    value={userDraft.email}
+                    onChange={(e) => setUserDraft((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="you@gmail.com"
                     className="mt-1 h-8 w-full rounded border border-[#D4E2CE] bg-white px-2.5 font-mono text-xs"
                   />
                 </div>
@@ -753,7 +754,7 @@ export const AdminDatabasePanel: React.FC = () => {
                       <th className="border-r border-[#DCE5DA] px-3 py-2">username</th>
                       <th className="border-r border-[#DCE5DA] px-3 py-2">operator_id</th>
                       <th className="border-r border-[#DCE5DA] px-3 py-2">user_tier</th>
-                      <th className="border-r border-[#DCE5DA] px-3 py-2">phone_number</th>
+                      <th className="border-r border-[#DCE5DA] px-3 py-2">email</th>
                       <th className="border-r border-[#DCE5DA] px-3 py-2">password_hash</th>
                       <th className="border-r border-[#DCE5DA] px-3 py-2">last_login_at</th>
                       <th className="px-3 py-2 text-right">actions</th>
@@ -783,7 +784,7 @@ export const AdminDatabasePanel: React.FC = () => {
                             <Badge tone={u.userTier === 'Admin' ? 'green' : 'neutral'}>{u.userTier}</Badge>
                           </td>
                           <td className="border-r border-[#E6ECE5] px-3 py-2">
-                            {u.phoneNumber || <NullCell />}
+                            {u.email || <NullCell />}
                           </td>
                           <td className="border-r border-[#E6ECE5] px-3 py-2 text-[#55625C]">
                             {u.passwordScheme}$••••
@@ -801,7 +802,7 @@ export const AdminDatabasePanel: React.FC = () => {
                                   setUserDraft({
                                     username: u.username,
                                     operatorId: u.operatorId,
-                                    phoneNumber: u.phoneNumber,
+                                    email: u.email,
                                     newPassword: '',
                                   });
                                 }}

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Phone, Shield, User, UserPlus } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Mail, Shield, User, UserPlus } from 'lucide-react';
 import { useApp, type PasswordOtpRequestResult } from '../app/AppContext';
 import { Button } from '../components/ui/Button';
 import { InfoTip } from '../components/ui/InfoTip';
@@ -47,7 +47,7 @@ export const LoginPage: React.FC = () => {
   const [authTab, setAuthTab] = useState<'login' | 'register' | 'forgot'>('login');
   const [name, setName] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [gmail, setGmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -82,13 +82,13 @@ export const LoginPage: React.FC = () => {
     }
     if (authTab === 'forgot') {
       return otpRequested
-        ? `Verify the 6-digit code for ${otpRequested.maskedPhone}`
-        : 'Enter your registered mobile number to receive a 6-digit OTP';
+        ? `Verify the 6-digit OTP sent to ${otpRequested.maskedEmail}`
+        : 'Enter your registered Gmail address to receive a 6-digit OTP';
     }
     if (authTab === 'register') {
-      return 'Create your MotorOps user account';
+      return 'Create your MotorOps account using Gmail';
     }
-    return 'User access · Manage blocks, pumps, tanks, schedules & alerts';
+    return 'User access · Sign in with your Gmail to manage blocks, pumps & alerts';
   }, [accountType, authTab, otpRequested]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -113,14 +113,14 @@ export const LoginPage: React.FC = () => {
     if (authTab === 'forgot') {
       setError('');
       if (!otpRequested) {
-        if (!phoneNumber.trim()) {
-          setError('Please enter your registered mobile number.');
+        if (!gmail.trim()) {
+          setError('Please enter your registered Gmail address.');
           return;
         }
         setSubmitting(true);
         try {
           const res = await requestPasswordResetOtp({
-            phoneNumber: phoneNumber.trim(),
+            email: gmail.trim(),
             username: name.trim() || undefined,
           });
           setOtpRequested(res);
@@ -128,7 +128,7 @@ export const LoginPage: React.FC = () => {
           setPassword('');
           setConfirmPassword('');
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not send reset OTP.');
+          setError(err instanceof Error ? err.message : 'Could not send reset OTP to Gmail.');
         } finally {
           setSubmitting(false);
         }
@@ -150,12 +150,13 @@ export const LoginPage: React.FC = () => {
       setSubmitting(true);
       try {
         await resetPasswordWithOtp({
-          phoneNumber: phoneNumber.trim(),
+          email: gmail.trim(),
           otpCode: otpCode.trim(),
           newPassword: password,
           username: name.trim() || undefined,
         });
         setAuthTab('login');
+        setName(gmail.trim().toLowerCase());
         setOtpRequested(null);
         setOtpCode('');
         setPassword('');
@@ -170,16 +171,12 @@ export const LoginPage: React.FC = () => {
 
     const cleanId = name.trim();
     if (!cleanId || !password) {
-      setError('Please enter your User ID and password.');
+      setError('Please enter your Gmail address and password.');
       return;
     }
     if (authTab === 'register') {
-      if (cleanId.length < 2) {
-        setError('User ID must be at least 2 characters.');
-        return;
-      }
-      if (!phoneNumber.trim()) {
-        setError('Mobile number is required for OTP password recovery.');
+      if (!/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(cleanId)) {
+        setError('Please enter a valid Gmail address (e.g. name@gmail.com).');
         return;
       }
       if (password.length < 4) {
@@ -190,13 +187,16 @@ export const LoginPage: React.FC = () => {
         setError('Passwords do not match.');
         return;
       }
+    } else if (cleanId.length < 2) {
+      setError('Please enter your Gmail address and password.');
+      return;
     }
     setError('');
     setSubmitting(true);
     try {
       if (authTab === 'register') {
-        const cleanDisplay = displayName.trim() || cleanId;
-        await registerAccount(cleanId, password, 'Admin', cleanDisplay, phoneNumber.trim());
+        const cleanDisplay = displayName.trim() || cleanId.split('@')[0] || cleanId;
+        await registerAccount(cleanId, password, 'Admin', cleanDisplay);
         await promptBrowserPasswordSave(cleanId, password, cleanDisplay);
       } else {
         await signInWithCredentials(cleanId, password);
@@ -328,7 +328,7 @@ export const LoginPage: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between">
                     <label htmlFor="login-name" className="block text-xs font-medium text-[#1E2B30]">
-                      User ID
+                      Gmail Address
                     </label>
                     {authTab === 'login' && lastUser?.username && !name && (
                       <button
@@ -341,15 +341,16 @@ export const LoginPage: React.FC = () => {
                     )}
                   </div>
                   <div className="relative mt-1">
-                    <User className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
+                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
                     <input
                       id="login-name"
-                      name="username"
-                      type="text"
+                      name="email"
+                      type={authTab === 'register' ? 'email' : 'text'}
+                      inputMode="email"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Enter User ID (min 2 chars)"
-                      autoComplete="username"
+                      placeholder="you@gmail.com"
+                      autoComplete="email"
                       required
                       className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
                     />
@@ -358,64 +359,42 @@ export const LoginPage: React.FC = () => {
               )}
 
               {accountType === 'User' && authTab === 'register' && (
-                <>
-                  <div>
-                    <label htmlFor="login-display-name" className="block text-xs font-medium text-[#1E2B30]">
-                      Display Name <span className="font-normal text-[#74817B]">(optional)</span>
-                    </label>
-                    <div className="relative mt-1">
-                      <UserPlus className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
-                      <input
-                        id="login-display-name"
-                        name="name"
-                        type="text"
-                        value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="e.g. Dr. Ramesh / Operator"
-                        autoComplete="name"
-                        className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
-                      />
-                    </div>
+                <div>
+                  <label htmlFor="login-display-name" className="block text-xs font-medium text-[#1E2B30]">
+                    Display Name <span className="font-normal text-[#74817B]">(optional)</span>
+                  </label>
+                  <div className="relative mt-1">
+                    <UserPlus className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
+                    <input
+                      id="login-display-name"
+                      name="name"
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="e.g. Dr. Ramesh / Operator"
+                      autoComplete="name"
+                      className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
+                    />
                   </div>
-
-                  <div>
-                    <label htmlFor="login-phone" className="block text-xs font-medium text-[#1E2B30]">
-                      Mobile Number <span className="font-normal text-[#74817B]">(for password OTP)</span>
-                    </label>
-                    <div className="relative mt-1">
-                      <Phone className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
-                      <input
-                        id="login-phone"
-                        name="tel"
-                        type="tel"
-                        value={phoneNumber}
-                        onChange={(e) => setPhoneNumber(e.target.value)}
-                        placeholder="e.g. +91 98765 43210"
-                        autoComplete="tel"
-                        required
-                        className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </>
+                </div>
               )}
 
               {accountType === 'User' && authTab === 'forgot' && (
                 <>
                   <div>
-                    <label htmlFor="login-forgot-phone" className="block text-xs font-medium text-[#1E2B30]">
-                      Registered Mobile Number
+                    <label htmlFor="login-forgot-email" className="block text-xs font-medium text-[#1E2B30]">
+                      Registered Gmail Address
                     </label>
                     <div className="relative mt-1">
-                      <Phone className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
+                      <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
                       <input
-                        id="login-forgot-phone"
-                        name="tel"
-                        type="tel"
-                        value={phoneNumber}
-                        onChange={(e) => setPhoneNumber(e.target.value)}
-                        placeholder="e.g. +91 98765 43210"
-                        autoComplete="tel"
+                        id="login-forgot-email"
+                        name="email"
+                        type="email"
+                        value={gmail}
+                        onChange={(e) => setGmail(e.target.value)}
+                        placeholder="you@gmail.com"
+                        autoComplete="email"
                         required
                         disabled={Boolean(otpRequested)}
                         className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none disabled:bg-[#F3F6F3]"
@@ -424,22 +403,10 @@ export const LoginPage: React.FC = () => {
                   </div>
 
                   {!otpRequested ? (
-                    <div>
-                      <label htmlFor="login-forgot-user" className="block text-xs font-medium text-[#1E2B30]">
-                        User ID <span className="font-normal text-[#74817B]">(optional if number is unique)</span>
-                      </label>
-                      <div className="relative mt-1">
-                        <User className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
-                        <input
-                          id="login-forgot-user"
-                          type="text"
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          placeholder="Enter User ID if multiple share mobile"
-                          className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 text-xs text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"
-                        />
-                      </div>
-                    </div>
+                    <p className="text-[11px] leading-snug text-[#55685C]">
+                      A 6-digit verification code will be emailed to your Gmail inbox via{' '}
+                      <span className="font-mono font-semibold text-[#2D6E15]">@vcs.gsvee.in</span>.
+                    </p>
                   ) : (
                     <>
                       <div className="rounded-lg border border-[#C8DFBD] bg-[#F4FAF0] px-3 py-2 text-[11px] leading-snug text-[#274C1B]">
@@ -453,7 +420,7 @@ export const LoginPage: React.FC = () => {
 
                       <div>
                         <label htmlFor="login-otp-code" className="block text-xs font-medium text-[#1E2B30]">
-                          6-Digit OTP Code
+                          6-Digit Gmail OTP
                         </label>
                         <div className="relative mt-1">
                           <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#74817B]" />
@@ -591,7 +558,7 @@ export const LoginPage: React.FC = () => {
                         ? 'Create Account & Sign In'
                         : otpRequested
                           ? 'Verify OTP & Reset Password'
-                          : 'Send 6-Digit Reset OTP'}
+                          : 'Send OTP to Gmail'}
               </Button>
             </form>
           </div>

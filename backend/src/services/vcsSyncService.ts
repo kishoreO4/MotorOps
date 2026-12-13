@@ -14,7 +14,13 @@ import type {
   ValveState,
 } from '../types.js';
 import type { OtaService } from './otaService.js';
-import { isSmsGatewayConfigured, maskMobileNumber, sendPasswordResetOtpSms } from './smsOtpService.js';
+import {
+  isEmailOtpConfigured,
+  maskEmailAddress,
+  normalizeEmailAddress,
+  sendPasswordResetOtpEmail,
+} from './emailOtpService.js';
+import { maskMobileNumber } from './smsOtpService.js';
 
 interface VcsCliConfig {
   baseUrl?: string;
@@ -431,23 +437,29 @@ export class VcsCloudSyncService {
         await this.upsertCollectionRecord(records, key, JSON.stringify(userSnap));
       }
 
-      // Publish sanitized account directory (salted PBKDF2/scrypt verifiers & masked phones only)
+      // Publish sanitized account directory (salted PBKDF2/scrypt verifiers & masked emails/phones)
       const authAccounts = this.store
         .listUsers()
         .filter((u) => !u.passwordHash.startsWith('vcs-pending$'))
-        .map((u) => ({
-          id: u.id,
-          username: u.username,
-          operatorId: u.operatorId,
-          userTier: u.userTier,
-          role: u.role,
-          passwordHash: u.passwordHash,
-          phoneMask: u.phoneNumber ? maskMobileNumber(u.phoneNumber) : undefined,
-          hasPhone: Boolean(u.phoneNumber),
-          facilityAccess: u.facilityAccess,
-          assignedSystemId: u.assignedSystemId,
-          assignedHouseId: u.assignedHouseId,
-        }));
+        .map((u) => {
+          const emailAddr = u.email ?? normalizeEmailAddress(u.username) ?? undefined;
+          return {
+            id: u.id,
+            username: u.username,
+            operatorId: u.operatorId,
+            userTier: u.userTier,
+            role: u.role,
+            passwordHash: u.passwordHash,
+            email: emailAddr,
+            emailMask: emailAddr ? maskEmailAddress(emailAddr) : undefined,
+            hasEmail: Boolean(emailAddr),
+            phoneMask: u.phoneNumber ? maskMobileNumber(u.phoneNumber) : undefined,
+            hasPhone: Boolean(u.phoneNumber),
+            facilityAccess: u.facilityAccess,
+            assignedSystemId: u.assignedSystemId,
+            assignedHouseId: u.assignedHouseId,
+          };
+        });
       await this.upsertCollectionRecord(
         records,
         AUTH_DIRECTORY_KEY,
@@ -744,12 +756,14 @@ export class VcsCloudSyncService {
         const username = String(pl.username ?? cmd.ownerUsername ?? '').trim();
         const passwordHash = String(pl.passwordHash ?? '').trim();
         const displayName = typeof pl.displayName === 'string' ? pl.displayName.trim() : undefined;
+        const email = typeof pl.email === 'string' ? pl.email.trim() : undefined;
         const phoneNumber = typeof pl.phoneNumber === 'string' ? pl.phoneNumber.trim() : undefined;
         const regTier: 'Admin' | 'User' =
           pl.userTier === 'Admin' || cmd.userTier === 'Admin' ? 'Admin' : 'User';
         const res = this.store.registerVcsSyncedUser({
           username,
           displayName,
+          email,
           phoneNumber,
           userTier: regTier,
           passwordHash,
@@ -758,11 +772,11 @@ export class VcsCloudSyncService {
       }
       case 'REQUEST_PASSWORD_OTP': {
         const requestId = String(pl.requestId ?? cmd.id ?? '').trim();
-        const phoneNumber = String(pl.phoneNumber ?? '').trim();
+        const email = String(pl.email ?? '').trim();
         const username = typeof pl.username === 'string' ? pl.username.trim() : undefined;
         const tierOpt = pl.userTier === 'Admin' || pl.userTier === 'User' ? pl.userTier : undefined;
         const otpRes = this.store.createPasswordResetOtp({
-          phoneNumber,
+          email,
           username,
           userTier: tierOpt,
         });
@@ -770,20 +784,21 @@ export class VcsCloudSyncService {
         if ('error' in otpRes) {
           statusPayload = { ok: false, error: otpRes.error };
         } else {
-          const smsRes = await sendPasswordResetOtpSms({
-            phoneNumber: otpRes.phoneNumber,
+          const mailRes = await sendPasswordResetOtpEmail({
+            toEmail: otpRes.email,
             otpCode: otpRes.otpCode,
-            username: otpRes.user.username,
+            username: otpRes.user.operatorId || otpRes.user.username,
           });
           statusPayload = {
             ok: true,
-            maskedPhone: otpRes.maskedPhone,
-            deliveryMode: smsRes.delivered ? 'SMS_SENT' : 'SERVER_LOG_ONLY',
-            smsProvider: smsRes.provider,
-            smsConfigured: isSmsGatewayConfigured(),
-            message: smsRes.delivered
-              ? `6-digit OTP sent via SMS to ${otpRes.maskedPhone}.`
-              : 'No external SMS gateway configured in backend/.env — OTP logged on backend console only.',
+            maskedEmail: otpRes.maskedEmail,
+            deliveryMode: mailRes.delivered ? 'EMAIL_SENT' : 'SERVER_LOG_ONLY',
+            mailProvider: mailRes.provider,
+            fromAddress: mailRes.fromAddress,
+            emailConfigured: isEmailOtpConfigured(),
+            message: mailRes.delivered
+              ? `6-digit OTP sent to ${otpRes.maskedEmail} from ${mailRes.fromAddress ?? '@vcs.gsvee.in'}.`
+              : `Email dispatch unavailable (${mailRes.detail}) — OTP logged on backend console only.`,
           };
         }
         if (requestId) {
@@ -801,13 +816,13 @@ export class VcsCloudSyncService {
       }
       case 'RESET_PASSWORD_OTP': {
         const requestId = String(pl.requestId ?? cmd.id ?? '').trim();
-        const phoneNumber = String(pl.phoneNumber ?? '').trim();
+        const email = String(pl.email ?? '').trim();
         const otpCode = String(pl.otpCode ?? '').trim();
         const newPassword = String(pl.newPassword ?? '');
         const username = typeof pl.username === 'string' ? pl.username.trim() : undefined;
         const tierOpt = pl.userTier === 'Admin' || pl.userTier === 'User' ? pl.userTier : undefined;
         const resetRes = this.store.verifyAndResetPassword({
-          phoneNumber,
+          email,
           otpCode,
           newPassword,
           username,
@@ -969,6 +984,7 @@ export class VcsCloudSyncService {
             username?: string;
             displayName?: string;
             operatorId?: string;
+            email?: string;
             userTier?: 'Admin' | 'User';
             passwordHash?: string;
           };
@@ -976,6 +992,7 @@ export class VcsCloudSyncService {
             const regRes = this.store.registerVcsSyncedUser({
               username: acc.username,
               displayName: acc.displayName ?? acc.operatorId,
+              email: acc.email,
               userTier: acc.userTier,
               passwordHash: acc.passwordHash,
             });

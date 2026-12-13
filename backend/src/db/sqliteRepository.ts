@@ -97,6 +97,7 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
         facility_access TEXT NOT NULL,
         assigned_system_id TEXT,
         assigned_house_id TEXT,
+        email TEXT,
         phone_number TEXT,
         avatar_url TEXT,
         created_at TEXT NOT NULL,
@@ -173,6 +174,12 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
         points_json TEXT NOT NULL
       );
     `);
+
+    const userCols = conn.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+    if (!userCols.some((c) => c.name === 'email')) {
+      conn.exec('ALTER TABLE users ADD COLUMN email TEXT;');
+    }
+    conn.exec('CREATE INDEX IF NOT EXISTS idx_users_email ON users(lower(email));');
   }
 
   public async init(): Promise<void> {
@@ -365,8 +372,8 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
       const upsertUser = conn.prepare(`
         INSERT INTO users (
           id, username, operator_id, password_hash, role, user_tier, facility_access,
-          assigned_system_id, assigned_house_id, phone_number, avatar_url, created_at, last_login_at, data_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          assigned_system_id, assigned_house_id, email, phone_number, avatar_url, created_at, last_login_at, data_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           username = excluded.username,
           operator_id = excluded.operator_id,
@@ -376,6 +383,7 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
           facility_access = excluded.facility_access,
           assigned_system_id = excluded.assigned_system_id,
           assigned_house_id = excluded.assigned_house_id,
+          email = excluded.email,
           phone_number = excluded.phone_number,
           avatar_url = excluded.avatar_url,
           created_at = excluded.created_at,
@@ -397,6 +405,7 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
             u.facilityAccess,
             u.assignedSystemId ?? null,
             u.assignedHouseId ?? null,
+            u.email ?? null,
             u.phoneNumber ?? null,
             u.avatarUrl ?? null,
             u.createdAt,
@@ -597,9 +606,9 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
     const conn = this.requireConn();
     const row = conn
       .prepare(
-        'SELECT data_json FROM users WHERE lower(username) = ? OR lower(operator_id) = ? LIMIT 1'
+        'SELECT data_json FROM users WHERE lower(username) = ? OR lower(email) = ? OR lower(operator_id) = ? LIMIT 1'
       )
-      .get(clean, clean) as { data_json: string } | undefined;
+      .get(clean, clean, clean) as { data_json: string } | undefined;
     return row ? (JSON.parse(row.data_json) as StoredUserRecord) : null;
   }
 
@@ -611,8 +620,8 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
       .prepare(
         `INSERT INTO users (
           id, username, operator_id, password_hash, role, user_tier, facility_access,
-          assigned_system_id, assigned_house_id, phone_number, avatar_url, created_at, last_login_at, data_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          assigned_system_id, assigned_house_id, email, phone_number, avatar_url, created_at, last_login_at, data_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json`
       )
       .run(
@@ -625,6 +634,7 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
         user.facilityAccess,
         user.assignedSystemId ?? null,
         user.assignedHouseId ?? null,
+        user.email ?? null,
         user.phoneNumber ?? null,
         user.avatarUrl ?? null,
         user.createdAt,

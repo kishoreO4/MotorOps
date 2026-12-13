@@ -29,7 +29,7 @@ type SettingsSection =
 const SETTINGS_SECTION_INFO: Record<SettingsSection, { title: string; text: string }> = {
   Profile: {
     title: 'User Profile',
-    text: 'Update your display name, mobile number (for password recovery), and profile photo. Your username and account role stay fixed.',
+    text: 'Update your display name, Gmail address (for OTP password recovery), and profile photo. Your username and account role stay fixed.',
   },
   Appearance: {
     title: 'Appearance & Tank Warnings',
@@ -130,8 +130,8 @@ export const SettingsPage: React.FC = () => {
   const [profileName, setProfileName] = useState(
     () => currentUser?.operatorId ?? currentUser?.username ?? ''
   );
-  const [profilePhone, setProfilePhone] = useState(
-    () => currentUser?.phoneNumber ?? ''
+  const [profileEmail, setProfileEmail] = useState(
+    () => currentUser?.email ?? (currentUser?.username?.includes('@') ? currentUser.username : '')
   );
   const [profileAvatar, setProfileAvatar] = useState<string | null>(
     () => currentUser?.avatarUrl ?? null
@@ -179,11 +179,11 @@ export const SettingsPage: React.FC = () => {
     try {
       const updated = await updateUserProfile({
         displayName: profileName,
-        phoneNumber: profilePhone,
+        email: profileEmail,
         avatarUrl: profileAvatar ?? '',
       });
       setProfileName(updated.operatorId || updated.username);
-      setProfilePhone(updated.phoneNumber ?? '');
+      setProfileEmail(updated.email ?? '');
       setProfileAvatar(updated.avatarUrl ?? null);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Could not update profile.');
@@ -391,15 +391,15 @@ export const SettingsPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label htmlFor="profile-phone-number" className="block text-xs font-medium text-[#26343A]">
-                    Mobile Number <span className="font-normal text-[#74817B]">(OTP password recovery)</span>
+                  <label htmlFor="profile-email" className="block text-xs font-medium text-[#26343A]">
+                    Gmail Address <span className="font-normal text-[#74817B]">(OTP password recovery)</span>
                   </label>
                   <input
-                    id="profile-phone-number"
-                    type="tel"
-                    value={profilePhone}
-                    onChange={(e) => setProfilePhone(e.target.value)}
-                    placeholder="+91 98765 43210"
+                    id="profile-email"
+                    type="email"
+                    value={profileEmail}
+                    onChange={(e) => setProfileEmail(e.target.value)}
+                    placeholder="you@gmail.com"
                     className="mt-1 h-9 w-full rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
                   />
                 </div>

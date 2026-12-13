@@ -5,7 +5,11 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { signJwt, verifyJwt } from './services/authService.js';
-import { isSmsGatewayConfigured, sendPasswordResetOtpSms } from './services/smsOtpService.js';
+import {
+  isEmailOtpConfigured,
+  normalizeEmailAddress,
+  sendPasswordResetOtpEmail,
+} from './services/emailOtpService.js';
 import {
   isSupabaseConfigured,
   syncAlarmToSupabase,
@@ -355,19 +359,23 @@ export function createMotorOpsServer(
     const body = req.body as {
       username?: string;
       displayName?: string;
+      email?: string;
       phoneNumber?: string;
       password?: string;
       userTier?: 'Admin' | 'User';
       assignedSystemId?: string;
       assignedHouseId?: string;
     };
-    if (!body.username || !body.password) {
-      res.status(400).json({ error: 'Name and password are required.' });
+    const resolvedEmail = body.email ?? normalizeEmailAddress(body.username) ?? undefined;
+    const resolvedUsername = (body.username ?? resolvedEmail ?? '').trim();
+    if (!resolvedUsername || !body.password) {
+      res.status(400).json({ error: 'Gmail address and password are required.' });
       return;
     }
     const result = store.registerUser({
-      username: body.username,
+      username: resolvedUsername,
       displayName: body.displayName,
+      email: resolvedEmail,
       phoneNumber: body.phoneNumber,
       password: body.password,
       userTier: body.userTier,
@@ -395,14 +403,15 @@ export function createMotorOpsServer(
 
   app.post('/api/auth/login', (req, res) => {
     const body = req.body as {
+      email?: string;
       username?: string;
       operatorId?: string;
       password?: string;
       userTier?: 'Admin' | 'User';
     };
-    const lookupName = body.username ?? body.operatorId ?? '';
+    const lookupName = body.email ?? body.username ?? body.operatorId ?? '';
     if (!lookupName.trim() || !body.password) {
-      res.status(400).json({ error: 'User ID and password are required.' });
+      res.status(400).json({ error: 'Gmail address and password are required.' });
       return;
     }
     const requestedTier =
@@ -413,7 +422,7 @@ export function createMotorOpsServer(
       userTier: requestedTier,
     });
     if (!record) {
-      res.status(401).json({ error: 'Invalid User ID or password.' });
+      res.status(401).json({ error: 'Invalid Gmail address or password.' });
       return;
     }
     const user = store.toPublicAuthUser(record);
@@ -458,12 +467,14 @@ export function createMotorOpsServer(
     const body = req.body as {
       displayName?: string;
       username?: string;
+      email?: string | null;
       phoneNumber?: string | null;
       avatarUrl?: string | null;
     };
     const result = store.updateUserProfile(req.authUser!.id!, {
       displayName: body.displayName,
       username: body.username,
+      email: body.email,
       phoneNumber: body.phoneNumber,
       avatarUrl: body.avatarUrl,
     });
@@ -477,17 +488,18 @@ export function createMotorOpsServer(
 
   app.post('/api/auth/forgot-password/request-otp', async (req, res) => {
     const body = req.body as {
-      phoneNumber?: string;
+      email?: string;
       username?: string;
       userTier?: 'Admin' | 'User';
     };
-    if (!body.phoneNumber) {
-      res.status(400).json({ error: 'Mobile number is required.' });
+    const emailInput = body.email?.trim() || '';
+    if (!emailInput) {
+      res.status(400).json({ error: 'Registered Gmail address is required.' });
       return;
     }
     const tier = body.userTier === 'Admin' || body.userTier === 'User' ? body.userTier : undefined;
     const otpRes = store.createPasswordResetOtp({
-      phoneNumber: body.phoneNumber,
+      email: emailInput,
       username: body.username,
       userTier: tier,
     });
@@ -495,42 +507,43 @@ export function createMotorOpsServer(
       res.status(otpRes.status).json({ error: otpRes.error });
       return;
     }
-    const smsRes = await sendPasswordResetOtpSms({
-      phoneNumber: otpRes.phoneNumber,
+    const mailRes = await sendPasswordResetOtpEmail({
+      toEmail: otpRes.email,
       otpCode: otpRes.otpCode,
-      username: otpRes.user.username,
+      username: otpRes.user.operatorId || otpRes.user.username,
     });
     const remoteIp = req.socket.remoteAddress ?? '';
     const isLoopback =
       remoteIp === '127.0.0.1' || remoteIp === '::1' || remoteIp === '::ffff:127.0.0.1';
-    const showDevOtp = isLoopback && !isSmsGatewayConfigured();
+    const showDevOtp = isLoopback && (!mailRes.delivered || !isEmailOtpConfigured());
     res.json({
       ok: true,
-      maskedPhone: otpRes.maskedPhone,
-      deliveryMode: smsRes.delivered ? 'SMS_SENT' : 'SERVER_LOG_ONLY',
-      smsProvider: smsRes.provider,
-      message: smsRes.delivered
-        ? `6-digit OTP sent via SMS to ${otpRes.maskedPhone}.`
-        : 'No SMS gateway configured in backend/.env — OTP logged on backend console.',
+      maskedEmail: otpRes.maskedEmail,
+      deliveryMode: mailRes.delivered ? 'EMAIL_SENT' : 'SERVER_LOG_ONLY',
+      mailProvider: mailRes.provider,
+      fromAddress: mailRes.fromAddress,
+      message: mailRes.delivered
+        ? `6-digit OTP sent to ${otpRes.maskedEmail} from ${mailRes.fromAddress ?? '@vcs.gsvee.in'}.`
+        : `Email dispatch unavailable (${mailRes.detail}) — OTP logged on backend console.`,
       ...(showDevOtp ? { devOtp: otpRes.otpCode } : {}),
     });
   });
 
   app.post('/api/auth/forgot-password/reset', (req, res) => {
     const body = req.body as {
-      phoneNumber?: string;
+      email?: string;
       otpCode?: string;
       newPassword?: string;
       username?: string;
       userTier?: 'Admin' | 'User';
     };
-    if (!body.phoneNumber || !body.otpCode || !body.newPassword) {
-      res.status(400).json({ error: 'Mobile number, OTP code, and new password are required.' });
+    if (!body.email || !body.otpCode || !body.newPassword) {
+      res.status(400).json({ error: 'Gmail address, OTP code, and new password are required.' });
       return;
     }
     const tier = body.userTier === 'Admin' || body.userTier === 'User' ? body.userTier : undefined;
     const resetRes = store.verifyAndResetPassword({
-      phoneNumber: body.phoneNumber,
+      email: body.email,
       otpCode: body.otpCode,
       newPassword: body.newPassword,
       username: body.username,
@@ -1605,6 +1618,7 @@ export function createMotorOpsServer(
     const body = req.body as {
       username?: string;
       operatorId?: string;
+      email?: string;
       phoneNumber?: string;
       facilityAccess?: string;
       newPassword?: string;

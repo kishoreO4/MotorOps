@@ -169,6 +169,9 @@ interface CachedAuthAccount {
   userTier: 'Admin' | 'User';
   role: AuthUser['role'];
   passwordHash: string;
+  email?: string;
+  emailMask?: string;
+  hasEmail?: boolean;
   phoneMask?: string;
   hasPhone?: boolean;
   facilityAccess?: string;
@@ -176,21 +179,21 @@ interface CachedAuthAccount {
   assignedHouseId?: string;
 }
 
-function normalizeClientPhone(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const hasPlus = trimmed.startsWith('+');
-  const digits = trimmed.replace(/\D/g, '');
-  if (!hasPlus && digits.length === 10) return `+91${digits}`;
-  if (!hasPlus && digits.length === 11 && digits.startsWith('0')) return `+91${digits.slice(1)}`;
-  if (digits.length >= 10 && digits.length <= 15) return `+${digits}`;
-  return null;
+function normalizeClientGmail(raw: string): string | null {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed.length > 254) return null;
+  if (!/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(trimmed)) return null;
+  return trimmed;
 }
 
-function maskClientPhone(normalized: string): string {
-  const digits = normalized.replace(/\D/g, '');
-  if (digits.length < 4) return '••••';
-  return `••••••${digits.slice(-4)}`;
+function maskClientEmail(normalized: string): string {
+  const clean = normalized.trim().toLowerCase();
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return '••••';
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  if (local.length <= 2) return `${local[0] ?? '•'}••••@${domain}`;
+  return `${local.slice(0, 2)}••••${local.slice(-2)}@${domain}`;
 }
 
 async function pollVcsOtpResponse(
@@ -447,9 +450,10 @@ export type VcsRemoteCommandKind =
 
 export interface PasswordOtpRequestResult {
   ok: boolean;
-  maskedPhone: string;
-  deliveryMode: 'SMS_SENT' | 'SERVER_LOG_ONLY';
-  smsProvider: string;
+  maskedEmail: string;
+  deliveryMode: 'EMAIL_SENT' | 'SERVER_LOG_ONLY';
+  mailProvider: string;
+  fromAddress?: string;
   message: string;
   devOtp?: string;
 }
@@ -474,19 +478,18 @@ interface AppContextValue {
   userTier: 'Admin' | 'User';
   signInWithCredentials: (username: string, password: string, userTier?: 'Admin' | 'User') => Promise<void>;
   registerAccount: (
-    username: string,
+    gmail: string,
     password: string,
     userTier: 'Admin' | 'User',
-    displayName?: string,
-    phoneNumber?: string
+    displayName?: string
   ) => Promise<void>;
   requestPasswordResetOtp: (params: {
-    phoneNumber: string;
+    email: string;
     username?: string;
     userTier?: 'Admin' | 'User';
   }) => Promise<PasswordOtpRequestResult>;
   resetPasswordWithOtp: (params: {
-    phoneNumber: string;
+    email: string;
     otpCode: string;
     newPassword: string;
     username?: string;
@@ -495,6 +498,7 @@ interface AppContextValue {
   updateUserProfile: (patch: {
     displayName?: string;
     username?: string;
+    email?: string | null;
     phoneNumber?: string | null;
     avatarUrl?: string | null;
   }) => Promise<AuthUser>;
@@ -1478,7 +1482,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const tierMatches = mergedPool
           .filter((a) => {
             const nameOk =
-              a.username.toLowerCase() === lower || a.operatorId.toLowerCase() === lower;
+              a.username.toLowerCase() === lower ||
+              a.operatorId.toLowerCase() === lower ||
+              (a.email?.toLowerCase() === lower);
             if (!nameOk) return false;
             return requestedTier ? a.userTier === requestedTier : true;
           })
@@ -1569,28 +1575,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const registerAccount = useCallback(
     async (
-      username: string,
+      gmail: string,
       password: string,
       tier: 'Admin' | 'User',
-      displayName?: string,
-      phoneNumber?: string
+      displayName?: string
     ) => {
-      const clean = username.trim();
-      const cleanDisplay = displayName?.trim() || clean;
-      if (clean.length < 2) {
-        throw new Error('User ID must be at least 2 characters.');
+      const normalizedEmail = normalizeClientGmail(gmail);
+      if (!normalizedEmail) {
+        throw new Error('Enter a valid Gmail address (e.g. name@gmail.com).');
       }
+      const clean = normalizedEmail;
+      const cleanDisplay = displayName?.trim() || clean.split('@')[0] || clean;
       if (password.length < 4) {
         throw new Error('Password must be at least 4 characters.');
-      }
-      const cleanPhoneRaw = phoneNumber?.trim() ?? '';
-      let normalizedPhone: string | undefined;
-      if (cleanPhoneRaw.length > 0) {
-        const parsed = normalizeClientPhone(cleanPhoneRaw);
-        if (!parsed) {
-          throw new Error('Enter a valid 10 to 15 digit mobile number.');
-        }
-        normalizedPhone = parsed;
       }
 
       try {
@@ -1599,7 +1596,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           body: JSON.stringify({
             username: clean,
             displayName: cleanDisplay,
-            phoneNumber: normalizedPhone,
+            email: normalizedEmail,
             password,
             userTier: tier,
           }),
@@ -1619,8 +1616,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           userTier: tier,
           role: normalized.role,
           passwordHash: passHash,
-          phoneMask: normalizedPhone ? maskClientPhone(normalizedPhone) : undefined,
-          hasPhone: Boolean(normalizedPhone),
+          email: normalizedEmail,
+          emailMask: maskClientEmail(normalizedEmail),
+          hasEmail: true,
           facilityAccess: normalized.facilityAccess,
         });
         setCurrentUser(normalized);
@@ -1645,13 +1643,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           loadLocalCachedAccounts(),
         ]);
         const duplicateInVcs = vcsAccounts.some(
-          (a) => a.username.toLowerCase() === clean.toLowerCase() && a.userTier === tier
+          (a) =>
+            (a.username.toLowerCase() === clean || a.email?.toLowerCase() === normalizedEmail) &&
+            a.userTier === tier
         );
         const duplicateLocal = localAccounts.some(
-          (a) => a.username.toLowerCase() === clean.toLowerCase() && a.userTier === tier
+          (a) =>
+            (a.username.toLowerCase() === clean || a.email?.toLowerCase() === normalizedEmail) &&
+            a.userTier === tier
         );
         if (duplicateInVcs || duplicateLocal) {
-          throw new Error(`Account "${clean}" already exists. Sign in instead.`);
+          throw new Error(`Account "${normalizedEmail}" already exists. Sign in instead.`);
         }
 
         const passHash = await hashPasswordBrowser(password);
@@ -1661,8 +1663,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           userTier: tier,
           role: tier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
           passwordHash: passHash,
-          phoneMask: normalizedPhone ? maskClientPhone(normalizedPhone) : undefined,
-          hasPhone: Boolean(normalizedPhone),
+          email: normalizedEmail,
+          emailMask: maskClientEmail(normalizedEmail),
+          hasEmail: true,
           facilityAccess: 'MotorOps Cloud Workspace',
         };
         saveLocalCachedAccount(newAcct);
@@ -1682,7 +1685,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             payload: {
               username: clean,
               displayName: cleanDisplay,
-              phoneNumber: normalizedPhone,
+              email: normalizedEmail,
               userTier: tier,
               passwordHash: passHash,
             },
@@ -1706,7 +1709,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           operatorId: cleanDisplay,
           role: newAcct.role,
           userTier: tier,
-          phoneNumber: normalizedPhone,
+          email: normalizedEmail,
           facilityAccess: 'MotorOps Cloud Workspace',
         };
         setBackendStatus('offline');
@@ -1721,7 +1724,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast({
           title: `Account Created (${cloudUser.operatorId})`,
           description: cloudSaved
-            ? `${tier} account, mobile & password saved to VCS Cloud.`
+            ? `${tier} account & Gmail saved to VCS Cloud.`
             : `${tier} account saved locally in this browser.`,
           variant: cloudSaved ? 'success' : 'warning',
         });
@@ -1732,26 +1735,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const requestPasswordResetOtp = useCallback(
     async (params: {
-      phoneNumber: string;
+      email: string;
       username?: string;
       userTier?: 'Admin' | 'User';
     }): Promise<PasswordOtpRequestResult> => {
-      const normalized = normalizeClientPhone(params.phoneNumber);
+      const normalized = normalizeClientGmail(params.email);
       if (!normalized) {
-        throw new Error('Enter a valid 10 to 15 digit mobile number.');
+        throw new Error('Enter a valid Gmail address (e.g. name@gmail.com).');
       }
       try {
         return await apiRequest<PasswordOtpRequestResult>('/api/auth/forgot-password/request-otp', {
           method: 'POST',
           body: JSON.stringify({
-            phoneNumber: normalized,
+            email: normalized,
             username: params.username?.trim() || undefined,
             userTier: params.userTier,
           }),
         });
       } catch (err) {
         if (err instanceof ApiError && [400, 401, 403, 404, 409, 429].includes(err.status)) {
-          // 404 on /api/auth/forgot-password/request-otp can come from static VCS host; only stop on JSON API errors
           if (err.status !== 404 || !err.message.startsWith('API 404')) {
             throw err;
           }
@@ -1768,7 +1770,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               kind: 'REQUEST_PASSWORD_OTP' as VcsRemoteCommandKind,
               payload: {
                 requestId,
-                phoneNumber: normalized,
+                email: normalized,
                 username: params.username?.trim() || undefined,
                 userTier: params.userTier,
               },
@@ -1791,10 +1793,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return {
           ok: true,
-          maskedPhone: String(ack.maskedPhone ?? maskClientPhone(normalized)),
+          maskedEmail: String(ack.maskedEmail ?? maskClientEmail(normalized)),
           deliveryMode:
-            ack.deliveryMode === 'SMS_SENT' ? 'SMS_SENT' : 'SERVER_LOG_ONLY',
-          smsProvider: String(ack.smsProvider ?? 'NONE'),
+            ack.deliveryMode === 'EMAIL_SENT' ? 'EMAIL_SENT' : 'SERVER_LOG_ONLY',
+          mailProvider: String(ack.mailProvider ?? 'NONE'),
+          fromAddress: typeof ack.fromAddress === 'string' ? ack.fromAddress : undefined,
           message: String(ack.message ?? 'OTP generated.'),
         };
       }
@@ -1804,15 +1807,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const resetPasswordWithOtp = useCallback(
     async (params: {
-      phoneNumber: string;
+      email: string;
       otpCode: string;
       newPassword: string;
       username?: string;
       userTier?: 'Admin' | 'User';
     }): Promise<void> => {
-      const normalized = normalizeClientPhone(params.phoneNumber);
+      const normalized = normalizeClientGmail(params.email);
       if (!normalized) {
-        throw new Error('Enter a valid 10 to 15 digit mobile number.');
+        throw new Error('Enter a valid Gmail address (e.g. name@gmail.com).');
       }
       if (!/^\d{6}$/.test(params.otpCode.trim())) {
         throw new Error('Enter the 6-digit OTP code.');
@@ -1824,7 +1827,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await apiRequest<{ ok: boolean }>('/api/auth/forgot-password/reset', {
           method: 'POST',
           body: JSON.stringify({
-            phoneNumber: normalized,
+            email: normalized,
             otpCode: params.otpCode.trim(),
             newPassword: params.newPassword,
             username: params.username?.trim() || undefined,
@@ -1849,7 +1852,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               kind: 'RESET_PASSWORD_OTP' as VcsRemoteCommandKind,
               payload: {
                 requestId,
-                phoneNumber: normalized,
+                email: normalized,
                 otpCode: params.otpCode.trim(),
                 newPassword: params.newPassword,
                 username: params.username?.trim() || undefined,
@@ -1873,7 +1876,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       pushToast({
         title: 'Password Reset Complete',
-        description: 'Sign in using your User ID and new password.',
+        description: 'Sign in using your Gmail address and new password.',
         variant: 'success',
       });
     },
@@ -2770,6 +2773,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (patch: {
       displayName?: string;
       username?: string;
+      email?: string | null;
       phoneNumber?: string | null;
       avatarUrl?: string | null;
     }): Promise<AuthUser> => {
@@ -2780,6 +2784,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: 'PUT',
           body: JSON.stringify({
             displayName: requestedDisplay,
+            email: patch.email,
             phoneNumber: patch.phoneNumber,
             avatarUrl: patch.avatarUrl,
           }),
@@ -2790,14 +2795,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (cleanName !== undefined && (cleanName.length < 2 || cleanName.length > 48)) {
           throw new Error('Display name must be between 2 and 48 characters.');
         }
-        const normalizedPhone =
-          patch.phoneNumber === undefined
+        const normalizedEmail =
+          patch.email === undefined
             ? undefined
-            : patch.phoneNumber === null || patch.phoneNumber.trim() === ''
+            : patch.email === null || patch.email.trim() === ''
               ? null
-              : normalizeClientPhone(patch.phoneNumber);
-        if (normalizedPhone === null && patch.phoneNumber && patch.phoneNumber.trim() !== '') {
-          throw new Error('Enter a valid 10 to 15 digit mobile number.');
+              : normalizeClientGmail(patch.email);
+        if (normalizedEmail === null && patch.email && patch.email.trim() !== '') {
+          throw new Error('Enter a valid Gmail address (e.g. name@gmail.com).');
         }
         updated = {
           ...(currentUser ?? {
@@ -2808,8 +2813,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             facilityAccess: 'MotorOps Workspace',
           }),
           ...(cleanName ? { operatorId: cleanName } : {}),
-          ...(patch.phoneNumber !== undefined
-            ? { phoneNumber: normalizedPhone || undefined }
+          ...(patch.email !== undefined
+            ? { email: normalizedEmail || undefined }
             : {}),
           ...(patch.avatarUrl !== undefined
             ? { avatarUrl: patch.avatarUrl || undefined }
