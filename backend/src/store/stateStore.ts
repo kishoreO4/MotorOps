@@ -1821,7 +1821,7 @@ export class StateStore {
           } else if (cmdLower === 'pins') {
             appendLog(`PINS | Relays=G16/17/18 Flow=G19 Ultra=G27/G14 Probe=G34 V=G36 I=G39 I2C=G21/G22`);
           } else if (cmdLower === 'status') {
-            appendLog(`STATUS | op=${nextAuto.operationMode ?? 'NORMAL'} mode=${nextAuto.timingMode} wlc=${nextAuto.wlcSubMode ?? 'ULTRASONIC'} | V=${sys.supplyVoltageVolts}V I=${sys.motorCurrentAmps.toFixed(2)}A P=${Math.round(sys.motorPowerKw * 1000)}W | RTC=${nextHw.rtcOk ? 1 : 0}`);
+            appendLog(`STATUS | op=${nextAuto.operationMode ?? 'NORMAL'} mode=${nextAuto.timingMode} wlc=${nextAuto.wlcSubMode ?? 'ULTRASONIC'} | V=${sys.supplyVoltageVolts}V I=${Math.round(sys.motorCurrentAmps * 1000)}mA P=${Math.round(sys.motorPowerKw * 1000)}W | RTC=${nextHw.rtcOk ? 1 : 0}`);
           } else {
             appendLog(`Queued hardware command "${rawCmd}" — awaiting ESP32 response.`);
           }

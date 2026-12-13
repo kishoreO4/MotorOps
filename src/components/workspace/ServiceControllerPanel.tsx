@@ -81,7 +81,8 @@ function buildFallbackLcd(sys: ScadaSystemSnapshot): { line0: string; line1: str
   const pct = Math.round(sys.destinationTank.levelPercent);
   const flow = (sys.hardware?.flowRateLpm ?? 0).toFixed(1);
   if ((sys.hardware?.lcdPage ?? 0) === 1) {
-    const line0 = `V:${v}V I:${sys.motorCurrentAmps.toFixed(1)}A`.padEnd(16, ' ').slice(0, 16);
+    const ma = Math.round(sys.motorCurrentAmps * 1000);
+    const line0 = `V:${v} ${ma}mA`.padEnd(16, ' ').slice(0, 16);
     const pW = Math.round(sys.motorPowerKw * 1000);
     const m1 = sys.hardware?.motorRelays.motor1On ? 1 : 0;
     const m2 = sys.hardware?.motorRelays.motor2On ? 1 : 0;
@@ -436,7 +437,7 @@ const ServiceControllerPanelBody: React.FC<ServiceControllerPanelBodyProps> = ({
                 Current Menu (Upper / Lower / Reset)
               </h3>
               <span className="font-mono text-xs text-[#55625C]">
-                Live: {activeSystem.motorCurrentAmps.toFixed(2)} A
+                Live: {Math.round(activeSystem.motorCurrentAmps * 1000)} mA
               </span>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -1,10 +1,11 @@
 {
-  "version": "1.1.9",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "a508a4324c60013dafdd6518b0e48e00bb440c7fd6eab775436ab31ede816882",
-  "sizeBytes": 1256800,
-  "publishedAt": "2026-12-13T11:55:15Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "1.2.0",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.2.0/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "43fd5120f28348f31963b721899ea1a38dc78246e99494186e4bc009838d3df7",
+    "sizeBytes":  1183216,
+    "publishedAt":  "2026-12-13T12:27:27Z",
+    "notes":  "Display current in milliAmps (mA) on 16x2 LCD"
 }

@@ -17,7 +17,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "1.1.9"
+#define STAGE7_FW_VERSION        "1.2.0"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 #define DEFAULT_VCS_RELAY_URL    "https://vcs.gsvee.in/sites/motorops/data/esp-relay"
 
@@ -840,12 +840,11 @@ int getLcdCurrentMilliAmps() {
   return mA;
 }
 
-// Quantized 0.01A + fault state key so LCD refreshes on either 10mA change or sensor fault change
+// Quantized 1mA + fault state key so LCD refreshes on either 1mA change or sensor fault change
 int getLcdCurrentKey() {
-  int cA = (int)(Current_A * 100.0 + 0.5);
-  if (cA < 0) cA = 0;
-  if (cA > 9999) cA = 9999;
-  return cA + ((int)ctSensorFault * 100000);
+  int mA = getLcdCurrentMilliAmps();
+  if (mA > 9999) mA = 9999;
+  return mA + ((int)ctSensorFault * 100000);
 }
 
 bool forceIdleLcdSync = true;
@@ -3057,12 +3056,12 @@ void printModeBadge() {
   else                                                          lcd.print(F("SYS"));
 }
 
-// Format continuous Amps field as "A:00.0" (exact 6 chars: A:00.0..A:99.9)
+// Format continuous milliAmps field in exact 6 chars (e.g. "   0mA", " 112mA", "1250mA", "9999mA")
 void formatAmpsField(char* out, size_t len) {
-  double dispA = Current_A;
-  if (dispA < 0.0) dispA = 0.0;
-  if (dispA > 99.9) dispA = 99.9;
-  snprintf(out, len, "A:%04.1f", dispA);
+  int mA = getLcdCurrentMilliAmps();
+  if (mA < 0) mA = 0;
+  if (mA > 9999) mA = 9999;
+  snprintf(out, len, "%4dmA", mA);
 }
 
 void printVoltCurrRow() {
