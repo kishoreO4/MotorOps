@@ -17,7 +17,7 @@
 #include <esp_wifi.h>
 
 // ===================== MOTOROPS WIFI, BACKEND & OTA CONFIG =====================
-#define STAGE7_FW_VERSION        "1.1.8"
+#define STAGE7_FW_VERSION        "1.1.9"
 #define DEFAULT_OTA_MANIFEST_URL "https://vcs.gsvee.in/sites/motorops/firmware/version.json"
 #define DEFAULT_VCS_RELAY_URL    "https://vcs.gsvee.in/sites/motorops/data/esp-relay"
 
@@ -165,21 +165,27 @@ const float Vref_LOW  = 3.65;
 const float A_CAL     = 0.04385;
 const float B_CAL     = 38.10;
 
-// CT current calibration factor (ICAL = 1000 / R_burden_ohms for ZMCT103C 1000:1 CT;
-// default 8.2 corresponds to ~120 ohm effective burden; tune against clamp meter)
-double ICAL = 8.2;
+// HFT-103 (LM358 active 1000:1 CT module, onboard R1=100 ohm burden, W104 100k gain trimmer)
+// Nominal unity-gain baseline = 1000 / 100 ohm = 10.0 A/V (10.0 mA/mV) before trimmer gain / 5V divider.
+// IMPORTANT: W104 potentiometer setting and optional 5V->3.3V divider change effective scale;
+// calibrate ICAL against a true-RMS clamp meter before relying on absolute readings.
+const double HFT103_NOMINAL_A_PER_V = 10.0;
+double ICAL = HFT103_NOMINAL_A_PER_V;  // Effective calibration scale: I_rms(mA) = ICAL * V_rms(mV)
 
-// 7-point stage-1 + 21-point stage-2 quadratic least-squares CT mA calibration (RMSE 0.75 mA, >=74 mA)
-const double CT_CAL_SLOPE     = 0.157873;
-const double CT_CAL_OFFSET_mA = 46.588604;
-const double CT_QUAD_A        = 0.00268011;
-const double CT_QUAD_B        = 0.44120814;
-const double CT_QUAD_C        = 32.4151584;
-// Low-range (<74 mA) continuous extension joined at stage1Ma = 68.0 -> 74.81014056 mA
-const double CT_LOW_BREAK_X   = 68.0;
-const double CT_LOW_BREAK_Y   = 74.81014056;
-const double CT_LOW_QUAD_A    = 0.00102266;
-const double CT_LOW_QUAD_B    = 1.11048260;
+// HFT-103 module hardware limits & ADC safety bounds (ESP32 ADC1 11dB, 0..4095)
+const double CT_SENSOR_MAX_SAFE_A    = 10.0;   // HFT-103 rated 5A (up to ~10A linear); >10A flagged out-of-range
+const double CT_BIAS_MIN_MV          = 150.0;  // <150mV indicates missing VCC supply, disconnected OUT, or GND short
+const double CT_BIAS_MAX_MV          = 3050.0; // >3050mV indicates ADC upper-rail / over-voltage fault
+const int    CT_ADC_SAT_LOW          = 10;     // Raw ADC <= 10 indicates negative-rail clipping / GND short
+const int    CT_ADC_SAT_HIGH         = 4085;   // Raw ADC >= 4085 indicates positive-rail saturation / >3.1V input
+const double CT_MIN_SIGNAL_VRMS_MV   = 3.0;    // Minimum AC Vrms (after zero-noise subtraction) to register current
+
+enum CtSensorFault : uint8_t {
+  CT_FAULT_NONE       = 0,
+  CT_FAULT_NO_SUPPLY  = 1, // Bias < 150mV (sensor VCC disconnected or OUT shorted/open)
+  CT_FAULT_ADC_SAT    = 2, // ADC clipping near 0 or 4095 (gain too high or missing 5V->3.3V divider)
+  CT_FAULT_OVER_RANGE = 3  // Measured current > HFT-103 safe linear rating (CT_SENSOR_MAX_SAFE_A)
+};
 
 // 7-point stage-1 + 21-point stage-2 quadratic least-squares AC Voltage calibration (RMSE 0.53 V, >=149 V)
 const float  VOLT_CAL_SLOPE   = 1.023926f;
@@ -198,11 +204,20 @@ const double EMA_ALPHA = 0.25;
 const unsigned long CT_WINDOW_US = 40000UL;          // Exact 2 x 50Hz AC mains cycles (40ms)
 const unsigned long CT_SAMPLE_INTERVAL_US = 250UL;   // 4 kHz sampling (~80 samples per 50Hz cycle)
 const unsigned int  CT_MIN_SAMPLES = 40;
-const double NOISE_FLOOR_A = 0.0025;
+const double NOISE_FLOOR_A = 0.04;                   // 40 mA zero-current deadband (displays clean 0.00 A at no load)
 const double NOISE_FLOOR_mA = NOISE_FLOOR_A * 1000.0;
+const unsigned long MOTOR_INRUSH_BLANK_MS = 2500UL;     // Blank AC motor startup surge for 2.5s after motor start
+const unsigned long CT_OVERCURRENT_DEBOUNCE_MS = 800UL; // Sustained overcurrent required to trip steady-state
+
 double ctDcBias_mV = 0.0;
+double ctZeroNoiseVrms_mV = 0.0;
+bool   ctZeroBaselineReady = false;
 double ctLastVrms_mV = 0.0;
 double ctLastRawIrms_mA = 0.0;
+double ctInstantCurrent_A = 0.0;
+double ctPeakInrush_A = 0.0;
+bool   ctInrushActive = false;
+CtSensorFault ctSensorFault = CT_FAULT_NONE;
 int    ctLastRawMin = 0;
 int    ctLastRawMax = 0;
 
@@ -822,6 +837,14 @@ int getLcdCurrentMilliAmps() {
   if (mA < 0) return 0;
   if (mA > 99999) return 99999; // Keep 16x2 row width bounded cleanly (never shift mode badge)
   return mA;
+}
+
+// Quantized 0.01A + fault state key so LCD refreshes on either 10mA change or sensor fault change
+int getLcdCurrentKey() {
+  int cA = (int)(Current_A * 100.0 + 0.5);
+  if (cA < 0) cA = 0;
+  if (cA > 9999) cA = 9999;
+  return cA + ((int)ctSensorFault * 100000);
 }
 
 bool forceIdleLcdSync = true;
@@ -2654,7 +2677,7 @@ void handleAdjustment(bool increase) {
   }
 }
 
-// Non-blocking timed true-RMS CT current sampler over integer 50Hz AC cycles (GPIO 39, 12-bit mV calibrated)
+// Non-blocking timed true-RMS AC current sampler for HFT-103 LM358 module (GPIO 39, 12-bit mV calibrated)
 void stepNonBlockingCurrent() {
   static unsigned int  ctSampleCount = 0;
   static double        ctBase_mV = 0.0;
@@ -2667,7 +2690,37 @@ void stepNonBlockingCurrent() {
   static unsigned long ctNextCycleAtMs = 0;
   static bool          ctStallRetried = false;
 
+  // Zero-current noise baseline and fault persistence trackers
+  static double        ctZeroAccum_mV = 0.0;
+  static uint8_t       ctZeroWinCount = 0;
+  static uint8_t       ctLowBiasStreak = 0;
+  static uint8_t       ctSatStreak = 0;
+  static bool          ctEmaInited = false;
+
+  // Track motor start edges so AC motor startup inrush is isolated from steady-state tripping
+  static bool          prevM1 = false, prevM2 = false, prevM3 = false;
+  static unsigned long motorStartAtMs = 0;
+  static bool          ctInrushJustEnded = false;
+
   unsigned long nowMs = millis();
+  if ((motor1On && !prevM1) || (motor2On && !prevM2) || (motor3On && !prevM3)) {
+    motorStartAtMs = nowMs;
+    ctInrushActive = true;
+    ctInrushJustEnded = false;
+    ctPeakInrush_A = 0.0;
+  }
+  prevM1 = motor1On;
+  prevM2 = motor2On;
+  prevM3 = motor3On;
+
+  if (!motor1On && !motor2On && !motor3On) {
+    ctInrushActive = false;
+    ctInrushJustEnded = false;
+  } else if (ctInrushActive && (unsigned long)(nowMs - motorStartAtMs) >= MOTOR_INRUSH_BLANK_MS) {
+    ctInrushActive = false;
+    ctInrushJustEnded = true;
+  }
+
   if (ctSampleCount == 0 && (long)(nowMs - ctNextCycleAtMs) < 0) return;
 
   unsigned long nowUs = micros();
@@ -2707,47 +2760,105 @@ void stepNonBlockingCurrent() {
 
   unsigned long elapsedUs = (unsigned long)(nowUs - ctWindowStartUs);
   if (elapsedUs >= CT_WINDOW_US && ctSampleCount >= CT_MIN_SAMPLES) {
-    static bool ctEmaInited = false;
     double n = (double)ctSampleCount;
     double meanD_mV = ctSumD_mV / n;
-    // Exact per-window variance removes arbitrary DC midpoint bias without exponential settling lag
+    double dcBias_mV = ctBase_mV + meanD_mV;
+
+    // Exact per-window DC offset removal removes LM358 mid-rail bias without settling lag
     double variance_mV2 = (ctSumD2_mV2 / n) - (meanD_mV * meanD_mV);
     if (variance_mV2 < 0.0) variance_mV2 = 0.0;
-
     double vrms_mV = sqrt(variance_mV2);
-    double raw_uncal_mA = ICAL * vrms_mV;
-    ctLastRawIrms_mA = raw_uncal_mA;
+
     ctLastRawMin = ctRawMin;
     ctLastRawMax = ctRawMax;
+    ctDcBias_mV  = dcBias_mV;
 
-    // Apply continuous piecewise quadratic calibration: keep >=74 mA fit intact, correct <74 mA low range
-    double Irms_mA = 0.0;
-    if (raw_uncal_mA >= NOISE_FLOOR_mA) {
-      double stage1Ma = (CT_CAL_SLOPE * raw_uncal_mA) + CT_CAL_OFFSET_mA;
-      if (stage1Ma < CT_LOW_BREAK_X) {
-        double dx = stage1Ma - CT_LOW_BREAK_X;
-        Irms_mA = CT_LOW_BREAK_Y + (CT_LOW_QUAD_A * dx * dx) + (CT_LOW_QUAD_B * dx);
-      } else {
-        Irms_mA = (CT_QUAD_A * stage1Ma * stage1Ma) + (CT_QUAD_B * stage1Ma) + CT_QUAD_C;
-      }
-      if (Irms_mA < NOISE_FLOOR_mA) Irms_mA = 0.0;
-    }
+    // Fault detection: unpowered/disconnected sensor vs ADC rail clipping/over-voltage
+    bool lowBiasNow = (dcBias_mV < CT_BIAS_MIN_MV);
+    bool adcSatNow  = (ctRawMin <= CT_ADC_SAT_LOW) || (ctRawMax >= CT_ADC_SAT_HIGH) || (dcBias_mV > CT_BIAS_MAX_MV);
 
-    if (!ctEmaInited) {
-      smoothCurrent_mA = Irms_mA;
-      ctEmaInited = true;
+    if (lowBiasNow) {
+      if (ctLowBiasStreak < 10) ctLowBiasStreak++;
     } else {
-      smoothCurrent_mA = (EMA_ALPHA * Irms_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+      ctLowBiasStreak = 0;
     }
 
-    if (Irms_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
-      smoothCurrent_mA = 0.0;
+    if (adcSatNow && !lowBiasNow) {
+      if (ctSatStreak < 10) ctSatStreak++;
+    } else {
+      ctSatStreak = 0;
     }
-    Current_A = smoothCurrent_mA / 1000.0;
 
-    ctDcBias_mV     = ctBase_mV + meanD_mV;
-    ctLastVrms_mV   = vrms_mV;
-    Power_W         = Voltage_V * Current_A;
+    bool noSupplyFault = (ctLowBiasStreak >= 2);
+    bool adcSatFault   = (ctSatStreak >= 2);
+
+    // Capture zero-current idle noise baseline automatically when sensor is powered and all motors are OFF
+    if (!lowBiasNow && !adcSatNow && !motor1On && !motor2On && !motor3On && vrms_mV < 25.0) {
+      if (!ctZeroBaselineReady) {
+        ctZeroAccum_mV += vrms_mV;
+        ctZeroWinCount++;
+        if (ctZeroWinCount >= 3) {
+          ctZeroNoiseVrms_mV = ctZeroAccum_mV / (double)ctZeroWinCount;
+          if (ctZeroNoiseVrms_mV > 15.0) ctZeroNoiseVrms_mV = 15.0;
+          ctZeroBaselineReady = true;
+        }
+      }
+    }
+
+    // Subtract zero-current noise variance in quadrature
+    double noiseVar_mV2 = ctZeroBaselineReady ? (ctZeroNoiseVrms_mV * ctZeroNoiseVrms_mV) : 0.0;
+    double cleanVrms_mV = (variance_mV2 > noiseVar_mV2) ? sqrt(variance_mV2 - noiseVar_mV2) : 0.0;
+    ctLastVrms_mV = cleanVrms_mV;
+
+    if (noSupplyFault) {
+      ctLastRawIrms_mA   = 0.0;
+      ctInstantCurrent_A = 0.0;
+      smoothCurrent_mA   = 0.0;
+      Current_A          = 0.0;
+      ctEmaInited        = false;
+      ctSensorFault      = CT_FAULT_NO_SUPPLY;
+    } else {
+      // Linear RMS scaling for HFT-103 active module: I_rms(mA) = ICAL * V_rms(mV)
+      double raw_uncal_mA = (cleanVrms_mV >= CT_MIN_SIGNAL_VRMS_MV) ? (ICAL * cleanVrms_mV) : 0.0;
+      ctLastRawIrms_mA = raw_uncal_mA;
+
+      double Irms_mA = (raw_uncal_mA >= NOISE_FLOOR_mA) ? raw_uncal_mA : 0.0;
+      ctInstantCurrent_A = Irms_mA / 1000.0;
+
+      if (ctInrushActive) {
+        if (ctInstantCurrent_A > ctPeakInrush_A) ctPeakInrush_A = ctInstantCurrent_A;
+        // Dampen startup transient contribution so steady-state EMA does not stay inflated
+        if (!ctEmaInited) {
+          smoothCurrent_mA = Irms_mA;
+          ctEmaInited = true;
+        } else {
+          smoothCurrent_mA = (0.15 * Irms_mA) + (0.85 * smoothCurrent_mA);
+        }
+      } else {
+        if (!ctEmaInited || ctInrushJustEnded) {
+          smoothCurrent_mA = Irms_mA;
+          ctEmaInited = true;
+          ctInrushJustEnded = false;
+        } else {
+          smoothCurrent_mA = (EMA_ALPHA * Irms_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
+        }
+        if (Irms_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
+          smoothCurrent_mA = 0.0;
+        }
+      }
+
+      Current_A = smoothCurrent_mA / 1000.0;
+
+      if (adcSatFault) {
+        ctSensorFault = CT_FAULT_ADC_SAT;
+      } else if (ctInstantCurrent_A > CT_SENSOR_MAX_SAFE_A || Current_A > CT_SENSOR_MAX_SAFE_A) {
+        ctSensorFault = CT_FAULT_OVER_RANGE;
+      } else {
+        ctSensorFault = CT_FAULT_NONE;
+      }
+    }
+
+    Power_W           = Voltage_V * Current_A;
     lastCurrentUpdate = millis();
 
     ctSampleCount   = 0;
@@ -2840,8 +2951,29 @@ void updatePowerScreen() {
     float vLoLim = (systemState == SYS_TRIP && lastVLow)  ? (currentSettings.voltageLower + 2.0f) : currentSettings.voltageLower;
     if (Voltage_V > vHiLim) vHigh = true;
     if (Voltage_V < vLoLim) vLow  = true;
-    if (Current_A > currentSettings.currentUpper) iHigh = true;
-    if (Current_A < currentSettings.currentLower && currentSettings.currentLower > 0.0) iLow = true;
+
+    // Suppress current trips during motor startup inrush and unpowered/saturated CT sensor faults;
+    // require sustained steady-state overcurrent/undercurrent before tripping.
+    bool ctHealthyForTrip = (ctSensorFault == CT_FAULT_NONE || ctSensorFault == CT_FAULT_OVER_RANGE);
+    static unsigned long iHighSinceMs = 0;
+    static unsigned long iLowSinceMs  = 0;
+    if (ctHealthyForTrip && !ctInrushActive) {
+      if (Current_A > currentSettings.currentUpper) {
+        if (iHighSinceMs == 0) iHighSinceMs = millis();
+        if (millis() - iHighSinceMs >= CT_OVERCURRENT_DEBOUNCE_MS) iHigh = true;
+      } else {
+        iHighSinceMs = 0;
+      }
+      if (Current_A < currentSettings.currentLower && currentSettings.currentLower > 0.0) {
+        if (iLowSinceMs == 0) iLowSinceMs = millis();
+        if (millis() - iLowSinceMs >= CT_OVERCURRENT_DEBOUNCE_MS) iLow = true;
+      } else {
+        iLowSinceMs = 0;
+      }
+    } else {
+      iHighSinceMs = 0;
+      iLowSinceMs  = 0;
+    }
 
     if (vHigh || vLow || iHigh || iLow) {
       newState = SYS_TRIP;
@@ -2862,18 +2994,18 @@ void updatePowerScreen() {
   systemState = newState;
 
   static int lastTrigVolt = -1;
-  static int lastTrigCurrMa = -1;
+  static int lastTrigCurrKey = -1;
   static SystemState lastTrigState = (SystemState)255;
-  int currMa = getLcdCurrentMilliAmps();
+  int currKey = getLcdCurrentKey();
   bool stateChanged = (systemState != prevState) || (systemState != lastTrigState);
-  bool readingsChanged = (lcdShownVoltage != lastTrigVolt) || (currMa != lastTrigCurrMa);
+  bool readingsChanged = (lcdShownVoltage != lastTrigVolt) || (currKey != lastTrigCurrKey);
   bool voltageOnScreen = (systemState == SYS_NO_INPUT) ||
                          (systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) ||
                          (currentSettings.operationMode != 2 && screenPage == 0);
 
   if (menuState == IDLE_DISPLAY && (stateChanged || (readingsChanged && voltageOnScreen))) {
     lastTrigVolt = lcdShownVoltage;
-    lastTrigCurrMa = currMa;
+    lastTrigCurrKey = currKey;
     lastTrigState = systemState;
     renderIdleDisplay();
   }
@@ -2881,8 +3013,8 @@ void updatePowerScreen() {
   static unsigned long lastLiveSerialMs = 0;
   if (millis() - lastLiveSerialMs >= 3000UL) {
     lastLiveSerialMs = millis();
-    Serial.printf("[Stage7 Live] V=%.1fV (lcd=%dV, adcAvg=%.1f) I=%.0fmA (ctDc=%.0fmV, ctAc=%.1fmV) P=%.1fW state=%d eStop=%d\n",
-                  Voltage_V, lcdShownVoltage, adcValue, smoothCurrent_mA, ctDcBias_mV, ctLastVrms_mV, Power_W, (int)systemState, emergencyHalted ? 1 : 0);
+    Serial.printf("[Stage7 Live] V=%.1fV (lcd=%dV, adcAvg=%.1f) I=%.2fA (%.0fmA, ctDc=%.0fmV, ctAc=%.1fmV, fault=%d, inrush=%d) P=%.1fW state=%d eStop=%d\n",
+                  Voltage_V, lcdShownVoltage, adcValue, Current_A, smoothCurrent_mA, ctDcBias_mV, ctLastVrms_mV, (int)ctSensorFault, ctInrushActive ? 1 : 0, Power_W, (int)systemState, emergencyHalted ? 1 : 0);
   }
 }
 
@@ -2902,12 +3034,20 @@ void printModeBadge() {
 }
 
 void printVoltCurrRow() {
-  int currMa = getLcdCurrentMilliAmps();
   char buf[14];
-  if (currMa >= 10000) {
-    snprintf(buf, sizeof(buf), "V:%3d %5dmA", lcdShownVoltage, currMa);
+  if (ctSensorFault == CT_FAULT_NO_SUPPLY) {
+    snprintf(buf, sizeof(buf), "V:%3d CT:FLT ", lcdShownVoltage);
+  } else if (ctSensorFault == CT_FAULT_ADC_SAT) {
+    snprintf(buf, sizeof(buf), "V:%3d CT:SAT ", lcdShownVoltage);
   } else {
-    snprintf(buf, sizeof(buf), "V:%3d %4dmA ", lcdShownVoltage, currMa);
+    double dispA = Current_A;
+    if (dispA < 0.005) dispA = 0.0;
+    if (dispA > 99.99) dispA = 99.99;
+    if (ctSensorFault == CT_FAULT_OVER_RANGE) {
+      snprintf(buf, sizeof(buf), "V:%3d %5.2fA!", lcdShownVoltage, dispA);
+    } else {
+      snprintf(buf, sizeof(buf), "V:%3d %5.2fA ", lcdShownVoltage, dispA);
+    }
   }
   lcd.print(buf);
 }
@@ -3048,7 +3188,7 @@ void renderIdleDisplay() {
   // Case 2: SYS_TRIP (show trip reason)
   if (!showHoldNormal && systemState == SYS_TRIP && (millis() - tripStartMillis) < 5000UL) {
     byte reason = lastVHigh ? 1 : (lastVLow ? 2 : (lastIHigh ? 3 : (lastILow ? 4 : 5)));
-    int currMa = getLcdCurrentMilliAmps();
+    int currKey = getLcdCurrentKey();
     if (dirtyKey != dispKey || reason != prevTripReason) {
       lcd.setCursor(0,0);
       if (lastVHigh)      lcd.print(F("HIGH VOLTAGE    "));
@@ -3062,9 +3202,9 @@ void renderIdleDisplay() {
       dirtyKey = dispKey;
       prevTripReason = reason;
       prevV = lcdShownVoltage;
-      prevCurr10 = currMa;
-    } else if (lcdShownVoltage != prevV || currMa != prevCurr10) {
-      if (currMa == prevCurr10) {
+      prevCurr10 = currKey;
+    } else if (lcdShownVoltage != prevV || currKey != prevCurr10) {
+      if (currKey == prevCurr10) {
         lcd.setCursor(2, 1);
         printPaddedInt(lcdShownVoltage, 3);
       } else {
@@ -3073,7 +3213,7 @@ void renderIdleDisplay() {
         lcd.print(F("TRP"));
       }
       prevV = lcdShownVoltage;
-      prevCurr10 = currMa;
+      prevCurr10 = currKey;
     }
     return;
   }
@@ -3081,7 +3221,7 @@ void renderIdleDisplay() {
   // Case 3: SYS_NORMAL - 2 Alternating Display Pages (4s delay)
   if (screenPage == 0) {
     // Page 0: Main Electrical Readings (Voltage, Current, Mode, Power, Time HH:MM)
-    int currMa = getLcdCurrentMilliAmps();
+    int currKey = getLcdCurrentKey();
     int powInt = (int)Power_W;
     int hh, mm;
     getSoftwareTime(hh, mm);
@@ -3103,12 +3243,12 @@ void renderIdleDisplay() {
       printTime24(11, 1);
       dirtyKey = dispKey;
       prevV = lcdShownVoltage;
-      prevCurr10 = currMa;
+      prevCurr10 = currKey;
       prevPow = powInt;
       prevMinKey = minKey;
     } else {
-      if (lcdShownVoltage != prevV || currMa != prevCurr10) {
-        if (currMa == prevCurr10) {
+      if (lcdShownVoltage != prevV || currKey != prevCurr10) {
+        if (currKey == prevCurr10) {
           lcd.setCursor(2, 0);
           printPaddedInt(lcdShownVoltage, 3);
         } else {
@@ -3116,7 +3256,7 @@ void renderIdleDisplay() {
           printVoltCurrRow();
         }
         prevV = lcdShownVoltage;
-        prevCurr10 = currMa;
+        prevCurr10 = currKey;
       }
       if (powInt != prevPow) {
         lcd.setCursor(2, 1);
@@ -3666,11 +3806,15 @@ void registerStage7WifiRoutes() {
     info += "\"otaStatus\":\"" + String(lastOtaStatus) + "\",";
     info += "\"voltageV\":" + String(Voltage_V, 1) + ",";
     info += "\"smoothCurrentMa\":" + String(smoothCurrent_mA, 1) + ",";
+    info += "\"currentA\":" + String(Current_A, 3) + ",";
     info += "\"rawIrmsMa\":" + String(ctLastRawIrms_mA, 2) + ",";
     info += "\"ctDcBiasMv\":" + String(ctDcBias_mV, 1) + ",";
     info += "\"ctVrmsMv\":" + String(ctLastVrms_mV, 2) + ",";
     info += "\"ctRawMin\":" + String(ctLastRawMin) + ",";
     info += "\"ctRawMax\":" + String(ctLastRawMax) + ",";
+    info += "\"ctFault\":" + String((int)ctSensorFault) + ",";
+    info += "\"ctInrush\":" + String(ctInrushActive ? "true" : "false") + ",";
+    info += "\"ctPeakInrushA\":" + String(ctPeakInrush_A, 2) + ",";
     info += "\"ical\":" + String(ICAL, 3);
     info += "}";
     wifiProvisionServer.send(200, "application/json", info);

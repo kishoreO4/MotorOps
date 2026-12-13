@@ -1,10 +1,11 @@
 {
-  "version": "1.1.8",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.8/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "fcaf8c444ea27800fdaa1393f470a22e8fded7917bcdac9adf28c3b3c60ea8ef",
-  "sizeBytes": 1254848,
-  "publishedAt": "2026-12-12T11:52:22Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "1.1.9",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "34574fa741c85019deb47b9e7081314093ca4f60ac6dd9595658ec29bab22cf9",
+    "sizeBytes":  1182976,
+    "publishedAt":  "2026-12-13T10:21:28Z",
+    "notes":  "MotorOps Stage 7 OTA release (HFT-103 RMS current sensor support)"
 }
