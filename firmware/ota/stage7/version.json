@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.9",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "398cd4490fe874fdae3c71b62a9a4234258311f3e89b422bfe8edf816df1675b",
-    "sizeBytes":  1182928,
-    "publishedAt":  "2026-12-13T11:27:32Z",
-    "notes":  "Replace LCD CT label with AMPS readout"
+  "version": "1.1.9",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "4d1921ee40dfdbba1381f495b8b0a1c598b9f289f200ff431178f0d9c69c4cff",
+  "sizeBytes": 1256448,
+  "publishedAt": "2026-12-13T11:30:54Z",
+  "notes": "Automated GitHub OTA build"
 }
