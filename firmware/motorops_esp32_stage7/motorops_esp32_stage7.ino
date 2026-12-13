@@ -3035,19 +3035,13 @@ void printModeBadge() {
 
 void printVoltCurrRow() {
   char buf[14];
-  if (ctSensorFault == CT_FAULT_NO_SUPPLY) {
-    snprintf(buf, sizeof(buf), "V:%3d CT:FLT ", lcdShownVoltage);
-  } else if (ctSensorFault == CT_FAULT_ADC_SAT) {
-    snprintf(buf, sizeof(buf), "V:%3d CT:SAT ", lcdShownVoltage);
+  double dispA = Current_A;
+  if (dispA < 0.0) dispA = 0.0;
+  if (dispA > 99.9) dispA = 99.9;
+  if (dispA >= 9.95) {
+    snprintf(buf, sizeof(buf), "V:%3d%4.1fAMPS", lcdShownVoltage, dispA);
   } else {
-    double dispA = Current_A;
-    if (dispA < 0.005) dispA = 0.0;
-    if (dispA > 99.99) dispA = 99.99;
-    if (ctSensorFault == CT_FAULT_OVER_RANGE) {
-      snprintf(buf, sizeof(buf), "V:%3d %5.2fA!", lcdShownVoltage, dispA);
-    } else {
-      snprintf(buf, sizeof(buf), "V:%3d %5.2fA ", lcdShownVoltage, dispA);
-    }
+    snprintf(buf, sizeof(buf), "V:%3d %3.1fAMPS", lcdShownVoltage, dispA);
   }
   lcd.print(buf);
 }
