@@ -110,7 +110,7 @@ export const ServiceControllerPanel: React.FC<ServiceControllerPanelProps> = ({
   const [mainSection, setMainSection] = useState<MainMenuSection>('OPERATION');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [serialInput, setSerialInput] = useState('');
-  const [showSerialMonitor, setShowSerialMonitor] = useState(false);
+  const [showSerialMonitor, setShowSerialMonitor] = useState(true);
   const [factoryConfirmStep, setFactoryConfirmStep] = useState<0 | 1 | 2>(0);
   const [factoryResetScope, setFactoryResetScope] = useState<FactoryResetScope | null>(null);
 
@@ -1673,68 +1673,172 @@ const ServiceControllerPanelBody: React.FC<ServiceControllerPanelBodyProps> = ({
         )}
       </section>
 
-      {/* Bottom Grid: 16x2 LCD Display + Flow Menu + Service Monitor */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* 16x2 LCD Display Mirror */}
-        <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5 lg:col-span-5">
-          <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Monitor className="h-4 w-4 text-[#2D6E15]" />
-              <h2 className="gsv-heading">16×2 LCD Display</h2>
+      {/* Bottom Grid: 16x2 LCD Display + Serial Monitor (left) & Flow Menu (right) */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-5">
+          {/* 16x2 LCD Display Mirror */}
+          <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5">
+            <div className="gsv-section-head -mx-4 -mt-4 flex items-center justify-between rounded-t-[7px] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Monitor className="h-4 w-4 text-[#2D6E15]" />
+                <h2 className="gsv-heading">16×2 LCD Display</h2>
+              </div>
+              <Badge tone="neutral">Page {lcdPage} / 2</Badge>
             </div>
-            <Badge tone="neutral">Page {lcdPage} / 2</Badge>
-          </div>
 
-          <div className="rounded-lg border-2 border-[#2D501E] bg-[#1D3514] p-3.5 shadow-inner">
-            <div className="rounded border border-[#4E7E37] bg-[#8FD14F]/20 px-3 py-2.5 font-mono text-base font-bold tracking-[0.14em] text-[#D7F9A9] sm:text-lg">
-              <div className="whitespace-pre">{lcd0}</div>
-              <div className="mt-1 whitespace-pre">{lcd1}</div>
+            <div className="rounded-lg border-2 border-[#2D501E] bg-[#1D3514] p-3.5 shadow-inner">
+              <div className="rounded border border-[#4E7E37] bg-[#8FD14F]/20 px-3 py-2.5 font-mono text-base font-bold tracking-[0.14em] text-[#D7F9A9] sm:text-lg">
+                <div className="whitespace-pre">{lcd0}</div>
+                <div className="mt-1 whitespace-pre">{lcd1}</div>
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[10.5px] font-mono text-[#A6C98E]">
+                <span>Relays M1:{hw?.motorRelays.motor1On ? 'ON' : 'OFF'} M2:{hw?.motorRelays.motor2On ? 'ON' : 'OFF'} M3:{hw?.motorRelays.motor3On ? 'ON' : 'OFF'}</span>
+                <span>I2C 0x27</span>
+              </div>
             </div>
-            <div className="mt-2 flex items-center justify-between text-[10.5px] font-mono text-[#A6C98E]">
-              <span>Relays M1:{hw?.motorRelays.motor1On ? 'ON' : 'OFF'} M2:{hw?.motorRelays.motor2On ? 'ON' : 'OFF'} M3:{hw?.motorRelays.motor3On ? 'ON' : 'OFF'}</span>
-              <span>I2C 0x27</span>
-            </div>
-          </div>
 
-          <div>
-            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
-              Display Unit
-            </p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'PCT', label: 'Percent (%)' },
-                  { id: 'IN', label: 'Inches (in)' },
-                  { id: 'CM', label: 'Centimeters (cm)' },
-                ] as Array<{ id: DisplayUnit; label: string }>
-              ).map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  disabled={busyKey === `unit:${u.id}`}
-                  onClick={() => void runAction(`unit:${u.id}`, { action: 'displayUnit', value: u.id })}
-                  className={`cursor-pointer rounded-md border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
-                    activeUnit === u.id
-                      ? 'border-[#3F8220] bg-[#4E9B2A] text-white'
-                      : 'border-[#DCE5DA] bg-[#FAFBF9] text-[#26343A] hover:border-[#4E9B2A]'
-                  }`}
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#55625C]">
+                Display Unit
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'PCT', label: 'Percent (%)' },
+                    { id: 'IN', label: 'Inches (in)' },
+                    { id: 'CM', label: 'Centimeters (cm)' },
+                  ] as Array<{ id: DisplayUnit; label: string }>
+                ).map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    disabled={busyKey === `unit:${u.id}`}
+                    onClick={() => void runAction(`unit:${u.id}`, { action: 'displayUnit', value: u.id })}
+                    className={`cursor-pointer rounded-md border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                      activeUnit === u.id
+                        ? 'border-[#3F8220] bg-[#4E9B2A] text-white'
+                        : 'border-[#DCE5DA] bg-[#FAFBF9] text-[#26343A] hover:border-[#4E9B2A]'
+                    }`}
+                  >
+                    {u.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busyKey === 'lcdPage'}
+              onClick={() => void runAction('lcdPage', { action: 'toggleLcdPage' })}
+            >
+              <Monitor className="h-3.5 w-3.5 text-[#4E9B2A]" />
+              Toggle LCD Page
+            </Button>
+          </section>
+
+          {/* Serial Monitor & Diagnostics (enabled directly under 16x2 LCD Display) */}
+          <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white">
+            <div
+              className={`gsv-section-head flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${
+                showSerialMonitor ? 'border-b border-[#D4E2CF]' : ''
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-[#2D6E15]" />
+                <h2 className="gsv-heading">Serial Monitor</h2>
+                {logs.length > 0 && (
+                  <Badge tone="neutral">{logs.length} logs</Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {showSerialMonitor && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyKey === 'serial:clear'}
+                    onClick={() => void runAction('serial:clear', { action: 'serialCmd', cmd: 'clear' })}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear Log
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-expanded={showSerialMonitor}
+                  onClick={() => setShowSerialMonitor((prev) => !prev)}
                 >
-                  {u.label}
-                </button>
-              ))}
+                  {showSerialMonitor ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      Hide Serial Monitor
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      Show Serial Monitor
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
-          </div>
 
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busyKey === 'lcdPage'}
-            onClick={() => void runAction('lcdPage', { action: 'toggleLcdPage' })}
-          >
-            <Monitor className="h-3.5 w-3.5 text-[#4E9B2A]" />
-            Toggle LCD Page
-          </Button>
-        </section>
+            {showSerialMonitor && (
+              <div className="space-y-3 p-4">
+                <div className="flex flex-wrap gap-1.5">
+                  {['status', 'i2c', 'ultra', 'flow', 'pins', 'eeprom', 'help'].map((cmdName) => (
+                    <button
+                      key={cmdName}
+                      type="button"
+                      disabled={busyKey === `cmd:${cmdName}`}
+                      onClick={() => void runAction(`cmd:${cmdName}`, { action: 'serialCmd', cmd: cmdName })}
+                      className="cursor-pointer rounded border border-[#C8DFBD] bg-[#EAF4E4] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#2D6E15] transition-colors hover:bg-[#DCEFD2]"
+                    >
+                      {cmdName}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="h-44 overflow-y-auto rounded-md border border-[#26343A] bg-[#162024] p-3 font-mono text-[11px] leading-relaxed text-[#CDE8B5]">
+                  {logs.length === 0 ? (
+                    <p className="text-[#7E948A]">
+                      Serial Monitor ready. Click a diagnostic button above or type a command (`help`, `status`, `i2c`, `flow`, `pins`, `eeprom`).
+                    </p>
+                  ) : (
+                    logs.map((line, i) => (
+                      <div key={`${i}-${line.slice(0, 12)}`} className="whitespace-pre-wrap break-all">
+                        {line}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = serialInput.trim();
+                    if (!trimmed) return;
+                    setSerialInput('');
+                    void runAction('cmd:custom', { action: 'serialCmd', cmd: trimmed });
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={serialInput}
+                    onChange={(e) => setSerialInput(e.target.value)}
+                    placeholder="Enter command (e.g. status, i2c, flow, ultra, pins, eeprom)..."
+                    className="h-8 min-w-0 flex-1 rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
+                  />
+                  <Button type="submit" size="sm" variant="primary" disabled={busyKey === 'cmd:custom'}>
+                    Send
+                  </Button>
+                </form>
+              </div>
+            )}
+          </section>
+        </div>
 
         {/* Flow Menu (YF-S201) */}
         <section className="rounded-lg border border-[#D4E2CF] bg-white p-4 space-y-3.5 lg:col-span-7">
@@ -1812,108 +1916,6 @@ const ServiceControllerPanelBody: React.FC<ServiceControllerPanelBodyProps> = ({
           </div>
         </section>
       </div>
-
-      {/* Service Monitor (Serial & Diagnostic Console — hidden by default) */}
-      <section className="overflow-hidden rounded-lg border border-[#D4E2CF] bg-white">
-        <div
-          className={`gsv-section-head flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${
-            showSerialMonitor ? 'border-b border-[#D4E2CF]' : ''
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <Terminal className="h-4 w-4 text-[#2D6E15]" />
-            <h2 className="gsv-heading">Service Monitor &amp; Diagnostics</h2>
-            {logs.length > 0 && (
-              <Badge tone="neutral">{logs.length} logs</Badge>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            {showSerialMonitor && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busyKey === 'serial:clear'}
-                onClick={() => void runAction('serial:clear', { action: 'serialCmd', cmd: 'clear' })}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear Log
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-expanded={showSerialMonitor}
-              onClick={() => setShowSerialMonitor((prev) => !prev)}
-            >
-              {showSerialMonitor ? (
-                <>
-                  <ChevronUp className="h-3.5 w-3.5" />
-                  Hide Serial Monitor
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="h-3.5 w-3.5" />
-                  Show Serial Monitor
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-
-        {showSerialMonitor && (
-          <div className="space-y-3 p-4">
-            <div className="flex flex-wrap gap-1.5">
-              {['status', 'i2c', 'ultra', 'flow', 'pins', 'eeprom', 'help'].map((cmdName) => (
-                <button
-                  key={cmdName}
-                  type="button"
-                  disabled={busyKey === `cmd:${cmdName}`}
-                  onClick={() => void runAction(`cmd:${cmdName}`, { action: 'serialCmd', cmd: cmdName })}
-                  className="cursor-pointer rounded border border-[#C8DFBD] bg-[#EAF4E4] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#2D6E15] transition-colors hover:bg-[#DCEFD2]"
-                >
-                  {cmdName}
-                </button>
-              ))}
-            </div>
-
-            <div className="h-44 overflow-y-auto rounded-md border border-[#26343A] bg-[#162024] p-3 font-mono text-[11px] leading-relaxed text-[#CDE8B5]">
-              {logs.length === 0 ? (
-                <p className="text-[#7E948A]">
-                  Service Monitor ready. Click a diagnostic button above or type a command (`help`, `status`, `i2c`, `flow`, `pins`, `eeprom`).
-                </p>
-              ) : (
-                logs.map((line, i) => (
-                  <div key={`${i}-${line.slice(0, 12)}`} className="whitespace-pre-wrap break-all">
-                    {line}
-                  </div>
-                ))
-              )}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = serialInput.trim();
-                if (!trimmed) return;
-                setSerialInput('');
-                void runAction('cmd:custom', { action: 'serialCmd', cmd: trimmed });
-              }}
-              className="flex gap-2"
-            >
-              <input
-                type="text"
-                value={serialInput}
-                onChange={(e) => setSerialInput(e.target.value)}
-                placeholder="Enter command (e.g. status, i2c, flow, ultra, pins, eeprom)..."
-                className="h-8 flex-1 rounded-md border border-[#DCE3DD] bg-[#FAFBF9] px-3 font-mono text-xs text-[#26343A] focus:border-[#4E9B2A] focus:outline-none"
-              />
-              <Button type="submit" size="sm" variant="primary" disabled={busyKey === 'cmd:custom'}>
-                Send
-              </Button>
-            </form>
-          </div>
-        )}
-      </section>
     </div>
   );
 };
