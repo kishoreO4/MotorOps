@@ -2737,12 +2737,15 @@ void stepNonBlockingCurrent() {
     }
   }
 
-  // ESP32-IDF factory-calibrated mV read handles 12-bit 0..4095 span, 11dB curve fitting, and chip Vref
+  // Use ESP32-IDF calibrated mV curve in 11dB mode; in 0dB mode convert raw counts directly
+  // because Arduino-ESP32's shared ADC1 calibration handle remains fixed at 11dB
   int rawAdc = analogRead(ctPin);
-  uint32_t sample_mV = analogReadMilliVolts(ctPin);
+  double sample_mV = (ctActiveAttenDb == 0)
+    ? ((double)rawAdc * (950.0 / 4095.0))
+    : (double)analogReadMilliVolts(ctPin);
 
   if (ctSampleCount == 0) {
-    ctBase_mV = (double)sample_mV;
+    ctBase_mV = sample_mV;
     ctSumD_mV = 0.0;
     ctSumD2_mV2 = 0.0;
     ctRawMin = rawAdc;
@@ -2753,7 +2756,7 @@ void stepNonBlockingCurrent() {
     if (rawAdc > ctRawMax) ctRawMax = rawAdc;
   }
 
-  double d_mV = (double)sample_mV - ctBase_mV;
+  double d_mV = sample_mV - ctBase_mV;
   ctSumD_mV   += d_mV;
   ctSumD2_mV2 += d_mV * d_mV;
   ctSampleCount++;
