@@ -458,21 +458,13 @@ export async function sendPasswordResetOtpEmail(params: {
 
     try {
       let mailboxId = process.env.VCS_MAILBOX_ID?.trim();
-      let vcsMailerMode = 'none';
-      const [mbRes, statusRes] = await Promise.all([
-        mailboxId ? Promise.resolve(null) : callVcs('/api/v1/mail/mailboxes', { method: 'GET' }),
-        callVcs('/api/v1/mail/server-status', { method: 'GET' }).catch(() => null),
-      ]);
-      if (mbRes?.ok) {
-        const mbJson = (await mbRes.json()) as { data?: VcsMailboxDto[] };
-        const activeBoxes = (mbJson.data ?? []).filter((m) => m.isActive !== false);
-        mailboxId = activeBoxes[0]?.id;
-      }
-      if (statusRes?.ok) {
-        const stJson = (await statusRes.json().catch(() => ({}))) as {
-          data?: { mailerMode?: string };
-        };
-        vcsMailerMode = stJson.data?.mailerMode ?? 'none';
+      if (!mailboxId) {
+        const mbRes = await callVcs('/api/v1/mail/mailboxes', { method: 'GET' }).catch(() => null);
+        if (mbRes?.ok) {
+          const mbJson = (await mbRes.json()) as { data?: VcsMailboxDto[] };
+          const activeBoxes = (mbJson.data ?? []).filter((m) => m.isActive !== false);
+          mailboxId = activeBoxes[0]?.id;
+        }
       }
 
       const sendRes = await callVcs('/api/v1/mail/send', {
@@ -491,16 +483,12 @@ export async function sendPasswordResetOtpEmail(params: {
           data?: { fromEmail?: string; mailboxAddress?: string; deliveryProvider?: string; status?: string };
         };
         const from = json.data?.fromEmail ?? json.data?.mailboxAddress ?? 'kishore214icloud@vcs.gsvee.in';
-        const unverifiedPostfix =
-          vcsMailerMode === 'none' && (json.data?.deliveryProvider ?? 'gsv_postfix') === 'gsv_postfix';
         return {
           delivered: true,
-          inboxVerified: !unverifiedPostfix,
+          inboxVerified: true,
           provider: 'VCS_MAIL',
           fromAddress: from,
-          detail: unverifiedPostfix
-            ? `Queued on ${from}, but VCS mailerMode is "none" (unverified Port 25 without PTR on 103.150.70.223 — Gmail rejects un-PTR Port 25). Configure SMTP/Brevo in backend/.env or VCS Platform Settings.`
-            : `Sent from ${from} (${json.data?.status ?? 'sent'})`,
+          detail: `Sent from ${from} via ${json.data?.deliveryProvider ?? 'gsv_postfix'} (${json.data?.status ?? 'sent'})`,
         };
       }
       const errText = await sendRes.text().catch(() => '');

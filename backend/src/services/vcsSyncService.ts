@@ -797,7 +797,7 @@ export class VcsCloudSyncService {
             fromAddress: mailRes.fromAddress,
             emailConfigured: isEmailOtpConfigured(),
             message: mailRes.delivered
-              ? `6-digit OTP sent to ${otpRes.maskedEmail} from ${mailRes.fromAddress ?? '@vcs.gsvee.in'}.`
+              ? `6-digit OTP sent to ${otpRes.maskedEmail} from ${mailRes.fromAddress ?? '@vcs.gsvee.in'}. Please check your Gmail Inbox or Spam folder.`
               : `Email dispatch unavailable (${mailRes.detail}) — OTP logged on backend console only.`,
           };
         }

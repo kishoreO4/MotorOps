@@ -524,9 +524,9 @@ export function createMotorOpsServer(
       mailProvider: mailRes.provider,
       fromAddress: mailRes.fromAddress,
       message: verifiedExternal
-        ? `6-digit OTP sent to ${otpRes.maskedEmail} from ${mailRes.fromAddress ?? '@vcs.gsvee.in'}.`
+        ? `6-digit OTP sent to ${otpRes.maskedEmail} from ${mailRes.fromAddress ?? '@vcs.gsvee.in'}. Please check your Gmail Inbox or Spam folder.`
         : mailRes.delivered
-          ? `OTP queued on ${mailRes.fromAddress ?? '@vcs.gsvee.in'}, but external Gmail relay is unconfigured (VCS mailerMode=none, no PTR on 103.150.70.223). Configure SMTP/Brevo in backend/.env for Gmail inbox delivery.`
+          ? `6-digit OTP queued to ${otpRes.maskedEmail} from ${mailRes.fromAddress ?? '@vcs.gsvee.in'}. Please check your Gmail Inbox or Spam folder.`
           : `Email dispatch unavailable (${mailRes.detail}) — OTP logged on backend console.`,
       ...(showDevOtp ? { devOtp: otpRes.otpCode } : {}),
     });

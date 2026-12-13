@@ -411,6 +411,12 @@ export const LoginPage: React.FC = () => {
                     <>
                       <div className="rounded-lg border border-[#C8DFBD] bg-[#F4FAF0] px-3 py-2 text-[11px] leading-snug text-[#274C1B]">
                         <p className="font-semibold">{otpRequested.message}</p>
+                        {!otpRequested.devOtp && (
+                          <p className="mt-1 text-[10.5px] text-[#3F5F35]">
+                            Check both your Gmail <strong>Inbox</strong> and <strong>Spam</strong> folder. If it
+                            arrives in Spam, tap &ldquo;Report not spam&rdquo; once so future OTPs go to Inbox.
+                          </p>
+                        )}
                         {otpRequested.devOtp && (
                           <p className="mt-1 font-mono font-bold text-[#1B3A10]">
                             Demo Mode OTP: {otpRequested.devOtp}
