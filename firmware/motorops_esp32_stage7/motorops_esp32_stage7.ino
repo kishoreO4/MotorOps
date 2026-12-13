@@ -220,6 +220,7 @@ bool   ctInrushActive = false;
 CtSensorFault ctSensorFault = CT_FAULT_NONE;
 int    ctLastRawMin = 0;
 int    ctLastRawMax = 0;
+int    ctActiveAttenDb = 11;
 
 unsigned long lastUpdate = 0;
 const unsigned long updateInterval = 0;       // Continuous 20ms sliding window (no idle wait)
@@ -2773,6 +2774,33 @@ void stepNonBlockingCurrent() {
     ctLastRawMax = ctRawMax;
     ctDcBias_mV  = dcBias_mV;
 
+    // Auto-range GPIO 39 between ADC_11db (0..3100mV) and ADC_0db (0..950mV) so weak 0V-referenced
+    // AC signals below ~142mV are not swallowed by ADC_11db's bottom deadzone
+    if (ctActiveAttenDb == 11 && ctRawMax < 350 && dcBias_mV < 260.0) {
+      analogSetPinAttenuation(ctPin, ADC_0db);
+      ctActiveAttenDb = 0;
+      ctZeroBaselineReady = false;
+      ctZeroWinCount = 0;
+      ctZeroAccum_mV = 0.0;
+      ctSampleCount = 0;
+      ctSumD_mV = 0.0;
+      ctSumD2_mV2 = 0.0;
+      ctStallRetried = false;
+      return;
+    }
+    if (ctActiveAttenDb == 0 && ctRawMax >= 3900) {
+      analogSetPinAttenuation(ctPin, ADC_11db);
+      ctActiveAttenDb = 11;
+      ctZeroBaselineReady = false;
+      ctZeroWinCount = 0;
+      ctZeroAccum_mV = 0.0;
+      ctSampleCount = 0;
+      ctSumD_mV = 0.0;
+      ctSumD2_mV2 = 0.0;
+      ctStallRetried = false;
+      return;
+    }
+
     // Fault detection: unpowered/disconnected sensor vs ADC rail clipping/over-voltage
     bool lowBiasNow = (dcBias_mV < CT_BIAS_MIN_MV);
     bool adcSatNow  = (ctRawMin <= CT_ADC_SAT_LOW) || (ctRawMax >= CT_ADC_SAT_HIGH) || (dcBias_mV > CT_BIAS_MAX_MV);
@@ -3026,27 +3054,19 @@ void printModeBadge() {
   else                                                          lcd.print(F("SYS"));
 }
 
-// Format continuous Amps field: 7 chars for <10A ("0.0AMPS"), 8 chars for >=10A ("10.0AMPS")
+// Format continuous Amps field as "A:00.0" (exact 6 chars: A:00.0..A:99.9)
 void formatAmpsField(char* out, size_t len) {
   double dispA = Current_A;
   if (dispA < 0.0) dispA = 0.0;
   if (dispA > 99.9) dispA = 99.9;
-  if (dispA >= 9.95) {
-    snprintf(out, len, "%4.1fAMPS", dispA);
-  } else {
-    snprintf(out, len, "%3.1fAMPS", dispA);
-  }
+  snprintf(out, len, "A:%04.1f", dispA);
 }
 
 void printVoltCurrRow() {
   char buf[14];
   char ampsStr[10];
   formatAmpsField(ampsStr, sizeof(ampsStr));
-  if (strlen(ampsStr) >= 8) {
-    snprintf(buf, sizeof(buf), "V:%3d%s", lcdShownVoltage, ampsStr);
-  } else {
-    snprintf(buf, sizeof(buf), "V:%3d %s", lcdShownVoltage, ampsStr);
-  }
+  snprintf(buf, sizeof(buf), "V:%3d %s ", lcdShownVoltage, ampsStr);
   lcd.print(buf);
 }
 
@@ -3102,11 +3122,15 @@ void renderIdleDisplay() {
       lastDispKey = 0xEE;
       prevV = -1;
     }
-    if (lcdShownVoltage != prevV) {
+    int currKey = getLcdCurrentKey();
+    if (lcdShownVoltage != prevV || currKey != prevCurr10) {
+      char ampsStr[10];
+      formatAmpsField(ampsStr, sizeof(ampsStr));
       char buf[17];
-      snprintf(buf, sizeof(buf), "V:%3dV  HALTED  ", lcdShownVoltage);
+      snprintf(buf, sizeof(buf), "V:%3d %s HLT", lcdShownVoltage, ampsStr);
       printLcdLine16(1, buf);
       prevV = lcdShownVoltage;
+      prevCurr10 = currKey;
     }
     return;
   }
@@ -3155,11 +3179,7 @@ void renderIdleDisplay() {
     char ampsStr[10];
     formatAmpsField(ampsStr, sizeof(ampsStr));
     char row1[17];
-    if (strlen(ampsStr) >= 8) {
-      snprintf(row1, sizeof(row1), "%s%02d:%02d:%02d", ampsStr, hh, mm, ss);
-    } else {
-      snprintf(row1, sizeof(row1), "%s %02d:%02d:%02d", ampsStr, hh, mm, ss);
-    }
+    snprintf(row1, sizeof(row1), "%s  %02d:%02d:%02d", ampsStr, hh, mm, ss);
 
     if (dirtyKey != dispKey) {
       lcdPrintAt(0, 0, F("NO INPUT VOLTAGE"));
@@ -3299,11 +3319,7 @@ void renderIdleDisplay() {
       formatAmpsField(ampsStr, sizeof(ampsStr));
       char row0Left[14];
       char modeCh = (currentSettings.operationMode == 1) ? 'S' : 'M';
-      if (strlen(ampsStr) >= 8) {
-        snprintf(row0Left, sizeof(row0Left), "%c:%c  %s", modeCh, mCh, ampsStr);
-      } else {
-        snprintf(row0Left, sizeof(row0Left), "%c:%c   %s", modeCh, mCh, ampsStr);
-      }
+      snprintf(row0Left, sizeof(row0Left), "%c:%c    %s", modeCh, mCh, ampsStr);
       lcd.print(row0Left);
       printModeBadge();
     }
@@ -3819,6 +3835,7 @@ void registerStage7WifiRoutes() {
     info += "\"ctVrmsMv\":" + String(ctLastVrms_mV, 2) + ",";
     info += "\"ctRawMin\":" + String(ctLastRawMin) + ",";
     info += "\"ctRawMax\":" + String(ctLastRawMax) + ",";
+    info += "\"ctAttenDb\":" + String(ctActiveAttenDb) + ",";
     info += "\"ctFault\":" + String((int)ctSensorFault) + ",";
     info += "\"ctInrush\":" + String(ctInrushActive ? "true" : "false") + ",";
     info += "\"ctPeakInrushA\":" + String(ctPeakInrush_A, 2) + ",";

@@ -1,10 +1,11 @@
 {
-  "version": "1.1.9",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "cd7cac87ee0a180d09ccbe86a80ac5adf736cfaf1655de462075626bac3fcee5",
-  "sizeBytes": 1256496,
-  "publishedAt": "2026-12-13T11:43:03Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "1.1.9",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "d897fe1a00ab021fde954c3b30c79113cbd1e1bc4cc0bb0836e1b1c7e17c6665",
+    "sizeBytes":  1183200,
+    "publishedAt":  "2026-12-13T11:50:21Z",
+    "notes":  "Format LCD as A:00.0 and add non-blocking 0dB/11dB CT auto-ranging"
 }
