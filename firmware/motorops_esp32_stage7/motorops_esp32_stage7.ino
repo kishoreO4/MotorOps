@@ -3033,15 +3033,26 @@ void printModeBadge() {
   else                                                          lcd.print(F("SYS"));
 }
 
-void printVoltCurrRow() {
-  char buf[14];
+// Format continuous Amps field: 7 chars for <10A ("0.0AMPS"), 8 chars for >=10A ("10.0AMPS")
+void formatAmpsField(char* out, size_t len) {
   double dispA = Current_A;
   if (dispA < 0.0) dispA = 0.0;
   if (dispA > 99.9) dispA = 99.9;
   if (dispA >= 9.95) {
-    snprintf(buf, sizeof(buf), "V:%3d%4.1fAMPS", lcdShownVoltage, dispA);
+    snprintf(out, len, "%4.1fAMPS", dispA);
   } else {
-    snprintf(buf, sizeof(buf), "V:%3d %3.1fAMPS", lcdShownVoltage, dispA);
+    snprintf(out, len, "%3.1fAMPS", dispA);
+  }
+}
+
+void printVoltCurrRow() {
+  char buf[14];
+  char ampsStr[10];
+  formatAmpsField(ampsStr, sizeof(ampsStr));
+  if (strlen(ampsStr) >= 8) {
+    snprintf(buf, sizeof(buf), "V:%3d%s", lcdShownVoltage, ampsStr);
+  } else {
+    snprintf(buf, sizeof(buf), "V:%3d %s", lcdShownVoltage, ampsStr);
   }
   lcd.print(buf);
 }
@@ -3067,6 +3078,9 @@ void renderIdleDisplay() {
 
   if (modeScreenHolding && (millis() - modeScreenHoldStart >= 10000UL)) {
     modeScreenHolding = false;
+    if (!autoAlternateScreens) {
+      screenPage = 0;
+    }
   }
   bool showHoldNormal = modeScreenHolding;
 
@@ -3144,36 +3158,28 @@ void renderIdleDisplay() {
     int hh, mm, ss;
     getSoftwareTimeWithSeconds(hh, mm, ss);
     int secKey = hh * 3600 + mm * 60 + ss;
-    int currMa = getLcdCurrentMilliAmps();
-    bool hasCurr = (currMa > 0);
-    bool wasHasCurr = (prevCurr10 > 0);
+    int currKey = getLcdCurrentKey();
+    char ampsStr[10];
+    formatAmpsField(ampsStr, sizeof(ampsStr));
+    char row1[17];
+    if (strlen(ampsStr) >= 8) {
+      snprintf(row1, sizeof(row1), "%s%02d:%02d:%02d", ampsStr, hh, mm, ss);
+    } else {
+      snprintf(row1, sizeof(row1), "%s %02d:%02d:%02d", ampsStr, hh, mm, ss);
+    }
 
-    if (dirtyKey != dispKey || hasCurr != wasHasCurr) {
+    if (dirtyKey != dispKey) {
       lcdPrintAt(0, 0, F("NO INPUT VOLTAGE"));
-      if (hasCurr) {
-        char row1[17];
-        snprintf(row1, sizeof(row1), "%5dmA %02d:%02d:%02d", currMa, hh, mm, ss);
-        printLcdLine16(1, row1);
-      } else {
-        lcdPrintAt(0, 1, F("    "));
-        printTimeFull(4, 1);
-        lcd.print(F("    "));
-      }
+      printLcdLine16(1, row1);
       dirtyKey = dispKey;
       prevSecKey = secKey;
-      prevCurr10 = currMa;
-    } else if (hasCurr && currMa != prevCurr10) {
-      char cbuf[8];
-      snprintf(cbuf, sizeof(cbuf), "%5dmA", currMa);
-      lcd.setCursor(0, 1);
-      lcd.print(cbuf);
-      prevCurr10 = currMa;
-      if (secKey != prevSecKey) {
-        printTimeFull(8, 1);
-        prevSecKey = secKey;
-      }
+      prevCurr10 = currKey;
+    } else if (currKey != prevCurr10) {
+      printLcdLine16(1, row1);
+      prevSecKey = secKey;
+      prevCurr10 = currKey;
     } else if (secKey != prevSecKey) {
-      printTimeFull(hasCurr ? 8 : 4, 1);
+      printTimeFull(8, 1);
       prevSecKey = secKey;
     }
     return;
@@ -3274,17 +3280,18 @@ void renderIdleDisplay() {
     }
 
     unsigned long tick = millis() / 1000UL;
+    bool showTimerUltraPct =
+      currentSettings.operationMode <= 1 &&
+      (currentSettings.normalSubMode == NORMAL_TIMER_FULLY || currentSettings.normalSubMode == NORMAL_SEMI_TIMER) &&
+      (currentSettings.wlcActiveSubMode == 1 || currentSettings.wlcActiveSubMode == 2);
+
     lcd.setCursor(0,0);
-    lcd.print(currentSettings.operationMode == 1 ? F("S-ON:") : F("MTR ON:"));
-    if (activeCount == 0) lcd.print('-');
-    else                  lcd.print(activeMotors[tick % activeCount]);
-    lcd.print(F("      "));
-
-    printModeBadge();
-
-    if (currentSettings.operationMode <= 1 &&
-        (currentSettings.normalSubMode == NORMAL_TIMER_FULLY || currentSettings.normalSubMode == NORMAL_SEMI_TIMER) &&
-        (currentSettings.wlcActiveSubMode == 1 || currentSettings.wlcActiveSubMode == 2)) {
+    if (showTimerUltraPct) {
+      lcd.print(currentSettings.operationMode == 1 ? F("S-ON:") : F("MTR ON:"));
+      if (activeCount == 0) lcd.print('-');
+      else                  lcd.print(activeMotors[tick % activeCount]);
+      lcd.print(F("      "));
+      printModeBadge();
       int pct = readCurrentUltraPercent();
       lcd.setCursor(9, 0);
       if (pct >= 100) {
@@ -3293,6 +3300,19 @@ void renderIdleDisplay() {
         printPaddedInt(pct, 2);
         lcd.print(F("% "));
       }
+    } else {
+      char mCh = (activeCount == 0) ? '-' : (char)('0' + activeMotors[tick % activeCount]);
+      char ampsStr[10];
+      formatAmpsField(ampsStr, sizeof(ampsStr));
+      char row0Left[14];
+      char modeCh = (currentSettings.operationMode == 1) ? 'S' : 'M';
+      if (strlen(ampsStr) >= 8) {
+        snprintf(row0Left, sizeof(row0Left), "%c:%c  %s", modeCh, mCh, ampsStr);
+      } else {
+        snprintf(row0Left, sizeof(row0Left), "%c:%c   %s", modeCh, mCh, ampsStr);
+      }
+      lcd.print(row0Left);
+      printModeBadge();
     }
 
     lcd.setCursor(0,1);
