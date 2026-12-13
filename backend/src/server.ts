@@ -2,6 +2,37 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import cors from 'cors';
+
+function loadBackendEnvFile(): void {
+  const candidates = [
+    path.resolve(process.cwd(), '.env'),
+    path.resolve(process.cwd(), 'backend', '.env'),
+  ];
+  for (const envPath of candidates) {
+    if (!fs.existsSync(envPath)) continue;
+    try {
+      const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const key = trimmed.slice(0, eqIdx).trim();
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          val = val.slice(1, -1);
+        }
+        if (key && process.env[key] === undefined) {
+          process.env[key] = val;
+        }
+      }
+      break;
+    } catch {
+      // ignore unreadable .env
+    }
+  }
+}
+loadBackendEnvFile();
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { signJwt, verifyJwt } from './services/authService.js';

@@ -639,6 +639,17 @@ export interface HardwareCommand {
   payload: Record<string, unknown>;
 }
 
+export interface PasswordResetOtpRecord {
+  userId: string;
+  username: string;
+  userTier: 'Admin' | 'User';
+  email: string;
+  otpHashes: string[];
+  expiresAtMs: number;
+  attempts: number;
+  requestedAtMs: number;
+}
+
 export interface PersistedDatabase {
   schemaVersion: number;
   authSecret: string;
@@ -655,4 +666,5 @@ export interface PersistedDatabase {
   discoveredEsps?: DiscoveredEspDevice[];
   trendHistory: TelemetryTrendPoint[];
   blockTrends: Record<string, TelemetryTrendPoint[]>;
+  passwordResetOtps?: Record<string, PasswordResetOtpRecord>;
 }

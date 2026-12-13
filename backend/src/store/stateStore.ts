@@ -39,6 +39,7 @@ import type {
   ModEspModuleSettings,
   NotificationItem,
   OperatingMode,
+  PasswordResetOtpRecord,
   PersistedDatabase,
   PinAssignment,
   PlcChannelBinding,
@@ -459,19 +460,7 @@ export class StateStore {
   public pendingCommands: HardwareCommand[] = [];
   private readonly hardwareTimeoutMs: number;
   private readonly repo: MotorOpsRepository;
-  private readonly resetOtps = new Map<
-    string,
-    {
-      userId: string;
-      username: string;
-      userTier: 'Admin' | 'User';
-      email: string;
-      otpHash: string;
-      expiresAtMs: number;
-      attempts: number;
-      requestedAtMs: number;
-    }
-  >();
+  private readonly resetOtps = new Map<string, PasswordResetOtpRecord>();
 
   private persistTimer: NodeJS.Timeout | null = null;
   private usersIndexCount = -1;
@@ -995,6 +984,29 @@ export class StateStore {
     return { user: candidates[0], email: normalizedEmail };
   }
 
+  private syncResetOtpsFromDb(): void {
+    this.resetOtps.clear();
+    const now = Date.now();
+    const saved = this.db.passwordResetOtps ?? {};
+    for (const [uid, rec] of Object.entries(saved)) {
+      if (rec && rec.expiresAtMs > now && Array.isArray(rec.otpHashes) && rec.otpHashes.length > 0) {
+        this.resetOtps.set(uid, rec);
+      }
+    }
+  }
+
+  private persistResetOtpsToDb(): void {
+    const out: Record<string, PasswordResetOtpRecord> = {};
+    const now = Date.now();
+    for (const [uid, rec] of this.resetOtps.entries()) {
+      if (rec.expiresAtMs > now && rec.otpHashes.length > 0) {
+        out[uid] = rec;
+      }
+    }
+    this.db.passwordResetOtps = out;
+    this.persist();
+  }
+
   public createPasswordResetOtp(params: {
     email: string;
     username?: string;
@@ -1004,23 +1016,31 @@ export class StateStore {
     if ('error' in found) return found;
     const { user, email } = found;
 
+    if (this.resetOtps.size === 0 && this.db.passwordResetOtps) {
+      this.syncResetOtpsFromDb();
+    }
+
     const nowMs = Date.now();
-    const prev = this.resetOtps.get(user.id);
+    const prev = this.resetOtps.get(user.id) ?? this.db.passwordResetOtps?.[user.id];
     if (prev && nowMs - prev.requestedAtMs < 20_000) {
       return { error: 'Please wait a few seconds before requesting another OTP.', status: 429 };
     }
 
     const otpCode = String(crypto.randomInt(100000, 1000000));
-    this.resetOtps.set(user.id, {
+    const prevValidHashes =
+      prev && prev.expiresAtMs > nowMs && Array.isArray(prev.otpHashes) ? prev.otpHashes.slice(-1) : [];
+    const entry: PasswordResetOtpRecord = {
       userId: user.id,
       username: user.username,
       userTier: user.userTier,
       email,
-      otpHash: hashPassword(otpCode),
+      otpHashes: [...prevValidHashes, hashPassword(otpCode)],
       expiresAtMs: nowMs + 10 * 60 * 1000,
       attempts: 0,
       requestedAtMs: nowMs,
-    });
+    };
+    this.resetOtps.set(user.id, entry);
+    this.persistResetOtpsToDb();
     return {
       user,
       email,
@@ -1047,24 +1067,36 @@ export class StateStore {
     if ('error' in found) return found;
     const { user } = found;
 
-    const entry = this.resetOtps.get(user.id);
+    if (this.resetOtps.size === 0 && this.db.passwordResetOtps) {
+      this.syncResetOtpsFromDb();
+    }
+    const entry = this.resetOtps.get(user.id) ?? this.db.passwordResetOtps?.[user.id];
     if (!entry) {
       return { error: 'No active OTP found. Request a new OTP first.', status: 400 };
     }
     if (Date.now() > entry.expiresAtMs) {
       this.resetOtps.delete(user.id);
+      this.persistResetOtpsToDb();
       return { error: 'OTP expired. Request a new OTP.', status: 401 };
     }
     if (entry.attempts >= 5) {
       this.resetOtps.delete(user.id);
+      this.persistResetOtpsToDb();
       return { error: 'Too many invalid OTP attempts. Request a new OTP.', status: 429 };
     }
-    if (!verifyPassword(cleanOtp, entry.otpHash)) {
+    const hashes = Array.isArray(entry.otpHashes) ? entry.otpHashes : [];
+    const matched = hashes.some((h) => verifyPassword(cleanOtp, h));
+    if (!matched) {
       entry.attempts += 1;
+      this.resetOtps.set(user.id, entry);
+      this.persistResetOtpsToDb();
       return { error: 'Invalid OTP code.', status: 401 };
     }
 
     this.resetOtps.delete(user.id);
+    if (this.db.passwordResetOtps) {
+      delete this.db.passwordResetOtps[user.id];
+    }
     user.passwordHash = hashPassword(params.newPassword);
     this.addActivity(user.operatorId, 'Reset password via Gmail OTP', `${user.userTier} Access`, 'system', {
       systemId: user.assignedSystemId,

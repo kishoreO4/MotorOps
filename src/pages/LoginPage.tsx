@@ -121,7 +121,6 @@ export const LoginPage: React.FC = () => {
         try {
           const res = await requestPasswordResetOtp({
             email: gmail.trim(),
-            username: name.trim() || undefined,
           });
           setOtpRequested(res);
           setOtpCode('');
@@ -153,7 +152,6 @@ export const LoginPage: React.FC = () => {
           email: gmail.trim(),
           otpCode: otpCode.trim(),
           newPassword: password,
-          username: name.trim() || undefined,
         });
         setAuthTab('login');
         setName(gmail.trim().toLowerCase());
@@ -436,7 +434,10 @@ export const LoginPage: React.FC = () => {
                             inputMode="numeric"
                             maxLength={6}
                             value={otpCode}
-                            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            onChange={(e) => {
+                              setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                              if (error) setError('');
+                            }}
                             placeholder="Enter 6-digit OTP"
                             required
                             className="h-9 w-full rounded-lg border border-[#D4E2CE] bg-white pl-8 pr-3 font-mono text-xs tracking-widest text-[#1E2B30] placeholder:text-[#86948E] focus:border-[#4E9B2A] focus:outline-none"

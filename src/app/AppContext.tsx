@@ -201,8 +201,8 @@ async function pollVcsOtpResponse(
   requestId: string
 ): Promise<Record<string, unknown> | null> {
   const key = `otp_res_${requestId}`;
-  for (let attempt = 0; attempt < 9; attempt++) {
-    await new Promise((resolve) => window.setTimeout(resolve, 900));
+  for (let attempt = 0; attempt < 16; attempt++) {
+    await new Promise((resolve) => window.setTimeout(resolve, 800));
     try {
       const res = await fetch(vcsUrl, { headers: { Accept: 'application/json' } });
       if (!res.ok) continue;
@@ -1746,6 +1746,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         return await apiRequest<PasswordOtpRequestResult>('/api/auth/forgot-password/request-otp', {
           method: 'POST',
+          timeoutMs: 15000,
           body: JSON.stringify({
             email: normalized,
             username: params.username?.trim() || undefined,
@@ -1757,6 +1758,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (err.status !== 404 || !err.message.startsWith('API 404')) {
             throw err;
           }
+        }
+        if (err instanceof Error && err.name === 'AbortError') {
+          throw new Error('OTP server took too long to respond. Please check your Gmail in a few seconds before trying again.');
         }
         const requestId = `otp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1826,6 +1830,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         await apiRequest<{ ok: boolean }>('/api/auth/forgot-password/reset', {
           method: 'POST',
+          timeoutMs: 15000,
           body: JSON.stringify({
             email: normalized,
             otpCode: params.otpCode.trim(),
@@ -1873,6 +1878,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (ack.ok !== true) {
           throw new Error(String(ack.error ?? 'OTP verification failed.'));
         }
+      }
+      try {
+        const localAccounts = await loadLocalCachedAccounts();
+        const nextHash = await hashPasswordBrowser(params.newPassword);
+        for (const acc of localAccounts) {
+          if (
+            acc.email?.toLowerCase() === normalized ||
+            acc.username.toLowerCase() === normalized
+          ) {
+            saveLocalCachedAccount({ ...acc, passwordHash: nextHash });
+          }
+        }
+      } catch {
+        // ignore local cache sync errors
       }
       pushToast({
         title: 'Password Reset Complete',

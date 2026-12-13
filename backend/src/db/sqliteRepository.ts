@@ -287,6 +287,10 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
       discoveredEsps,
       trendHistory: parseMeta<TelemetryTrendPoint[]>('trendHistory', []),
       blockTrends,
+      passwordResetOtps: parseMeta<Record<string, NonNullable<PersistedDatabase['passwordResetOtps']>[string]>>(
+        'passwordResetOtps',
+        {}
+      ),
     };
 
     return normalizeDatabase(rawPartial).db;
@@ -314,6 +318,7 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
     this.cachedMeta.set('settings', JSON.stringify(db.settings));
     this.cachedMeta.set('modConfig', JSON.stringify(db.modConfig));
     this.cachedMeta.set('trendHistory', JSON.stringify(db.trendHistory));
+    this.cachedMeta.set('passwordResetOtps', JSON.stringify(db.passwordResetOtps ?? {}));
     this.cachedAlarmsSig = JSON.stringify(db.alarms);
     this.cachedValveLogsSig = JSON.stringify(db.valveLogs);
     this.cachedReportsSig = JSON.stringify(db.reports);
@@ -347,6 +352,7 @@ export class SqliteMotorOpsRepository implements MotorOpsRepository {
       ['settings', JSON.stringify(db.settings)],
       ['modConfig', JSON.stringify(db.modConfig)],
       ['trendHistory', JSON.stringify(db.trendHistory)],
+      ['passwordResetOtps', JSON.stringify(db.passwordResetOtps ?? {})],
     ];
 
     const alarmsSig = JSON.stringify(db.alarms);

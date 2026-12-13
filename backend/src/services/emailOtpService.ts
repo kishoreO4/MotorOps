@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -27,6 +28,7 @@ interface VcsMailboxDto {
   id: string;
   address: string;
   displayName?: string;
+  mailboxKind?: string;
   isActive?: boolean;
 }
 
@@ -271,26 +273,28 @@ export async function sendPasswordResetOtpEmail(params: {
   otpCode: string;
   username: string;
 }): Promise<EmailSendResult> {
-  const subject = 'MotorOps Password Reset OTP';
+  const otpRef = crypto.randomBytes(2).toString('hex').toUpperCase();
+  const subject = `MotorOps · Password Reset OTP [${otpRef}]`;
   const bodyText = [
     `Hello ${params.username},`,
     '',
     `Your 6-digit MotorOps password reset OTP is: ${params.otpCode}`,
     '',
-    'This code expires in 10 minutes. If you did not request a password reset, please ignore this email.',
+    'This verification code expires in 10 minutes. If you did not request a password reset, please ignore this email.',
     '',
-    'MotorOps SCADA · GSV Electrical Enterprises',
+    'MotorOps · GSVA (GSV Electrical Enterprises) · Admin Varma',
   ].join('\n');
 
   const htmlBody = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:20px;border:1px solid #d4e2ce;border-radius:10px;background:#fcfdfb;color:#1e2b30;">
-      <h2 style="margin:0 0 8px;color:#2d6e15;font-size:18px;">MotorOps Password Reset</h2>
+      <h2 style="margin:0 0 8px;color:#2d6e15;font-size:18px;">MotorOps GSVA · Password Reset</h2>
       <p style="margin:0 0 14px;font-size:13px;">Hello <strong>${params.username}</strong>,</p>
       <p style="margin:0 0 12px;font-size:13px;">Use the 6-digit verification code below to reset your MotorOps password:</p>
       <div style="margin:14px 0;padding:12px 16px;background:#ebf5e6;border:1px solid #c8dfbd;border-radius:8px;text-align:center;font-family:monospace;font-size:26px;font-weight:bold;letter-spacing:6px;color:#1b3a10;">
         ${params.otpCode}
       </div>
-      <p style="margin:0;font-size:12px;color:#55625c;">Valid for 10 minutes. If you did not request this, you can safely ignore this message.</p>
+      <p style="margin:0 0 10px;font-size:12px;color:#55625c;">Valid for 10 minutes. If you did not request this, you can safely ignore this message.</p>
+      <p style="margin:0;font-size:11px;color:#74817b;">MotorOps · GSVA (GSV Electrical Enterprises) · Admin Varma</p>
     </div>
   `.trim();
 
@@ -398,6 +402,7 @@ export async function sendPasswordResetOtpEmail(params: {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          'X-VCS-Mail-Key': projectMailKey,
           'X-Mailbox-Api-Key': projectMailKey,
           'X-Api-Key': projectMailKey,
         },
@@ -413,7 +418,7 @@ export async function sendPasswordResetOtpEmail(params: {
         const json = (await res.json().catch(() => ({}))) as {
           data?: { fromEmail?: string; mailboxAddress?: string; deliveryProvider?: string };
         };
-        const from = json.data?.fromEmail ?? json.data?.mailboxAddress ?? 'noreply@vcs.gsvee.in';
+        const from = json.data?.fromEmail ?? json.data?.mailboxAddress ?? 'motorops@vcs.gsvee.in';
         return {
           delivered: true,
           inboxVerified: true,
@@ -463,7 +468,13 @@ export async function sendPasswordResetOtpEmail(params: {
         if (mbRes?.ok) {
           const mbJson = (await mbRes.json()) as { data?: VcsMailboxDto[] };
           const activeBoxes = (mbJson.data ?? []).filter((m) => m.isActive !== false);
-          mailboxId = activeBoxes[0]?.id;
+          const preferred =
+            activeBoxes.find((m) => m.address.toLowerCase() === 'motorops@vcs.gsvee.in') ??
+            activeBoxes.find(
+              (m) => m.mailboxKind === 'project' || m.address.toLowerCase().includes('motorops')
+            ) ??
+            activeBoxes[0];
+          mailboxId = preferred?.id;
         }
       }
 
@@ -482,7 +493,7 @@ export async function sendPasswordResetOtpEmail(params: {
         const json = (await sendRes.json().catch(() => ({}))) as {
           data?: { fromEmail?: string; mailboxAddress?: string; deliveryProvider?: string; status?: string };
         };
-        const from = json.data?.fromEmail ?? json.data?.mailboxAddress ?? 'kishore214icloud@vcs.gsvee.in';
+        const from = json.data?.fromEmail ?? json.data?.mailboxAddress ?? 'motorops@vcs.gsvee.in';
         return {
           delivered: true,
           inboxVerified: true,

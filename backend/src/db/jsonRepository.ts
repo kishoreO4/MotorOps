@@ -101,6 +101,7 @@ export function createDefaultDatabase(): PersistedDatabase {
     discoveredEsps: [],
     trendHistory: [],
     blockTrends: {},
+    passwordResetOtps: {},
   };
 }
 
@@ -159,6 +160,10 @@ export function normalizeDatabase(raw: Partial<PersistedDatabase>): { db: Persis
     discoveredEsps: Array.isArray(raw.discoveredEsps) ? raw.discoveredEsps : [],
     trendHistory: Array.isArray(raw.trendHistory) ? raw.trendHistory : [],
     blockTrends: raw.blockTrends && typeof raw.blockTrends === 'object' ? raw.blockTrends : {},
+    passwordResetOtps:
+      raw.passwordResetOtps && typeof raw.passwordResetOtps === 'object'
+        ? raw.passwordResetOtps
+        : {},
   };
   return { db, migrated };
 }
