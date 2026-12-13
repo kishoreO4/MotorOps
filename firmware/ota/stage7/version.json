@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.9",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "0287e2e4dab0d2be004bc0c3d7f31dd85b47e16a04ab82a223d7b2ca6db42d61",
-    "sizeBytes":  1183008,
-    "publishedAt":  "2026-12-13T11:33:56Z",
-    "notes":  "Keep AMPS constantly visible across idle LCD screens"
+  "version": "1.1.9",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "af1b29437869fb1710d6a353f63c78d1568a60ce893597dbef86362e6ceeb928",
+  "sizeBytes": 1256544,
+  "publishedAt": "2026-12-13T11:36:28Z",
+  "notes": "Automated GitHub OTA build"
 }
