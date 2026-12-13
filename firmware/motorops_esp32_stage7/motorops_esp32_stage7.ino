@@ -174,11 +174,11 @@ double ICAL = HFT103_NOMINAL_A_PER_V;  // Effective calibration scale: I_rms(mA)
 
 // HFT-103 module hardware limits & ADC safety bounds (ESP32 ADC1 11dB, 0..4095)
 const double CT_SENSOR_MAX_SAFE_A    = 10.0;   // HFT-103 rated 5A (up to ~10A linear); >10A flagged out-of-range
-const double CT_BIAS_MIN_MV          = 150.0;  // <150mV indicates missing VCC supply, disconnected OUT, or GND short
+const double CT_BIAS_MIN_MV          = 150.0;  // <150mV indicates missing VCC/mid-rail bias or 0V-referenced circuit
 const double CT_BIAS_MAX_MV          = 3050.0; // >3050mV indicates ADC upper-rail / over-voltage fault
 const int    CT_ADC_SAT_LOW          = 10;     // Raw ADC <= 10 indicates negative-rail clipping / GND short
 const int    CT_ADC_SAT_HIGH         = 4085;   // Raw ADC >= 4085 indicates positive-rail saturation / >3.1V input
-const double CT_MIN_SIGNAL_VRMS_MV   = 3.0;    // Minimum AC Vrms (after zero-noise subtraction) to register current
+const double CT_MIN_SIGNAL_VRMS_MV   = 0.5;    // Minimum AC Vrms (after zero-noise subtraction) to register current
 
 enum CtSensorFault : uint8_t {
   CT_FAULT_NONE       = 0,
@@ -204,7 +204,7 @@ const double EMA_ALPHA = 0.25;
 const unsigned long CT_WINDOW_US = 40000UL;          // Exact 2 x 50Hz AC mains cycles (40ms)
 const unsigned long CT_SAMPLE_INTERVAL_US = 250UL;   // 4 kHz sampling (~80 samples per 50Hz cycle)
 const unsigned int  CT_MIN_SAMPLES = 40;
-const double NOISE_FLOOR_A = 0.04;                   // 40 mA zero-current deadband (displays clean 0.00 A at no load)
+const double NOISE_FLOOR_A = 0.005;                  // 5 mA zero-current deadband (allows low-current bench loads)
 const double NOISE_FLOOR_mA = NOISE_FLOOR_A * 1000.0;
 const unsigned long MOTOR_INRUSH_BLANK_MS = 2500UL;     // Blank AC motor startup surge for 2.5s after motor start
 const unsigned long CT_OVERCURRENT_DEBOUNCE_MS = 800UL; // Sustained overcurrent required to trip steady-state
@@ -2792,14 +2792,14 @@ void stepNonBlockingCurrent() {
     bool noSupplyFault = (ctLowBiasStreak >= 2);
     bool adcSatFault   = (ctSatStreak >= 2);
 
-    // Capture zero-current idle noise baseline automatically when sensor is powered and all motors are OFF
-    if (!lowBiasNow && !adcSatNow && !motor1On && !motor2On && !motor3On && vrms_mV < 25.0) {
+    // Capture tiny idle ADC noise baseline only when genuine 0A noise is present (<1.5 mV RMS)
+    if (!lowBiasNow && !adcSatNow && !motor1On && !motor2On && !motor3On && vrms_mV < 1.5) {
       if (!ctZeroBaselineReady) {
         ctZeroAccum_mV += vrms_mV;
         ctZeroWinCount++;
         if (ctZeroWinCount >= 3) {
           ctZeroNoiseVrms_mV = ctZeroAccum_mV / (double)ctZeroWinCount;
-          if (ctZeroNoiseVrms_mV > 15.0) ctZeroNoiseVrms_mV = 15.0;
+          if (ctZeroNoiseVrms_mV > 1.5) ctZeroNoiseVrms_mV = 1.5;
           ctZeroBaselineReady = true;
         }
       }
@@ -2810,52 +2810,45 @@ void stepNonBlockingCurrent() {
     double cleanVrms_mV = (variance_mV2 > noiseVar_mV2) ? sqrt(variance_mV2 - noiseVar_mV2) : 0.0;
     ctLastVrms_mV = cleanVrms_mV;
 
-    if (noSupplyFault) {
-      ctLastRawIrms_mA   = 0.0;
-      ctInstantCurrent_A = 0.0;
-      smoothCurrent_mA   = 0.0;
-      Current_A          = 0.0;
-      ctEmaInited        = false;
-      ctSensorFault      = CT_FAULT_NO_SUPPLY;
+    // Always evaluate RMS current regardless of DC midpoint so both VCC/2-biased and 0V-referenced CTs read live
+    double raw_uncal_mA = (cleanVrms_mV >= CT_MIN_SIGNAL_VRMS_MV) ? (ICAL * cleanVrms_mV) : 0.0;
+    ctLastRawIrms_mA = raw_uncal_mA;
+
+    double Irms_mA = (raw_uncal_mA >= NOISE_FLOOR_mA) ? raw_uncal_mA : 0.0;
+    ctInstantCurrent_A = Irms_mA / 1000.0;
+
+    if (ctInrushActive) {
+      if (ctInstantCurrent_A > ctPeakInrush_A) ctPeakInrush_A = ctInstantCurrent_A;
+      // Dampen startup transient contribution so steady-state EMA does not stay inflated
+      if (!ctEmaInited) {
+        smoothCurrent_mA = Irms_mA;
+        ctEmaInited = true;
+      } else {
+        smoothCurrent_mA = (0.15 * Irms_mA) + (0.85 * smoothCurrent_mA);
+      }
     } else {
-      // Linear RMS scaling for HFT-103 active module: I_rms(mA) = ICAL * V_rms(mV)
-      double raw_uncal_mA = (cleanVrms_mV >= CT_MIN_SIGNAL_VRMS_MV) ? (ICAL * cleanVrms_mV) : 0.0;
-      ctLastRawIrms_mA = raw_uncal_mA;
-
-      double Irms_mA = (raw_uncal_mA >= NOISE_FLOOR_mA) ? raw_uncal_mA : 0.0;
-      ctInstantCurrent_A = Irms_mA / 1000.0;
-
-      if (ctInrushActive) {
-        if (ctInstantCurrent_A > ctPeakInrush_A) ctPeakInrush_A = ctInstantCurrent_A;
-        // Dampen startup transient contribution so steady-state EMA does not stay inflated
-        if (!ctEmaInited) {
-          smoothCurrent_mA = Irms_mA;
-          ctEmaInited = true;
-        } else {
-          smoothCurrent_mA = (0.15 * Irms_mA) + (0.85 * smoothCurrent_mA);
-        }
+      if (!ctEmaInited || ctInrushJustEnded) {
+        smoothCurrent_mA = Irms_mA;
+        ctEmaInited = true;
+        ctInrushJustEnded = false;
       } else {
-        if (!ctEmaInited || ctInrushJustEnded) {
-          smoothCurrent_mA = Irms_mA;
-          ctEmaInited = true;
-          ctInrushJustEnded = false;
-        } else {
-          smoothCurrent_mA = (EMA_ALPHA * Irms_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
-        }
-        if (Irms_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
-          smoothCurrent_mA = 0.0;
-        }
+        smoothCurrent_mA = (EMA_ALPHA * Irms_mA) + ((1.0 - EMA_ALPHA) * smoothCurrent_mA);
       }
-
-      Current_A = smoothCurrent_mA / 1000.0;
-
-      if (adcSatFault) {
-        ctSensorFault = CT_FAULT_ADC_SAT;
-      } else if (ctInstantCurrent_A > CT_SENSOR_MAX_SAFE_A || Current_A > CT_SENSOR_MAX_SAFE_A) {
-        ctSensorFault = CT_FAULT_OVER_RANGE;
-      } else {
-        ctSensorFault = CT_FAULT_NONE;
+      if (Irms_mA == 0.0 && smoothCurrent_mA < NOISE_FLOOR_mA) {
+        smoothCurrent_mA = 0.0;
       }
+    }
+
+    Current_A = smoothCurrent_mA / 1000.0;
+
+    if (adcSatFault) {
+      ctSensorFault = CT_FAULT_ADC_SAT;
+    } else if (noSupplyFault && cleanVrms_mV < CT_MIN_SIGNAL_VRMS_MV) {
+      ctSensorFault = CT_FAULT_NO_SUPPLY;
+    } else if (ctInstantCurrent_A > CT_SENSOR_MAX_SAFE_A || Current_A > CT_SENSOR_MAX_SAFE_A) {
+      ctSensorFault = CT_FAULT_OVER_RANGE;
+    } else {
+      ctSensorFault = CT_FAULT_NONE;
     }
 
     Power_W           = Voltage_V * Current_A;

@@ -1,10 +1,11 @@
 {
-  "version": "1.1.9",
-  "boardType": "ESP32",
-  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
-  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-  "sha256": "af1b29437869fb1710d6a353f63c78d1568a60ce893597dbef86362e6ceeb928",
-  "sizeBytes": 1256544,
-  "publishedAt": "2026-12-13T11:36:28Z",
-  "notes": "Automated GitHub OTA build"
+    "version":  "1.1.9",
+    "boardType":  "ESP32",
+    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
+    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
+    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+    "sha256":  "a077d40ba91f5f92d99056d7401fbecb7364c8c1bfc6abcad7bea78b5a1e159b",
+    "sizeBytes":  1182960,
+    "publishedAt":  "2026-12-13T11:40:07Z",
+    "notes":  "Remove 150mV CT bias lockout and lower noise floor for live current detection"
 }
