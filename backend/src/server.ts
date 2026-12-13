@@ -515,16 +515,19 @@ export function createMotorOpsServer(
     const remoteIp = req.socket.remoteAddress ?? '';
     const isLoopback =
       remoteIp === '127.0.0.1' || remoteIp === '::1' || remoteIp === '::ffff:127.0.0.1';
-    const showDevOtp = isLoopback && (!mailRes.delivered || !isEmailOtpConfigured());
+    const verifiedExternal = mailRes.delivered && mailRes.inboxVerified !== false;
+    const showDevOtp = isLoopback && (!verifiedExternal || !isEmailOtpConfigured());
     res.json({
       ok: true,
       maskedEmail: otpRes.maskedEmail,
       deliveryMode: mailRes.delivered ? 'EMAIL_SENT' : 'SERVER_LOG_ONLY',
       mailProvider: mailRes.provider,
       fromAddress: mailRes.fromAddress,
-      message: mailRes.delivered
+      message: verifiedExternal
         ? `6-digit OTP sent to ${otpRes.maskedEmail} from ${mailRes.fromAddress ?? '@vcs.gsvee.in'}.`
-        : `Email dispatch unavailable (${mailRes.detail}) — OTP logged on backend console.`,
+        : mailRes.delivered
+          ? `OTP queued on ${mailRes.fromAddress ?? '@vcs.gsvee.in'}, but external Gmail relay is unconfigured (VCS mailerMode=none, no PTR on 103.150.70.223). Configure SMTP/Brevo in backend/.env for Gmail inbox delivery.`
+          : `Email dispatch unavailable (${mailRes.detail}) — OTP logged on backend console.`,
       ...(showDevOtp ? { devOtp: otpRes.otpCode } : {}),
     });
   });

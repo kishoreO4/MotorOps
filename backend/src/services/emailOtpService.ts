@@ -1,11 +1,15 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 
-export type EmailDeliveryProvider = 'VCS_MAIL' | 'WEBHOOK' | 'NONE';
+export type EmailDeliveryProvider = 'SMTP' | 'BREVO' | 'VCS_MAIL' | 'WEBHOOK' | 'NONE';
 
 export interface EmailSendResult {
   delivered: boolean;
+  /** True only when sent via an authenticated external relay (SMTP/Brevo/VCS relay), not unverified direct Port 25. */
+  inboxVerified?: boolean;
   provider: EmailDeliveryProvider;
   fromAddress?: string;
   detail: string;
@@ -123,13 +127,139 @@ export function isEmailOtpConfigured(): boolean {
   if (process.env.MOTOROPS_DISABLE_EXTERNAL_MAIL === '1') {
     return false;
   }
+  const hasSmtp = Boolean(
+    process.env.SMTP_HOST?.trim() &&
+      process.env.SMTP_USER?.trim() &&
+      process.env.SMTP_PASS?.trim()
+  );
+  const hasBrevo = Boolean(process.env.BREVO_API_KEY?.trim());
   const hasProjectApiKey = Boolean(process.env.VCS_MAIL_API_KEY?.trim());
   const cfg = readVcsCliConfig();
   const hasVcsAuth = Boolean(
     process.env.VCS_ACCESS_TOKEN?.trim() || cfg.accessToken || cfg.refreshToken
   );
   const hasWebhook = Boolean(process.env.EMAIL_WEBHOOK_URL?.trim());
-  return hasProjectApiKey || hasVcsAuth || hasWebhook;
+  return hasSmtp || hasBrevo || hasProjectApiKey || hasVcsAuth || hasWebhook;
+}
+
+/**
+ * Minimal RFC 5321 SMTP client supporting SMTPS (465) and STARTTLS (587) using Node built-ins.
+ */
+async function sendSmtpDirect(params: {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  from: string;
+  to: string;
+  subject: string;
+  bodyText: string;
+}): Promise<void> {
+  const { host, port, user, pass, from, to, subject, bodyText } = params;
+
+  const readReply = (sock: net.Socket | tls.TLSSocket): Promise<{ code: number; text: string }> =>
+    new Promise((resolve, reject) => {
+      let buf = '';
+      const cleanup = () => {
+        sock.off('data', onData);
+        sock.off('error', onErr);
+      };
+      const onErr = (err: Error) => {
+        cleanup();
+        reject(err);
+      };
+      const onData = (chunk: Buffer) => {
+        buf += chunk.toString('utf8');
+        const lines = buf.split(/\r?\n/);
+        // Last complete line has space after 3-digit code (e.g. "250 OK")
+        for (let i = 0; i < lines.length - 1; i++) {
+          const line = lines[i];
+          if (/^\d{3} /.test(line)) {
+            cleanup();
+            resolve({ code: Number(line.slice(0, 3)), text: buf.trim() });
+            return;
+          }
+        }
+      };
+      sock.on('data', onData);
+      sock.on('error', onErr);
+    });
+
+  const cmd = async (
+    sock: net.Socket | tls.TLSSocket,
+    line: string,
+    expectedCodes: number[]
+  ): Promise<string> => {
+    const p = readReply(sock);
+    sock.write(`${line}\r\n`);
+    const rep = await p;
+    if (!expectedCodes.includes(rep.code)) {
+      throw new Error(`SMTP ${line.split(' ')[0]} failed (${rep.code}): ${rep.text}`);
+    }
+    return rep.text;
+  };
+
+  let activeSock: net.Socket | tls.TLSSocket;
+  if (port === 465) {
+    activeSock = await new Promise<tls.TLSSocket>((resolve, reject) => {
+      const s = tls.connect({ host, port, servername: host }, () => resolve(s));
+      s.setTimeout(10000, () => s.destroy(new Error('SMTP SSL connect timeout')));
+      s.once('error', reject);
+    });
+  } else {
+    activeSock = await new Promise<net.Socket>((resolve, reject) => {
+      const s = net.connect({ host, port }, () => resolve(s));
+      s.setTimeout(10000, () => s.destroy(new Error('SMTP connect timeout')));
+      s.once('error', reject);
+    });
+  }
+
+  try {
+    const greet = await readReply(activeSock);
+    if (greet.code !== 220) throw new Error(`SMTP greeting ${greet.code}: ${greet.text}`);
+    await cmd(activeSock, 'EHLO motorops.local', [250]);
+
+    if (port !== 465) {
+      await cmd(activeSock, 'STARTTLS', [220]);
+      activeSock = await new Promise<tls.TLSSocket>((resolve, reject) => {
+        const ts = tls.connect(
+          { socket: activeSock as net.Socket, servername: host },
+          () => resolve(ts)
+        );
+        ts.setTimeout(10000, () => ts.destroy(new Error('SMTP STARTTLS timeout')));
+        ts.once('error', reject);
+      });
+      await cmd(activeSock, 'EHLO motorops.local', [250]);
+    }
+
+    await cmd(activeSock, 'AUTH LOGIN', [334]);
+    await cmd(activeSock, Buffer.from(user, 'utf8').toString('base64'), [334]);
+    await cmd(activeSock, Buffer.from(pass, 'utf8').toString('base64'), [235]);
+    await cmd(activeSock, `MAIL FROM:<${from}>`, [250]);
+    await cmd(activeSock, `RCPT TO:<${to}>`, [250, 251]);
+    await cmd(activeSock, 'DATA', [354]);
+
+    const msgPayload = [
+      `From: MotorOps SCADA <${from}>`,
+      `To: <${to}>`,
+      `Subject: ${subject}`,
+      `Date: ${new Date().toUTCString()}`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      bodyText.replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..'),
+      '.',
+    ].join('\r\n');
+    const dataPromise = readReply(activeSock);
+    activeSock.write(`${msgPayload}\r\n`);
+    const dataRep = await dataPromise;
+    if (dataRep.code !== 250) {
+      throw new Error(`SMTP DATA rejected (${dataRep.code}): ${dataRep.text}`);
+    }
+    await cmd(activeSock, 'QUIT', [221, 250]).catch(() => '');
+  } finally {
+    activeSock.destroy();
+  }
 }
 
 /**
@@ -170,14 +300,96 @@ export async function sendPasswordResetOtpEmail(params: {
     );
     return {
       delivered: false,
+      inboxVerified: false,
       provider: 'NONE',
       detail: 'External mail dispatch disabled in test mode.',
     };
   }
 
+  // Option 1: Direct authenticated SMTP relay (e.g., smtp.gmail.com:465/587 App Password or smtp-relay.brevo.com:587)
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  if (smtpHost && smtpUser && smtpPass) {
+    const smtpPort = Number(process.env.SMTP_PORT || 465);
+    const smtpFrom = process.env.SMTP_FROM?.trim() || smtpUser;
+    try {
+      await sendSmtpDirect({
+        host: smtpHost,
+        port: Number.isFinite(smtpPort) ? smtpPort : 465,
+        user: smtpUser,
+        pass: smtpPass,
+        from: smtpFrom,
+        to: params.toEmail,
+        subject,
+        bodyText,
+      });
+      return {
+        delivered: true,
+        inboxVerified: true,
+        provider: 'SMTP',
+        fromAddress: smtpFrom,
+        detail: `Sent via SMTP (${smtpHost}) from ${smtpFrom}`,
+      };
+    } catch (err) {
+      return {
+        delivered: false,
+        inboxVerified: false,
+        provider: 'SMTP',
+        detail: err instanceof Error ? err.message : 'SMTP delivery failed',
+      };
+    }
+  }
+
+  // Option 2: Brevo Transactional Email API (free 300/day, SPF already includes sendinblue.com on vcs.gsvee.in)
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  if (brevoKey) {
+    const senderEmail = process.env.BREVO_FROM_EMAIL?.trim() || 'noreply@vcs.gsvee.in';
+    try {
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: 'MotorOps SCADA', email: senderEmail },
+          to: [{ email: params.toEmail, name: params.username }],
+          subject,
+          textContent: bodyText,
+          htmlContent: htmlBody,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        return {
+          delivered: true,
+          inboxVerified: true,
+          provider: 'BREVO',
+          fromAddress: senderEmail,
+          detail: `Sent via Brevo relay from ${senderEmail}`,
+        };
+      }
+      return {
+        delivered: false,
+        inboxVerified: false,
+        provider: 'BREVO',
+        detail: `Brevo HTTP ${res.status}`,
+      };
+    } catch (err) {
+      return {
+        delivered: false,
+        inboxVerified: false,
+        provider: 'BREVO',
+        detail: err instanceof Error ? err.message : 'Brevo request failed',
+      };
+    }
+  }
+
   const baseUrl = resolveVcsBaseUrl();
 
-  // Option 1: Dedicated VCS Project Mailbox API Key (`POST /api/v1/mail/project-send`)
+  // Option 3: Dedicated VCS Project Mailbox API Key (`POST /api/v1/mail/project-send`)
   const projectMailKey = process.env.VCS_MAIL_API_KEY?.trim();
   if (projectMailKey) {
     try {
@@ -204,6 +416,7 @@ export async function sendPasswordResetOtpEmail(params: {
         const from = json.data?.fromEmail ?? json.data?.mailboxAddress ?? 'noreply@vcs.gsvee.in';
         return {
           delivered: true,
+          inboxVerified: true,
           provider: 'VCS_MAIL',
           fromAddress: from,
           detail: `Sent from ${from} via VCS Mail`,
@@ -214,7 +427,7 @@ export async function sendPasswordResetOtpEmail(params: {
     }
   }
 
-  // Option 2: Authenticated VCS Mail (`@vcs.gsvee.in`) via `~/.gsv/config.json` or `VCS_ACCESS_TOKEN`
+  // Option 4: Authenticated VCS Mail (`@vcs.gsvee.in`) via `~/.gsv/config.json` or `VCS_ACCESS_TOKEN`
   const cfg = readVcsCliConfig();
   let token = process.env.VCS_ACCESS_TOKEN?.trim() || cfg.accessToken;
   if (!token && (process.env.VCS_REFRESH_TOKEN?.trim() || cfg.refreshToken)) {
@@ -245,13 +458,21 @@ export async function sendPasswordResetOtpEmail(params: {
 
     try {
       let mailboxId = process.env.VCS_MAILBOX_ID?.trim();
-      if (!mailboxId) {
-        const mbRes = await callVcs('/api/v1/mail/mailboxes', { method: 'GET' });
-        if (mbRes.ok) {
-          const mbJson = (await mbRes.json()) as { data?: VcsMailboxDto[] };
-          const activeBoxes = (mbJson.data ?? []).filter((m) => m.isActive !== false);
-          mailboxId = activeBoxes[0]?.id;
-        }
+      let vcsMailerMode = 'none';
+      const [mbRes, statusRes] = await Promise.all([
+        mailboxId ? Promise.resolve(null) : callVcs('/api/v1/mail/mailboxes', { method: 'GET' }),
+        callVcs('/api/v1/mail/server-status', { method: 'GET' }).catch(() => null),
+      ]);
+      if (mbRes?.ok) {
+        const mbJson = (await mbRes.json()) as { data?: VcsMailboxDto[] };
+        const activeBoxes = (mbJson.data ?? []).filter((m) => m.isActive !== false);
+        mailboxId = activeBoxes[0]?.id;
+      }
+      if (statusRes?.ok) {
+        const stJson = (await statusRes.json().catch(() => ({}))) as {
+          data?: { mailerMode?: string };
+        };
+        vcsMailerMode = stJson.data?.mailerMode ?? 'none';
       }
 
       const sendRes = await callVcs('/api/v1/mail/send', {
@@ -267,25 +488,32 @@ export async function sendPasswordResetOtpEmail(params: {
 
       if (sendRes.ok) {
         const json = (await sendRes.json().catch(() => ({}))) as {
-          data?: { fromEmail?: string; mailboxAddress?: string; status?: string };
+          data?: { fromEmail?: string; mailboxAddress?: string; deliveryProvider?: string; status?: string };
         };
         const from = json.data?.fromEmail ?? json.data?.mailboxAddress ?? 'kishore214icloud@vcs.gsvee.in';
+        const unverifiedPostfix =
+          vcsMailerMode === 'none' && (json.data?.deliveryProvider ?? 'gsv_postfix') === 'gsv_postfix';
         return {
           delivered: true,
+          inboxVerified: !unverifiedPostfix,
           provider: 'VCS_MAIL',
           fromAddress: from,
-          detail: `Sent from ${from} (${json.data?.status ?? 'sent'})`,
+          detail: unverifiedPostfix
+            ? `Queued on ${from}, but VCS mailerMode is "none" (unverified Port 25 without PTR on 103.150.70.223 — Gmail rejects un-PTR Port 25). Configure SMTP/Brevo in backend/.env or VCS Platform Settings.`
+            : `Sent from ${from} (${json.data?.status ?? 'sent'})`,
         };
       }
       const errText = await sendRes.text().catch(() => '');
       return {
         delivered: false,
+        inboxVerified: false,
         provider: 'VCS_MAIL',
         detail: `VCS Mail HTTP ${sendRes.status}${errText ? `: ${errText.slice(0, 120)}` : ''}`,
       };
     } catch (err) {
       return {
         delivered: false,
+        inboxVerified: false,
         provider: 'VCS_MAIL',
         detail: err instanceof Error ? err.message : 'VCS Mail request failed',
       };
