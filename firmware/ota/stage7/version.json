@@ -1,11 +1,10 @@
 {
-    "version":  "1.1.9",
-    "boardType":  "ESP32",
-    "binUrl":  "https://vcs.gsvee.in/sites/motorops/firmware/motorops_esp32_stage7.bin",
-    "githubReleaseUrl":  "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
-    "githubRawUrl":  "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
-    "sha256":  "83d5a943be079f57c4bfa617c638b0210b5c37ab1c7e5645a2ef9542dff18b5f",
-    "sizeBytes":  1183248,
-    "publishedAt":  "2026-12-13T11:52:44Z",
-    "notes":  "Fix 0dB mV scaling mismatch on shared ADC1 calibration handle"
+  "version": "1.1.9",
+  "boardType": "ESP32",
+  "binUrl": "https://github.com/kishoreO4/MotorOps/releases/download/v1.1.9/motorops_esp32_stage7.bin",
+  "rawFallbackUrl": "https://raw.githubusercontent.com/kishoreO4/MotorOps/main/firmware/ota/stage7/motorops_esp32_stage7.bin",
+  "sha256": "a508a4324c60013dafdd6518b0e48e00bb440c7fd6eab775436ab31ede816882",
+  "sizeBytes": 1256800,
+  "publishedAt": "2026-12-13T11:55:15Z",
+  "notes": "Automated GitHub OTA build"
 }
