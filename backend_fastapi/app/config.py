@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List
@@ -39,7 +40,7 @@ class Settings:
             if o.strip()
         ]
     )
-    jwt_secret: str = os.getenv("JWT_SECRET", "").strip() or "motorops-dev-local-jwt-secret-change-me"
+    jwt_secret: str = os.getenv("JWT_SECRET", "").strip() or secrets.token_urlsafe(48)
     hardware_device_key: str = os.getenv("HARDWARE_DEVICE_KEY", "").strip()
 
     # Centralized Database & Cloud Provider Selection

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import json
 import secrets
 from contextlib import asynccontextmanager
@@ -249,7 +250,7 @@ def create_app(
                     "id": "USR-2",
                     "username": "12345678",
                     "operator_id": "Complex Manager",
-                    "password_hash": hash_password("87654321"),
+                    "password_hash": hash_password(os.getenv("SEED_ADMIN_PASSWORD") or secrets.token_urlsafe(32)),
                     "role": "SCADA Administrator",
                     "user_tier": "Admin",
                     "facility_access": "MotorOps Workspace",
@@ -262,7 +263,7 @@ def create_app(
                     "id": "USR-1",
                     "username": "12345678",
                     "operator_id": "Resident User",
-                    "password_hash": hash_password("87654321"),
+                    "password_hash": hash_password(os.getenv("SEED_USER_PASSWORD") or secrets.token_urlsafe(32)),
                     "role": "Plant Operator",
                     "user_tier": "User",
                     "facility_access": "MotorOps Workspace",
@@ -384,6 +385,8 @@ def create_app(
 
     @app.post("/api/auth/register", status_code=201)
     def register(req: RegisterRequest) -> Dict[str, Any]:
+        if req.user_tier == "Admin":
+            raise HTTPException(status_code=403, detail="Admin registration is disabled.")
         if db.get_user_by_username(req.username, req.user_tier):
             raise HTTPException(status_code=409, detail="Username already exists.")
         user = {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -92,6 +93,10 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
   let systemId = '';
 
   before(async () => {
+    process.env.SEED_ADMIN_PASSWORD = randomUUID();
+    process.env.SEED_USER_PASSWORD = randomUUID();
+    process.env.ADMIN_REGISTRATION_KEY = randomUUID();
+    process.env.DEVELOPER_OPTIONS_PASSWORD = randomUUID();
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'motorops-test-'));
     storePath = path.join(tmpDir, 'store.json');
     const repo = new JsonMotorOpsRepository(storePath);
@@ -133,7 +138,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const adminRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: '12345678', password: '87654321', userTier: 'Admin' }),
+      body: JSON.stringify({ username: '12345678', password: process.env.SEED_ADMIN_PASSWORD, userTier: 'Admin' }),
     });
     assert.equal(adminRes.status, 200);
     const adminBody = (await adminRes.json()) as { token: string; user: { userTier: string } };
@@ -143,7 +148,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const userRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: '12345678', password: '87654321', userTier: 'User' }),
+      body: JSON.stringify({ username: '12345678', password: process.env.SEED_USER_PASSWORD, userTier: 'User' }),
     });
     assert.equal(userRes.status, 200);
     const userBody = (await userRes.json()) as { token: string; user: { userTier: string } };
@@ -161,7 +166,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     });
     assert.equal(forbiddenBlock.status, 403);
 
-    // Updating profile display name must keep 12345678 / 87654321 login credentials working
+    // Profile changes must preserve login.
     const profRes = await fetch(`${baseUrl}/api/auth/profile`, {
       method: 'PUT',
       headers: {
@@ -178,7 +183,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const reLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: '12345678', password: '87654321', userTier: 'Admin' }),
+      body: JSON.stringify({ username: '12345678', password: process.env.SEED_ADMIN_PASSWORD, userTier: 'Admin' }),
     });
     assert.equal(reLoginRes.status, 200);
   });
@@ -619,7 +624,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${userToken}`,
       },
-      body: JSON.stringify({ password: '2VGSV2EMO' }),
+      body: JSON.stringify({ password: process.env.DEVELOPER_OPTIONS_PASSWORD }),
     });
     assert.equal(userUnlock.status, 403);
 
@@ -641,7 +646,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ password: '2VGSV2EMO' }),
+      body: JSON.stringify({ password: process.env.DEVELOPER_OPTIONS_PASSWORD }),
     });
     assert.equal(okUnlock.status, 200);
     const { modToken } = (await okUnlock.json()) as { modToken: string };
@@ -814,7 +819,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ password: '2VGSV2EMO' }),
+      body: JSON.stringify({ password: process.env.DEVELOPER_OPTIONS_PASSWORD }),
     });
     assert.equal(unlockRes.status, 200);
     const { modToken } = (await unlockRes.json()) as { modToken: string };
@@ -1118,7 +1123,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ password: '2VGSV2EMO' }),
+      body: JSON.stringify({ password: process.env.DEVELOPER_OPTIONS_PASSWORD }),
     });
     assert.equal(okUnlock.status, 200);
     const { modToken } = (await okUnlock.json()) as { modToken: string };
@@ -1384,7 +1389,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const modUnlockRes = await fetch(`${baseUrl}/api/mod/unlock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ password: '2VGSV2EMO' }),
+      body: JSON.stringify({ password: process.env.DEVELOPER_OPTIONS_PASSWORD }),
     });
     assert.equal(modUnlockRes.status, 200);
     const { modToken } = (await modUnlockRes.json()) as { modToken: string };
@@ -1607,7 +1612,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     const unlockRes = await fetch(`${baseUrl}/api/mod/unlock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ password: '2VGSV2EMO' }),
+      body: JSON.stringify({ password: process.env.DEVELOPER_OPTIONS_PASSWORD }),
     });
     const { modToken } = (await unlockRes.json()) as { modToken: string };
 
@@ -2225,7 +2230,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
     // 1. Register two independent Admin accounts ('teacher_a' and 'teacher_b')
     const regA = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'x-admin-registration-key': process.env.ADMIN_REGISTRATION_KEY!, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: 'teacher_a',
         password: 'password123',
@@ -2238,7 +2243,7 @@ describe('MotorOps Backend DB & Hardware Readiness', () => {
 
     const regB = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'x-admin-registration-key': process.env.ADMIN_REGISTRATION_KEY!, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: 'teacher_b',
         password: 'password123',
