@@ -208,3 +208,34 @@ create table if not exists public.app_settings (
   notify_mode_changes boolean not null default true,
   notify_offline_controllers boolean not null default true
 );
+
+-- Backend-only sync. Apply this block separately to existing deployments.
+-- Review existing policies first. A service role is required for server writes.
+begin;
+alter table public.users enable row level security;
+alter table public.scada_systems enable row level security;
+alter table public.tanks enable row level security;
+alter table public.houses enable row level security;
+alter table public.telemetry_snapshots enable row level security;
+alter table public.valve_event_logs enable row level security;
+alter table public.alarms enable row level security;
+alter table public.reports enable row level security;
+alter table public.projects enable row level security;
+alter table public.activities enable row level security;
+alter table public.notifications enable row level security;
+alter table public.app_settings enable row level security;
+revoke all privileges on table
+  public.users,
+  public.scada_systems,
+  public.tanks,
+  public.houses,
+  public.telemetry_snapshots,
+  public.valve_event_logs,
+  public.alarms,
+  public.reports,
+  public.projects,
+  public.activities,
+  public.notifications,
+  public.app_settings
+from anon, authenticated, public;
+commit;
