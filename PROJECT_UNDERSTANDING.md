@@ -81,8 +81,8 @@ Routes defined in [src/App.tsx](src/App.tsx) (wrapped in `SectionGuard` controll
 
 1. **Zero-Fake Strict Empty State:**
    - Blocks, tanks, telemetry, energy, analytics, and alerts start clean (`0` values, empty house/log lists) rather than fabricated random data; analytics aggregates real configured houses per block ([AnalyticsPage.tsx](src/pages/AnalyticsPage.tsx), [TelemetryChart.tsx](src/components/charts/TelemetryChart.tsx)).
-2. **Authentication, Profile Sync & `/mod` Unlock (`12345678` / `87654321`):**
-   - Fixed login/credential mismatch and admin profile update flow across [stateStore.ts](backend/src/store/stateStore.ts) (`updateUserProfile`), [server.ts](backend/src/server.ts) (`/api/workspace`, `/api/mod/unlock`), [SettingsPage.tsx](src/pages/SettingsPage.tsx), and seeded Admin/User credentials to `12345678` / `87654321` in local store.
+2. **Authentication, Profile Sync & `/mod` Unlock (`[seed account]` / `[retired]`):**
+   - Fixed login/credential mismatch and admin profile update flow across [stateStore.ts](backend/src/store/stateStore.ts) (`updateUserProfile`), [server.ts](backend/src/server.ts) (`/api/workspace`, `/api/mod/unlock`), [SettingsPage.tsx](src/pages/SettingsPage.tsx), and seeded Admin/User credentials to `[seed account]` / `[retired]` in local store.
    - Sidebar shows Admin identity + expandable sections cleanly, and collapsed sidebar alignment ([BrandMark.tsx](src/components/workspace/BrandMark.tsx), [Sidebar.tsx](src/components/workspace/Sidebar.tsx)) was fixed.
 3. **Service Personnel Valve & Flow Additions onto Tanks:**
    - Added a **Valves & Flow** tab in [ModPage.tsx](src/pages/ModPage.tsx) using dynamic block tank names via `getSystemTankPlacementChoices` ([tankPlacements.ts](src/utils/tankPlacements.ts)) and output-capable board pins.
@@ -131,7 +131,7 @@ Routes defined in [src/App.tsx](src/App.tsx) (wrapped in `SectionGuard` controll
 
 ## 6. Current Workspace State & Test Status
 
-- **Live Workspace Data (`backend/data/store.json`):** Active seeded blocks (`BLK-T1-M1`, `BLK-T1-M2`, `BLK-T1-M3`, all valves `OPEN`) and user/admin accounts (`12345678` / `87654321`). Preserve existing blocks/valves when running manual tests (clean up any temporary test blocks/modules created during UI checks).
+- **Live Workspace Data (`backend/data/store.json`):** Active seeded blocks (`BLK-T1-M1`, `BLK-T1-M2`, `BLK-T1-M3`, all valves `OPEN`) and user/admin accounts (`[seed account]` / `[retired]`). Preserve existing blocks/valves when running manual tests (clean up any temporary test blocks/modules created during UI checks).
 - **Verified Checks:**
   - `npm --prefix backend run build` (`tsc`) — passed (`0` errors).
   - `npm --prefix backend test` (`tsx --test src/server.test.ts`) — `13/13` integration tests passing (covering ultrasonic math, auth/admin RBAC, block/house CRUD, telemetry/protection trips, Wi-Fi provisioning, ESP firmware v4, Admin Mod, HAL/DB/OTA, custom valves, ESP PLC I/O, all tank counts/custom names/`tankModel` gating, and GPIO pin validation/auth/persistence/commanded-vs-reported sync across restarts).

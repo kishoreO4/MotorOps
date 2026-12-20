@@ -1501,19 +1501,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        if (!matchedAcc && clean === '12345678' && password === '87654321') {
-          const fallbackTier = requestedTier === 'User' ? 'User' : 'Admin';
-          matchedAcc = {
-            id: fallbackTier === 'Admin' ? 'USR-2' : 'USR-1',
-            username: '12345678',
-            operatorId: fallbackTier === 'Admin' ? 'Complex Manager' : 'Resident User',
-            userTier: fallbackTier,
-            role: fallbackTier === 'Admin' ? 'SCADA Administrator' : 'Plant Operator',
-            passwordHash: '',
-            facilityAccess: 'GSV Electrical Enterprises',
-          };
-        }
-
         if (!matchedAcc) {
           if (requestedTier) {
             const otherTier: 'Admin' | 'User' = requestedTier === 'Admin' ? 'User' : 'Admin';
@@ -4187,18 +4174,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } catch {
             // ignore storage errors
           }
-        }
-        const backendMissing = !(err instanceof ApiError) || err.status === 404;
-        const offlineMatch = scope === 'developer' ? password === '2VGSV2EMO' : password === '12345678';
-        if (backendMissing && offlineMatch) {
-          setModAccessScope(scope);
-          setModToken('offline-mod-token');
-          pushToast({
-            title: 'Developer Options Unlocked (Offline Mode)',
-            description: 'Running standalone UI without a remote MotorOps API backend.',
-            variant: 'info',
-          });
-          return;
         }
         throw err;
       }

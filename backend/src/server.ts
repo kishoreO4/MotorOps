@@ -403,13 +403,18 @@ export function createMotorOpsServer(
       res.status(400).json({ error: 'Gmail address and password are required.' });
       return;
     }
+    if (body.userTier === 'Admin' && (!process.env.ADMIN_REGISTRATION_KEY ||
+        req.get('x-admin-registration-key') !== process.env.ADMIN_REGISTRATION_KEY)) {
+      res.status(403).json({ error: 'Admin registration requires an invitation.' });
+      return;
+    }
     const result = store.registerUser({
       username: resolvedUsername,
       displayName: body.displayName,
       email: resolvedEmail,
       phoneNumber: body.phoneNumber,
       password: body.password,
-      userTier: body.userTier,
+      userTier: body.userTier === 'Admin' ? 'Admin' : 'User',
       assignedSystemId: body.assignedSystemId,
       assignedHouseId: body.assignedHouseId,
     });
@@ -1309,8 +1314,8 @@ export function createMotorOpsServer(
   });
 
   // ======================== DEVELOPER OPTIONS (ADMIN MOD) ENDPOINTS ========================
-  const adminConsolePassword = process.env.ADMIN_CONSOLE_PASSWORD || '12345678';
-  const developerOptionsPassword = process.env.DEVELOPER_OPTIONS_PASSWORD || '2VGSV2EMO';
+  const adminConsolePassword = process.env.ADMIN_CONSOLE_PASSWORD;
+  const developerOptionsPassword = process.env.DEVELOPER_OPTIONS_PASSWORD;
 
   // Standalone Hardware Admin / Developer Options unlock (accepts User Settings Developer Options scope)
   app.post('/api/admin/unlock', (req, res) => {
@@ -1324,7 +1329,7 @@ export function createMotorOpsServer(
       return;
     }
     const expected = isDeveloperScope ? developerOptionsPassword : adminConsolePassword;
-    if (provided !== expected) {
+    if (!expected || provided !== expected) {
       res.status(401).json({
         error: isDeveloperScope ? 'Invalid Developer Options password.' : 'Invalid Admin password.',
       });
@@ -1379,7 +1384,7 @@ export function createMotorOpsServer(
       res.status(400).json({ error: 'Developer Options password is required.' });
       return;
     }
-    if (provided !== developerOptionsPassword) {
+    if (!developerOptionsPassword || provided !== developerOptionsPassword) {
       res.status(401).json({ error: 'Invalid Developer Options password.' });
       return;
     }
@@ -2758,8 +2763,8 @@ async function main(): Promise<void> {
   const store = new StateStore(repo, HARDWARE_TIMEOUT_MS);
   await store.init();
 
-  if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET?.trim()) {
-    console.warn('[MotorOps Backend] WARNING: JWT_SECRET not set in env; using persisted local secret.');
+  if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET?.trim() || !HARDWARE_DEVICE_KEY)) {
+    throw new Error('JWT_SECRET and HARDWARE_DEVICE_KEY are required in production.');
   }
 
   const { server, stopTimers } = createMotorOpsServer(store, undefined, {

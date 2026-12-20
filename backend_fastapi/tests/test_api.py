@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 import json
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock
@@ -107,7 +108,10 @@ class FailingCloudAdapter(DatabaseAdapter):
 
 
 @pytest.fixture()
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    password = secrets.token_urlsafe(24)
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", password)
+    monkeypatch.setenv("SEED_USER_PASSWORD", password)
     cfg = Settings(
         db_provider="local",
         local_db_path=str(tmp_path / "test.db"),
@@ -117,6 +121,7 @@ def client(tmp_path):
     )
     app = create_app(cfg=cfg)
     with TestClient(app) as tc:
+        tc.seed_password = password
         yield tc
 
 
@@ -130,7 +135,7 @@ def _login(tc: TestClient, username: str, password: str, user_tier: str = "Admin
 
 
 def test_hal_boards_and_device_registration(client: TestClient):
-    token = _login(client, "12345678", "87654321", "Admin")
+    token = _login(client, "12345678", client.seed_password, "Admin")
     headers = {"Authorization": f"Bearer {token}"}
 
     boards_res = client.get("/api/hal/boards")
@@ -166,7 +171,7 @@ def test_hal_boards_and_device_registration(client: TestClient):
 
 
 def test_sensors_motor_control_and_trip_automation(client: TestClient):
-    admin_token = _login(client, "12345678", "87654321", "Admin")
+    admin_token = _login(client, "12345678", client.seed_password, "Admin")
     headers = {"Authorization": f"Bearer {admin_token}"}
 
     sys_res = client.post("/api/systems", headers=headers, json={"name": "North Wing"})
@@ -226,8 +231,8 @@ def test_sensors_motor_control_and_trip_automation(client: TestClient):
 
 
 def test_ota_updates_capabilities_sha256_and_progress(client: TestClient):
-    admin_token = _login(client, "12345678", "87654321", "Admin")
-    user_token = _login(client, "12345678", "87654321", "User")
+    admin_token = _login(client, "12345678", client.seed_password, "Admin")
+    user_token = _login(client, "12345678", client.seed_password, "User")
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
     user_headers = {"Authorization": f"Bearer {user_token}"}
 

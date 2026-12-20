@@ -37,3 +37,16 @@ __pycache__
 *.njsproj
 *.sln
 *.sw?
+
+# Local configuration and signing material
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*_backup[0-9]*.*
+backend/data/*.sqlite*
+backend/data/*.db*

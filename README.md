@@ -1,9 +1,20 @@
-# MotorOps — Phase 1 Frontend Workspace
+# MotorOps
 
-MotorOps is a standalone light-theme industrial engineering and SCADA workspace application built for **Electrical Enterprises**.
+**Water system monitoring and control** · React · TypeScript · Express · ESP32
 
-> **Phase 1 Notice (`DEMO MODE — SIMULATED DATA`):**  
-> This build runs completely standalone with simulated telemetry and demo data. No backend services, Supabase, Google Sheets, or ESP32 hardware connections are active yet.
+Explore tank levels, pump controls and device pairing in a browser workspace. Start with simulated telemetry and keep physical controllers disconnected during evaluation.
+
+## Run the connected workspace
+
+Use a recent Node.js 22 release with npm. From the repository root, run `npm install` and `npm --prefix backend install`. Copy `backend/.env.example` to `backend/.env` before first start. Set separate random seed passwords for the operator and administrator. Configure JWT_SECRET and HARDWARE_DEVICE_KEY. Start `npm run dev:backend` and `npm run dev` in separate terminals. See [security and deployment](SECURITY.md) before connecting hardware.
+
+## Architecture
+
+The React context coordinates API calls and live updates. Express serves HTTP and WebSocket traffic. StateStore delegates persistence to JSON or SQLite repositories. Firmware exchanges measurements and device commands with the service. The Python FastAPI directory is a separate backend implementation.
+
+Run `npm run lint`, `npm run build`, `npm run build:backend` and `npm --prefix backend test` before submitting a change. Include a simulated reproduction and any impact on physical outputs.
+
+## Frontend demo
 
 ## Tech Stack
 
